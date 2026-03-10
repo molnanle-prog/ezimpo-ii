@@ -22,8 +22,8 @@ export type Action =
   | { type: 'SET_SELECTED_PAPER'; payload: string }
   | { type: 'SET_SELECTED_TEMPLATE'; payload: string }
   | { type: 'APPLY_TEMPLATE'; payload: { templateSettings: StorableJobSettings; sourcePageCount: number; originalSize?: { width: number; height: number } } }
-  | { type: 'LOAD_FILE_SUCCESS'; payload: { numPages: number; width: number; height: number } }
-  | { type: 'REPLACE_FILE_SUCCESS'; payload: { numPages: number; width: number; height: number } }
+  | { type: 'LOAD_FILE_SUCCESS'; payload: { numPages: number; width: number; height: number; filePath?: string } }
+  | { type: 'REPLACE_FILE_SUCCESS'; payload: { numPages: number; width: number; height: number; filePath?: string } }
   | { type: 'TOGGLE_TWO_PAGE_LAYOUT'; payload: { enabled: boolean } }
   | { type: 'RESET_SETTINGS' };
 
@@ -60,6 +60,7 @@ export const initialState: AppState = {
     bindingGutter: 0,
     fullBleedMode: false, // [NEW] 풀블리드 초기값
     creepMargin: 0,
+    creepPaperWeight: 0, // [NEW] 밀림보정 자동 계산용 용지 무게 초기값
     rotatePage1: false,
     doubleSided: false,
     showCropMarks: true,
@@ -158,6 +159,124 @@ function ensureNumberingValidity(numbering: any): any {
   return validated;
 }
 
+/**
+ * [NEW] 용지 무게와 페이지 수에 따른 중철 밀림 보정(Creep) 자동 계산
+ * - 벌크(Bulk) 지수 1.25 기준 (가장 흔히 쓰이는 오프셋 용지 기준)
+ */
+function calculateAutoCreep(gsm: number, totalPages: number): number {
+  if (gsm <= 0 || totalPages <= 4) return 0;
+
+  // 1. 용지 한 장의 두께(mm) 계산: (무게/1000) * 벌크 지수
+  const thickness = (gsm / 1000) * 1.25;
+
+  // 2. 총 시트 수 계산 (4페이지당 1장)
+  const numSheets = Math.ceil(totalPages / 4);
+
+  // 3. 밀림 보정값 = (총 시트 수 - 1) * 두께
+  // outermost(표지) 대비 innermost(내지 끝)의 물리적 이동 거리
+  const result = (numSheets - 1) * thickness;
+
+  // 소수점 2자리까지 반올림
+  return Math.round(result * 100) / 100;
+}
+
+// 스마트 감지 엔진 (Smart Detect Engine) 헬퍼 함수
+function determineSmartSettings(
+  fileName: string,
+  width: number,
+  height: number,
+  numPages: number,
+  currentPresets: PaperPreset[]
+): { mode: ImpositionMode; rotatePage1: boolean; doubleSided: boolean; saddleStitchCopy: boolean; rows?: number; cols?: number; paperWidth?: number; paperHeight?: number } {
+  const isShort = numPages <= 2;
+  const lowerName = fileName.toLowerCase();
+
+  // 기본 반환 객체 구조
+  let settings = {
+    mode: isShort ? ImpositionMode.StepAndRepeat : ImpositionMode.PerfectBinding,
+    rotatePage1: !isShort,
+    doubleSided: !isShort,
+    saddleStitchCopy: false,
+    rows: undefined as number | undefined,
+    cols: undefined as number | undefined,
+    paperWidth: undefined as number | undefined,
+    paperHeight: undefined as number | undefined,
+  };
+
+  // 1순위: 파일명 키워드 감지 (가장 강력한 의도 파악)
+  if (lowerName.includes('명함')) {
+    settings.mode = ImpositionMode.StepAndRepeat;
+    settings.rotatePage1 = false;
+    settings.doubleSided = false;
+    // 명함 전용 3x8 배열 기본값 (학습 데이터가 없을 때의 대비책)
+    settings.rows = 3;
+    settings.cols = 8;
+  } else if (lowerName.includes('중철')) {
+    settings.mode = ImpositionMode.SaddleStitch;
+    settings.rotatePage1 = false; // 중철은 기본적으로 헤드 로테이션 적용안함 설계
+    settings.doubleSided = false;
+  } else if (lowerName.includes('책') || lowerName.includes('책자')) {
+    settings.mode = ImpositionMode.PerfectBinding;
+    settings.rotatePage1 = true;
+    settings.doubleSided = true;
+  }
+
+  // 문서 사이즈 그룹화 (Fuzzy Matching, 15mm 오차 허용)
+  const isA4Like = (w: number, h: number) => (Math.abs(w - 210) <= 15 && Math.abs(h - 297) <= 15) || (Math.abs(w - 297) <= 15 && Math.abs(h - 210) <= 15);
+  const isBizCardLike = (w: number, h: number) => (Math.abs(w - 90) <= 15 && Math.abs(h - 50) <= 15) || (Math.abs(w - 50) <= 15 && Math.abs(h - 90) <= 15);
+
+  let fuzzySizeKey = 'custom';
+  if (isA4Like(width, height)) fuzzySizeKey = '210x297';
+  else if (isBizCardLike(width, height)) fuzzySizeKey = '90x50';
+
+  const categoryKey = isShort ? 'Short' : 'Long';
+  const learningKey = `smart_paper_${fuzzySizeKey}_${categoryKey}`;
+
+  // 2순위: 사용자 이전 내보내기 학습 이력 적용
+  try {
+    const learnedPaper = localStorage.getItem(learningKey);
+    if (learnedPaper) {
+      const parsed = JSON.parse(learnedPaper);
+      if (parsed && typeof parsed.width === 'number' && typeof parsed.height === 'number') {
+        settings.paperWidth = parsed.width;
+        settings.paperHeight = parsed.height;
+        // Early return removed to ensure final object consistency
+      }
+    }
+  } catch (e) {
+    console.warn("Failed to read learned paper sizes:", e);
+  }
+
+  // 3순위: 휴리스틱 알고리즘 (기본 최적 사이즈 추론)
+  // A4 + 책자류 -> Indigo A3 (430x305 기본값)
+  if (isA4Like(width, height) && !isShort) {
+    const indigoA3 = currentPresets.find(p => p.width === 430 && p.height === 305);
+    if (indigoA3) {
+      settings.paperWidth = indigoA3.width;
+      settings.paperHeight = indigoA3.height;
+    }
+  }
+  // A4 + 전단/명함류 -> 46 4절 (468x318 기본값)
+  else if (isA4Like(width, height) && isShort) {
+    const p464 = currentPresets.find(p => p.width === 468 && p.height === 318);
+    if (p464) {
+      settings.paperWidth = p464.width;
+      settings.paperHeight = p464.height;
+    }
+  }
+  // 명함 사이즈 -> 46 4절 (468x318 기본값)
+  else if (isBizCardLike(width, height)) {
+    const p464 = currentPresets.find(p => p.width === 468 && p.height === 318);
+    if (p464) {
+      settings.paperWidth = p464.width;
+      settings.paperHeight = p464.height;
+    }
+  }
+
+  settings.saddleStitchCopy = false;
+  return settings;
+}
+
 export function appReducer(state: AppState, action: Action): AppState {
   switch (action.type) {
     case 'SET_JOB_SETTING': {
@@ -169,12 +288,40 @@ export function appReducer(state: AppState, action: Action): AppState {
 
       let nextJob = { ...state.job, [field]: value };
 
+      // [NEW] 밀림 보정 자동 계산 로직 연동
+      if (field === 'creepPaperWeight') {
+        // 용지 무게가 입력되면 현재 페이지 수 기준으로 보정값 자동 계산
+        nextJob.creepMargin = calculateAutoCreep(value, state.ui.totalPageCount);
+      }
+
       if (field === 'contentScaleX' || field === 'contentScaleY') {
         nextJob.isContentScaleUserDefined = true;
 
         // [USER REQUEST] 재단 사이즈도 자동으로 입력받은 스케일에 맞춤 (사용자가 원하면 나중에 수정 가능)
         nextJob.trimWidth = nextJob.contentScaleX;
         nextJob.trimHeight = nextJob.contentScaleY;
+      }
+
+      if (field === 'enableAutoRotate' && state.job.originalSize) {
+        // [RESTORE conditionally] 낱장복제(StepAndRepeat) 또는 순차배열(NUp) 모드일 때만
+        // Auto Rotate 토글 시 전역 재단 사이즈(trimWidth/Height)를 스왑하여 판 방향(가로/세로)을 제어할 수 있게 함.
+        // 무선제본 등 책자 모드일 때는 판형이 휘둘리지 않도록 스왑을 방지하고 내부에서 Auto-Shrink 처리함.
+        if (state.job.mode === ImpositionMode.StepAndRepeat || state.job.mode === ImpositionMode.NUp) {
+          const { width, height } = state.job.originalSize;
+          if (width > height) { // 가로 문서일 때만 의미 있음
+            if (value === true) {
+              nextJob.trimWidth = height;
+              nextJob.trimHeight = width;
+              nextJob.contentScaleX = height;
+              nextJob.contentScaleY = width;
+            } else {
+              nextJob.trimWidth = width;
+              nextJob.trimHeight = height;
+              nextJob.contentScaleX = width;
+              nextJob.contentScaleY = height;
+            }
+          }
+        }
       }
 
       if (field === 'mode') {
@@ -372,7 +519,8 @@ export function appReducer(state: AppState, action: Action): AppState {
       };
     }
     case 'LOAD_FILE_SUCCESS': {
-      const { numPages, width, height } = action.payload;
+      const { numPages, width, height, filePath } = action.payload; // need filePath for filename
+      const fileName = filePath ? filePath.split('\\').pop()?.split('/').pop() || '' : '';
       const shouldUpdateTrim = !state.job.twoPageLayoutMode;
 
       const isScaleUntouched = state.job.originalSize && state.job.contentScaleX === state.job.originalSize.width && state.job.contentScaleY === state.job.originalSize.height;
@@ -388,10 +536,17 @@ export function appReducer(state: AppState, action: Action): AppState {
         initTrimHeight = width;
       }
 
+      const contentScaleXRaw = shouldUpdateScale ? width : state.job.contentScaleX;
+
+      // ✨ EzImpo 스마트 감지 엔진 로직 적용 (파일 로드 시에만 적용)
+      const allPresets = [...PAPER_PRESETS, ...state.job.userPresets];
+      const smartSettings = determineSmartSettings(fileName, width, height, numPages, allPresets);
+
       const updatedJob = {
         ...initialState.job,
         fixPageGeometry: state.job.fixPageGeometry,
         enableAutoRotate: enableAutoRotate,
+        creepPaperWeight: state.job.creepPaperWeight, // [NEW] 무게 정보 유지
 
         userPresets: state.job.userPresets,
         jobTemplates: state.job.jobTemplates,
@@ -401,7 +556,22 @@ export function appReducer(state: AppState, action: Action): AppState {
         contentScaleY: shouldUpdateScale ? height : state.job.contentScaleY,
         isContentScaleUserDefined: false,
         keepRatio: true,
+        mode: smartSettings.mode,
+        rotatePage1: smartSettings.rotatePage1,
+        doubleSided: smartSettings.doubleSided,
+        cols: smartSettings.cols !== undefined ? smartSettings.cols : initialState.job.cols,
       };
+
+      // [NEW] 파일 로드 시 용지 무게가 설정되어 있다면 밀림 보정값 자동 업데이트
+      if (updatedJob.creepPaperWeight > 0) {
+        updatedJob.creepMargin = calculateAutoCreep(updatedJob.creepPaperWeight, numPages);
+      }
+
+      // 스마트 감지 엔진이 찾아낸 추천 용지가 있다면 덮어쓰기
+      if (smartSettings.paperWidth !== undefined && smartSettings.paperHeight !== undefined) {
+        updatedJob.paperWidth = smartSettings.paperWidth;
+        updatedJob.paperHeight = smartSettings.paperHeight;
+      }
 
       if (shouldUpdateTrim) {
         updatedJob.trimWidth = initTrimWidth;
@@ -423,14 +593,22 @@ export function appReducer(state: AppState, action: Action): AppState {
       const isScaleUntouched = state.job.originalSize && state.job.contentScaleX === state.job.originalSize.width && state.job.contentScaleY === state.job.originalSize.height;
       const shouldUpdateScale = !state.job.originalSize || isScaleUntouched;
 
+      const contentScaleXRaw = shouldUpdateScale ? width : state.job.contentScaleX;
+      const contentScaleYRaw = shouldUpdateScale ? height : state.job.contentScaleY;
+      const enableAutoRotate = state.job.enableAutoRotate;
+
       const updatedJobWithFile = {
         ...state.job,
         originalSize: { width, height },
         sourcePageCount: numPages,
-        contentScaleX: shouldUpdateScale ? width : state.job.contentScaleX,
         contentScaleY: shouldUpdateScale ? height : state.job.contentScaleY,
         isContentScaleUserDefined: false,
       };
+
+      // [NEW] 파일 교체 시에도 용지 무게가 있다면 밀림 보정값 자동 업데이트
+      if (updatedJobWithFile.creepPaperWeight > 0) {
+        updatedJobWithFile.creepMargin = calculateAutoCreep(updatedJobWithFile.creepPaperWeight, numPages);
+      }
 
       if (state.ui.selectedTemplateId) {
         const template = state.job.jobTemplates.find(t => String(t.createdAt) === state.ui.selectedTemplateId);
@@ -459,6 +637,11 @@ export function appReducer(state: AppState, action: Action): AppState {
             sourcePageCount: numPages,
             originalSize: { width, height },
           };
+
+          // [NEW] 템플릿 적용 시에도 용지 무게가 있다면 밀림 보정값 자동 업데이트
+          if (finalJobState.creepPaperWeight > 0) {
+            finalJobState.creepMargin = calculateAutoCreep(finalJobState.creepPaperWeight, numPages);
+          }
 
           return {
             ...state,

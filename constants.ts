@@ -1,7 +1,8 @@
 
 import { PaperPreset, ImpositionMode } from './types';
 
-export const APP_VERSION = '3.6.0';
+declare const __APP_VERSION__: string;
+export const APP_VERSION = __APP_VERSION__;
 
 export const PAPER_PRESETS: PaperPreset[] = [
   { name: 'Indigo A3', width: 430, height: 305 },
@@ -14,7 +15,7 @@ export const PAPER_PRESETS: PaperPreset[] = [
 ];
 
 export const IMPOSITION_LABELS: Record<ImpositionMode, string> = {
-  [ImpositionMode.StepAndRepeat]: '낱장 복제 (Step & Repeat)',
+  [ImpositionMode.StepAndRepeat]: '단면 / 양면 (반복 배열)',
   [ImpositionMode.NUp]: '순차 배열 (N-Up / VDP)',
   [ImpositionMode.SaddleStitch]: '중철 (Saddle Stitch)',
   [ImpositionMode.PerfectBinding]: '무선제본 마주보기 (Perfect Binding)',

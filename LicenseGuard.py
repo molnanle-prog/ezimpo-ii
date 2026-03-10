@@ -1,4 +1,4 @@
-# [1단계] 만능 문지기 프로그램 (LicenseGuard.py) - v3.5.8 보안업데이트 (API 연동 버전)
+# [1단계] 만능 문지기 프로그램 (LicenseGuard.py) - 보안업데이트 (API 연동 버전)
 # 빌드 명령어: pyarmor gen --pack --onefile --noconsole --name="LicenseGuard" LicenseGuard.py
 
 import sys
@@ -94,9 +94,9 @@ def save_local_license(key):
 # --- Main Entry Point ---
 
 config = load_config()
+PRODUCT_VERSION = config.get('version', '3.6.0') # Loaded from launcher.json
 TARGET_EXE = config.get('targetExecutable')
-PRODUCT_NAME = config.get('productName', 'My Software')
-PRODUCT_VERSION = "3.5.8" # Updated
+PRODUCT_NAME = config.get('productName', 'EzImpo Studio')
 
 if check_local_license():
     run_target_program(TARGET_EXE)

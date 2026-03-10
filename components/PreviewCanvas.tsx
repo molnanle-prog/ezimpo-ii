@@ -351,7 +351,13 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                         const isSlotLandscape = trimBox.width > trimBox.height;
 
                         if (settings.enableAutoRotate && (isImgLandscape !== isSlotLandscape)) {
-                            let addedRot = 270; // Head Left
+                            // [FIX] C# 배포 엔진은 낱장복제 모드에서 기본적으로 90도 회전을 수행함.
+                            // 무선제본/중철제본에서는 시트 좌/우에 따라 헤드 방향을 동적으로 제어함.
+                            let addedRot = 90;
+                            // 무선제본/중철제본 등 스프레드 모드일 때의 회전 방향 보정 (기존 270도 유지)
+                            if (settings.mode === ImpositionMode.SaddleStitch || settings.mode === ImpositionMode.PerfectBinding) {
+                                addedRot = 270;
+                            }
                             finalRotation = (finalRotation + addedRot) % 360;
                             wasAutoRotated = true;
                         }
@@ -366,13 +372,14 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                             const cx = (trimBox.x || 0) + (trimBox.width || 0) / 2;
                             const cy = (trimBox.y || 0) + (trimBox.height || 0) / 2;
 
-                            let imgW = renderW || 1;
-                            let imgH = renderH || 1;
-                            const isExplicitScale = (settings.contentScaleX && settings.contentScaleX > 0);
+                            const isUserScale = settings.isContentScaleUserDefined === true;
 
-                            if (isExplicitScale && Math.abs(finalRotation) % 180 === 90) {
-                                imgW = renderH;
-                                imgH = renderW;
+                            let imgW = isUserScale ? (renderW || 1) : (trimBox.width || 1);
+                            let imgH = isUserScale ? (renderH || 1) : (trimBox.height || 1);
+
+                            if (!isUserScale && Math.abs(finalRotation) % 180 === 90) {
+                                imgW = trimBox.height || 1;
+                                imgH = trimBox.width || 1;
                             }
 
                             const x = cx - imgW / 2;

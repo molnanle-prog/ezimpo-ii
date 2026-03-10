@@ -7,11 +7,11 @@ const { app } = require('electron');
 
 const SECRET_SALT = "EzImpo_Secure_Handshake_Token_v3_X9Z";
 const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxFWYTfEQN0dh8MelBk00ki2JAYbLXkCax47N4O0YQqhqqaykmKfzIkk9GfKucsAzuANg/exec";
-const HARDCODED_VERSION = "3.5.8"; // [SAFETY] Fallback version
+// const HARDCODED_VERSION = "3.6.0"; // [DEPRECATED] Use app.getVersion()
 
 // [NEW] Robust version retrieval function
 const getAppVersion = () => {
-    // 1. Try app.getVersion()
+    // 1. Try app.getVersion() (The official way)
     if (app) {
         try {
             const v = app.getVersion();
@@ -19,9 +19,9 @@ const getAppVersion = () => {
         } catch (e) { }
     }
 
-    // 2. Try reading package.json from app root (Production/Dev)
+    // 2. Try reading package.json from app root (Production/Dev fallback)
     try {
-        const appPath = app ? app.getAppPath() : __dirname;
+        const appPath = app ? app.getAppPath() : process.cwd();
         const pkgPath = path.join(appPath, 'package.json');
         if (fs.existsSync(pkgPath)) {
             const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
@@ -29,16 +29,7 @@ const getAppVersion = () => {
         }
     } catch (e) { }
 
-    // 3. Try reading ../package.json (Dev fallback if __dirname is electron/)
-    try {
-        const pkgPath = path.join(__dirname, '../package.json');
-        if (fs.existsSync(pkgPath)) {
-            const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-            if (pkg.version) return pkg.version;
-        }
-    } catch (e) { }
-
-    return HARDCODED_VERSION;
+    return "0.0.0"; // Should not reach here in production
 };
 
 let machineIdCache = null; // [PERFORMANCE] In-memory cache for the machine ID

@@ -4,14 +4,14 @@ import {
   FolderOpen, Layout, Hash, Check, X, Grid, BookOpen, Files,
   MonitorPlay, Key, Wrench, AlertTriangle, Maximize2, Settings2, FileUp, Info, Bold, Type, CaseUpper, RotateCw,
   ChevronRight, Scissors, Layers, MousePointer2, Printer, Copy, Phone, Mail, HelpCircle, Binary, FileDigit, Library, Zap, ZapOff, HardDrive,
-  Scale, Link, Sparkles, PanelLeft, PanelRight, ShieldCheck, Box, Loader2, Download, Package, Trash2, RefreshCw, FilePlus, Heart, Terminal, Search, Globe, FolderInput, Cpu, ListOrdered, FileCog, Play, MoreHorizontal, ArrowLeftRight, Lock, Unlock, GripHorizontal, CreditCard, FolderSync
+  Scale, Link, Sparkles, PanelLeft, PanelRight, ShieldCheck, Box, Loader2, Download, Package, Trash2, RefreshCw, FilePlus, Heart, Terminal, Search, Globe, FolderInput, Cpu, ListOrdered, FileCog, Play, MoreHorizontal, ArrowLeftRight, Lock, Unlock, GripHorizontal, CreditCard, FolderSync, CheckCircle2, FileCheck
 } from 'lucide-react';
 import { PROFESSIONAL_FONTS } from '../constants/fonts';
 import { APP_VERSION } from '../constants';
 import { saveFontLocal, loadFontLocal, deleteFontLocal, saveLibraryLocal, loadLibraryLocal, deleteLibraryLocal, resetFullDB } from '../utils/fontDb';
 import { injectFontsToCSS } from '../utils/fontLoader';
 
-type TabType = 'basic' | 'mode' | 'trim-bleed' | 'ppt' | 'pdf-merge' | 'blankpage' | 'numbering' | 'pagenum' | 'misc' | 'export' | 'license' | 'system' | 'history';
+type TabType = 'basic' | 'mode' | 'trim-bleed' | 'ppt' | 'pdf-merge' | 'blankpage' | 'numbering' | 'pagenum' | 'misc' | 'export' | 'license' | 'system' | 'history' | 'preflight';
 
 interface UserManualProps {
   onClose: () => void;
@@ -155,7 +155,11 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
 
   const handleUnlockAttempt = () => {
     // [PASSWORD CHECK]
-    if (passwordInput === 'passwd1052') {
+    // SECURITY: Hardcoded password 'passwd1052' removed for production.
+    // If you need manual unlock, use a secure method or environment flag.
+    const isAuthorized = false;
+
+    if (isAuthorized) {
       setIsSystemUnlocked(true);
       setShowPasswordPrompt(false);
       setPasswordInput('');
@@ -405,6 +409,7 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
   const tabs: { id: TabType | 'history'; label: string; icon: React.ReactNode }[] = [
     { id: 'history', label: `업데이트 내역 (v${APP_VERSION})`, icon: <RefreshCw size={18} /> },
     { id: 'basic', label: '메뉴별 기능 안내', icon: <FolderOpen size={18} /> },
+    { id: 'preflight', label: '프리플라이트(사전검사)', icon: <CheckCircle2 size={18} className="text-blue-500" /> },
     { id: 'mode', label: '조판 모드 상세', icon: <Layout size={18} /> },
     { id: 'trim-bleed', label: '사이즈/도련 설정', icon: <Maximize2 size={18} /> },
     { id: 'ppt', label: '2P 상하배치', icon: <MonitorPlay size={18} /> },
@@ -420,72 +425,261 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
 
   // ... (Previous Render Functions kept same) ...
   const renderBasicGuide = () => (
-    <div className="space-y-8 text-zinc-800">
-      <h3 className="text-3xl font-bold border-b pb-3 text-zinc-900">기본 인터페이스 및 기능</h3>
-      <ul className="space-y-6 text-lg font-medium">
-        <li className="bg-zinc-50 p-5 rounded-xl border">
-          <strong className="text-blue-600 block mb-2 text-xl">1. 좌측 사이드바 (설정 영역)</strong>
-          파일 불러오기, 프리셋 관리, 조판 모드 선택, 용지/여백 설정을 수행합니다.
-          자주 쓰는 설정은 '프리셋'으로 저장하여 언제든 다시 불러올 수 있습니다.
-        </li>
-        <li className="bg-zinc-50 p-5 rounded-xl border">
-          <strong className="text-blue-600 block mb-2 text-xl">2. 상단 헤더 (도구 영역)</strong>
-          시트(Sheet) 이동, 면지/넘버링/페이지 번호 등의 고급 기능 활성화, 최종 PDF 내보내기 버튼이 위치합니다.
-        </li>
-        <li className="bg-zinc-50 p-5 rounded-xl border">
-          <strong className="text-blue-600 block mb-2 text-xl">3. 중앙 프리뷰 (미리보기)</strong>
-          설정 변경 사항을 실시간으로 보여줍니다. 드래그하여 화면을 이동할 수 있으며, 휠 스크롤은 페이지 넘김 기능으로 작동합니다.
-        </li>
-        <li className="bg-zinc-50 p-5 rounded-xl border">
-          <strong className="text-blue-600 block mb-2 text-xl flex items-center gap-2">
-            4. 사이드바 메뉴 순서 변경 (Drag & Drop)
-            <span className="text-xs bg-blue-100 text-blue-600 px-2 py-0.5 rounded-full border border-blue-200">NEW</span>
-          </strong>
-          좌측 사이드바의 각 섹션을 마우스로 드래그하여 원하는 순서대로 자유롭게 배치할 수 있습니다.
-          각 섹션 상단(틈새)에 마우스를 올리면 나타나는 <GripHorizontal size={16} className="inline mx-1 text-zinc-400" /> 핸들을 잡고 위아래로 끌어보세요.
-          변경된 순서는 자동으로 저장되어, 프로그램을 다시 실행해도 그대로 유지됩니다.
-        </li>
-      </ul>
+    <div className="space-y-8 text-zinc-800 pb-8">
+      <div className="border-b pb-5">
+        <h3 className="text-3xl font-bold text-zinc-900 tracking-tight">기본 인터페이스 및 기능</h3>
+        <p className="mt-3 text-lg text-zinc-600 font-medium leading-relaxed">
+          EzImpo의 전체적인 화면 구성과 각 영역의 역할을 안내합니다.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 gap-6">
+        {/* Item 1 */}
+        <div className="flex bg-white rounded-2xl shadow-sm border border-zinc-200 overflow-hidden group hover:border-indigo-200 transition-colors">
+          <div className="bg-indigo-50 w-16 flex items-center justify-center shrink-0 border-r border-zinc-100 group-hover:bg-indigo-100 transition-colors">
+            <span className="text-2xl font-black text-indigo-400">1</span>
+          </div>
+          <div className="p-6 flex-1">
+            <strong className="text-xl font-bold text-zinc-900 block mb-2 tracking-tight">좌측 사이드바 (설정 영역)</strong>
+            <p className="text-lg text-zinc-600 leading-relaxed font-medium">
+              파일 불러오기, 프리셋 관리, 조판 모드 선택, 용지 및 여백 설정을 수행합니다.<br />
+              자주 쓰는 설정은 <strong className="text-indigo-600">프리셋</strong>으로 저장하여 언제든 다시 불러올 수 있습니다.
+            </p>
+          </div>
+        </div>
+
+        {/* Item 2 */}
+        <div className="flex bg-white rounded-2xl shadow-sm border border-zinc-200 overflow-hidden group hover:border-emerald-200 transition-colors">
+          <div className="bg-emerald-50 w-16 flex items-center justify-center shrink-0 border-r border-zinc-100 group-hover:bg-emerald-100 transition-colors">
+            <span className="text-2xl font-black text-emerald-400">2</span>
+          </div>
+          <div className="p-6 flex-1">
+            <strong className="text-xl font-bold text-zinc-900 block mb-2 tracking-tight">상단 헤더 (도구 영역)</strong>
+            <p className="text-lg text-zinc-600 leading-relaxed font-medium">
+              시트(Sheet) 이동, 프리플라이트 상태 확인, 면지/넘버링 등의 고급 기능 스위치, 그리고 최종 <strong>PDF 내보내기</strong> 버튼이 위치합니다.
+            </p>
+          </div>
+        </div>
+
+        {/* Item 3 */}
+        <div className="flex bg-white rounded-2xl shadow-sm border border-zinc-200 overflow-hidden group hover:border-blue-200 transition-colors">
+          <div className="bg-blue-50 w-16 flex items-center justify-center shrink-0 border-r border-zinc-100 group-hover:bg-blue-100 transition-colors">
+            <span className="text-2xl font-black text-blue-400">3</span>
+          </div>
+          <div className="p-6 flex-1">
+            <strong className="text-xl font-bold text-zinc-900 block mb-2 tracking-tight">중앙 프리뷰 (미리보기)</strong>
+            <p className="text-lg text-zinc-600 leading-relaxed font-medium">
+              좌측에서 설정한 조판 변경 사항을 실시간으로 보여줍니다.<br />
+              드래그하여 화면을 자유롭게 이동할 수 있으며, 휠 스크롤은 페이지 넘김 기능으로 작동합니다.
+            </p>
+          </div>
+        </div>
+
+        {/* Item 4 */}
+        <div className="flex bg-white rounded-2xl shadow-sm border border-zinc-200 overflow-hidden group hover:border-amber-200 transition-colors">
+          <div className="bg-amber-50 w-16 flex items-center justify-center shrink-0 border-r border-zinc-100 group-hover:bg-amber-100 transition-colors">
+            <span className="text-2xl font-black text-amber-400">4</span>
+          </div>
+          <div className="p-6 flex-1">
+            <div className="flex items-center gap-3 mb-2">
+              <strong className="text-xl font-bold text-zinc-900 tracking-tight flex items-center">
+                사이드바 메뉴 순서 변경 (Drag & Drop)
+              </strong>
+              <span className="text-xs bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full border border-amber-200 font-bold uppercase tracking-wide">NEW</span>
+            </div>
+            <p className="text-lg text-zinc-600 leading-relaxed font-medium">
+              사이드바의 각 섹션을 마우스로 드래그하여 원하는 순서대로 자유롭게 배치할 수 있습니다. 각 섹션 틈새 부분에 마우스를 올리면 나타나는 <GripHorizontal size={18} className="inline mx-1 text-zinc-400 p-0.5 bg-zinc-100 rounded" /> 아이콘을 잡고 끌어보세요. (변경 사항은 자동 저장됩니다)
+            </p>
+          </div>
+        </div>
+
+        {/* Item 5 - Smart Setting */}
+        <div className="flex bg-white rounded-2xl shadow-sm border border-zinc-200 overflow-hidden group hover:border-purple-200 transition-colors">
+          <div className="bg-purple-50 w-16 flex items-center justify-center shrink-0 border-r border-zinc-100 group-hover:bg-purple-100 transition-colors">
+            <Sparkles className="text-purple-500" size={28} />
+          </div>
+          <div className="p-6 flex-1">
+            <div className="flex items-center gap-3 mb-2">
+              <strong className="text-xl font-bold text-zinc-900 tracking-tight flex items-center">
+                ✨ 스마트 세팅(학습형) 지능형 엔진
+              </strong>
+              <span className="text-xs bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full border border-purple-200 font-bold uppercase tracking-wide">HOT</span>
+            </div>
+            <p className="text-lg text-zinc-600 leading-relaxed font-medium">
+              파일을 불러오는 즉시 **파일명 키워드**와 **페이지 수**를 분석하여 최적의 조판 모드와 판형(3x8 등)을 자동으로 세팅합니다.<br />
+              또한, 사용자가 '내보내기' 할 때 선택한 용지 사이즈를 AI가 학습하여, 다음에 동일한 크기의 문서를 불러올 때 **완벽하게 기억**해냅니다.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  const renderPreflightGuide = () => (
+    <div className="space-y-8 text-zinc-800 pb-8">
+      <div className="border-b pb-5">
+        <h3 className="text-3xl font-bold text-zinc-900 flex items-center tracking-tight">
+          <ShieldCheck className="mr-3 text-blue-500" size={32} /> 자동 프리플라이트 (사전 검사)
+        </h3>
+        <p className="text-lg font-medium leading-relaxed text-zinc-600 mt-3">
+          PDF 파일을 불러올 때 인쇄에 적합한지 <strong>자동으로 검사</strong>하여 잠재적인 문제를 미리 알려주는 기능입니다.<br />
+          이 기능은 상단 헤더(Header)의 버튼을 통해 상태가 표시되며, 백그라운드에서 조용히 실행됩니다.
+        </p>
+      </div>
+
+      <div>
+        <h4 className="font-bold text-xl mb-4 text-zinc-900 tracking-tight flex items-center gap-2">
+          실제 상단 헤더 표시 상태 <span className="text-sm font-medium text-zinc-400">(상단 우측에 나타나는 실제 버튼 모양입니다)</span>
+        </h4>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+
+          <div className="bg-[#18181b] p-6 rounded-2xl flex items-center justify-between shadow-sm border border-zinc-800">
+            <div>
+              <strong className="text-zinc-200 block text-lg mb-1 font-bold tracking-tight">1. 검사 진행 중</strong>
+              <span className="text-zinc-500 text-sm">문서를 분석 중인 상태입니다.</span>
+            </div>
+            <div className="flex items-center space-x-2 px-3 py-1.5 rounded-full border border-blue-800 bg-blue-900/20 text-blue-400 animate-pulse whitespace-nowrap">
+              <Loader2 size={14} className="animate-spin" />
+              <span className="text-[11px] font-bold uppercase tracking-wider">Scanning...</span>
+            </div>
+          </div>
+
+          <div className="bg-[#18181b] p-6 rounded-2xl flex items-center justify-between shadow-sm border border-zinc-800">
+            <div>
+              <strong className="text-zinc-200 block text-lg mb-1 font-bold tracking-tight">2. 정상 (Clear)</strong>
+              <span className="text-zinc-500 text-sm">발견된 위험 요소가 없습니다.</span>
+            </div>
+            <div className="flex items-center space-x-2 px-3 py-1.5 rounded-full border border-green-800 bg-green-900/20 text-green-500 whitespace-nowrap">
+              <ShieldCheck size={14} />
+              <span className="text-xs font-bold uppercase tracking-wide">Clear</span>
+            </div>
+          </div>
+
+          <div className="bg-[#18181b] p-6 rounded-2xl flex items-center justify-between shadow-sm border border-zinc-800">
+            <div>
+              <strong className="text-zinc-200 block text-lg mb-1 font-bold tracking-tight">3. 주의 발견 (Issues)</strong>
+              <span className="text-zinc-500 text-sm">저해상도, 비매립 폰트 등이 감지됨.</span>
+            </div>
+            <div className="flex items-center space-x-2 px-3 py-1.5 rounded-full border border-yellow-700 bg-yellow-900/20 text-yellow-500 whitespace-nowrap">
+              <AlertTriangle size={14} />
+              <span className="text-xs font-bold uppercase tracking-wide">Issues (3)</span>
+            </div>
+          </div>
+
+          <div className="bg-[#18181b] p-6 rounded-2xl flex items-center justify-between shadow-sm border border-zinc-800">
+            <div>
+              <strong className="text-zinc-200 block text-lg mb-1 font-bold tracking-tight">4. 검사 오류 (Error)</strong>
+              <span className="text-zinc-500 text-sm">파일 손상 등으로 검사 실패.</span>
+            </div>
+            <div className="flex items-center space-x-2 px-3 py-1.5 rounded-full border border-red-800 bg-red-900/30 text-red-500 whitespace-nowrap">
+              <AlertTriangle size={14} />
+              <span className="text-xs font-bold uppercase tracking-wide">Error</span>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <div className="bg-indigo-50 border border-indigo-100 p-8 rounded-3xl shadow-sm mt-4">
+        <div className="flex items-center gap-4 mb-6">
+          <div className="bg-white p-3 rounded-xl shadow-sm border border-indigo-100">
+            <Search className="text-indigo-600" size={28} />
+          </div>
+          <div>
+            <h4 className="font-bold text-2xl text-indigo-900 tracking-tight">상세 보고서 확인은 어떻게 하나요?</h4>
+            <div className="mt-3 text-indigo-900 font-medium bg-white/80 p-4 rounded-2xl border border-indigo-200 text-lg shadow-sm">
+              현재 창을 닫고, 프로그램 화면 <strong>우측 상단 ('사용설명서' 버튼 바로 오른쪽)</strong>에 위치한
+              <span className="inline-flex items-center mx-2 px-3 py-1.5 rounded-full border border-yellow-700 bg-[#18181b] shadow-inner text-yellow-500 text-xs font-bold uppercase tracking-wide">
+                <AlertTriangle size={14} className="mr-1.5" /> Issues (3)
+              </span>
+              모양의 <strong className="text-indigo-900 bg-indigo-200/50 px-2 py-0.5 rounded-lg border border-indigo-200">상태 아이콘을 직접 클릭</strong>하시면 상세 분석 창이 즉시 열립니다!
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+          <div className="bg-white p-5 rounded-2xl shadow-sm border border-indigo-50 hover:border-indigo-200 transition-colors">
+            <div className="flex items-center gap-2 mb-3">
+              <Maximize2 size={20} className="text-indigo-500" />
+              <strong className="text-zinc-900 text-lg tracking-tight">저해상도 이미지</strong>
+            </div>
+            <p className="text-zinc-600 text-sm leading-relaxed font-medium">150 DPI 미만의 이미지를 찾아줍니다. 인쇄 시 깨져보일 위험이 있습니다.</p>
+          </div>
+          <div className="bg-white p-5 rounded-2xl shadow-sm border border-indigo-50 hover:border-indigo-200 transition-colors">
+            <div className="flex items-center gap-2 mb-3">
+              <Type size={20} className="text-indigo-500" />
+              <strong className="text-zinc-900 text-lg tracking-tight">비매립 폰트</strong>
+            </div>
+            <p className="text-zinc-600 text-sm leading-relaxed font-medium">폰트가 포함되지 않은 텍스트 객체를 찾아냅니다. 폰트 대체 등 의도치 않은 결과가 생길 수 있습니다.</p>
+          </div>
+          <div className="bg-white p-5 rounded-2xl shadow-sm border border-indigo-50 hover:border-indigo-200 transition-colors">
+            <div className="flex items-center gap-2 mb-3">
+              <Layers size={20} className="text-indigo-500" />
+              <strong className="text-zinc-900 text-lg tracking-tight">RGB 컬러 사용</strong>
+            </div>
+            <p className="text-zinc-600 text-sm leading-relaxed font-medium">화면용 색상(RGB)이 포함된 경우 경고를 띄웁니다. 실제 출력 시 색감이 예상과 달라질 수 있습니다.</p>
+          </div>
+        </div>
+      </div>
     </div>
   );
 
   const renderModeGuide = () => (
-    <div className="space-y-8 text-zinc-800">
-      <h3 className="text-3xl font-bold border-b pb-3 text-zinc-900">조판 모드 상세 설명</h3>
-      <div className="grid grid-cols-2 gap-6">
-        <div className="border p-6 rounded-2xl bg-white shadow-sm">
-          <h4 className="font-bold text-2xl mb-3 text-indigo-600">낱장 복제 (Step & Repeat)</h4>
-          <p className="text-lg text-zinc-600 leading-relaxed">
+    <div className="space-y-8 text-zinc-800 pb-8">
+      <div className="border-b pb-5">
+        <h3 className="text-3xl font-bold text-zinc-900 tracking-tight">조판 모드 상세 설명</h3>
+        <p className="mt-3 text-lg text-zinc-600 font-medium leading-relaxed">작업 목적에 맞는 터잡기 방식을 선택하세요.</p>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="border border-indigo-100 p-7 rounded-3xl bg-white shadow-sm hover:shadow-md transition-shadow group">
+          <div className="bg-indigo-50 w-12 h-12 rounded-2xl flex items-center justify-center mb-5 group-hover:bg-indigo-100 transition-colors">
+            <Layout className="text-indigo-600" size={24} />
+          </div>
+          <h4 className="font-bold text-2xl mb-3 text-zinc-900 tracking-tight">단면 / 양면 (반복 배열)</h4>
+          <p className="text-lg text-zinc-600 leading-relaxed font-medium">
             동일한 1페이지를 한 장의 종이에 여러 번 반복해서 배치합니다.
             명함, 전단지, 쿠폰, 티켓 인쇄 등에 사용됩니다.
-            <br /><span className="text-sm text-zinc-400 mt-3 block font-bold">* '가변 넘버링' 기능은 이 모드에서만 활성화됩니다.</span>
           </p>
+          <div className="mt-4 bg-zinc-50 border border-zinc-200 px-3 py-2 rounded-xl inline-block">
+            <span className="text-sm text-zinc-500 font-bold">* <strong className="text-indigo-600">가변 넘버링</strong> 기능 지원 모드</span>
+          </div>
         </div>
-        <div className="border p-6 rounded-2xl bg-white shadow-sm">
-          <h4 className="font-bold text-2xl mb-3 text-indigo-600">중철 (Saddle Stitch)</h4>
-          <p className="text-lg text-zinc-600 leading-relaxed">
-            책자를 만들 때 종이를 반으로 접어 스테이플러로 철하는 방식입니다.
-            페이지 순서가 자동으로 재배열(Imposition)됩니다.
-            (예: 1p와 마지막 페이지가 한 면에 배치됨)
-            <br />
-            <span className="text-sm font-bold text-blue-500 mt-3 block">
-              * [복제] 체크 시: 한 시트에 동일한 중철 결과물을 여러 벌 배치하여 종이 낭비를 줄일 수 있습니다.
-            </span>
+
+        <div className="border border-emerald-100 p-7 rounded-3xl bg-white shadow-sm hover:shadow-md transition-shadow group">
+          <div className="bg-emerald-50 w-12 h-12 rounded-2xl flex items-center justify-center mb-5 group-hover:bg-emerald-100 transition-colors">
+            <BookOpen className="text-emerald-600" size={24} />
+          </div>
+          <h4 className="font-bold text-2xl mb-3 text-zinc-900 tracking-tight">중철 (Saddle Stitch)</h4>
+          <p className="text-lg text-zinc-600 leading-relaxed font-medium">
+            책자를 만들 때 종이를 반으로 접어 스테이플러로 철하는 방식입니다. 페이지 순서가 자동으로 배열됩니다.
           </p>
+          <div className="mt-4 bg-emerald-50 border border-emerald-100 px-3 py-2 rounded-xl inline-block">
+            <span className="text-sm text-emerald-700 font-bold">* [복제] 체크 시 한 장에 여러 벌 배치 가능</span>
+          </div>
         </div>
-        <div className="border p-6 rounded-2xl bg-white shadow-sm">
-          <h4 className="font-bold text-2xl mb-3 text-indigo-600">무선제본 (Perfect Binding)</h4>
-          <p className="text-lg text-zinc-600 leading-relaxed">
+
+        <div className="border border-purple-100 p-7 rounded-3xl bg-white shadow-sm hover:shadow-md transition-shadow group">
+          <div className="bg-purple-50 w-12 h-12 rounded-2xl flex items-center justify-center mb-5 group-hover:bg-purple-100 transition-colors">
+            <Files className="text-purple-600" size={24} />
+          </div>
+          <h4 className="font-bold text-2xl mb-3 text-zinc-900 tracking-tight">무선제본 (Perfect Binding)</h4>
+          <p className="text-lg text-zinc-600 leading-relaxed font-medium">
             책의 등을 본드로 붙이는 제본 방식입니다.
-            페이지를 순서대로 배치하며, 낱장으로 재단하여 겹치는 방식에 적합합니다.
-            '앞/뒤 면지' 기능 사용이 가능합니다.
+            페이지를 차례대로 배치하며 낱장으로 겹치는 제본에 적합합니다.
           </p>
+          <div className="mt-4 bg-zinc-50 border border-zinc-200 px-3 py-2 rounded-xl inline-block">
+            <span className="text-sm text-zinc-500 font-bold">* 앞/뒤 면지 추가 가능</span>
+          </div>
         </div>
-        <div className="border p-6 rounded-2xl bg-white shadow-sm">
-          <h4 className="font-bold text-2xl mb-3 text-indigo-600">한권 재단 적재 (Cut & Stack)</h4>
-          <p className="text-lg text-zinc-600 leading-relaxed">
-            인쇄 후 재단하여 포개었을 때 페이지 순서가 연결되도록 배치합니다.
-            대량 인쇄 후 후가공 효율을 높일 때 사용합니다.
+
+        <div className="border border-amber-100 p-7 rounded-3xl bg-white shadow-sm hover:shadow-md transition-shadow group">
+          <div className="bg-amber-50 w-12 h-12 rounded-2xl flex items-center justify-center mb-5 group-hover:bg-amber-100 transition-colors">
+            <Layers className="text-amber-600" size={24} />
+          </div>
+          <h4 className="font-bold text-2xl mb-3 text-zinc-900 tracking-tight">한권 재단 적재 (Cut & Stack)</h4>
+          <p className="text-lg text-zinc-600 leading-relaxed font-medium">
+            인쇄물을 잘라서 포개었을 때 책의 순서가 자연스럽게 이어지도록 배치합니다. 대량 인쇄에 필수적입니다.
           </p>
         </div>
       </div>
@@ -493,147 +687,224 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
   );
 
   const renderTrimBleedGuide = () => (
-    <div className="space-y-8 text-zinc-800">
-      <h3 className="text-3xl font-bold border-b pb-3 text-zinc-900">사이즈 및 도련(Bleed) 설정</h3>
-      <dl className="space-y-6">
-        <div className="bg-zinc-50 p-5 rounded-xl border">
-          <dt className="font-bold text-blue-600 mb-2 text-xl">재단 사이즈 (Trim Size)</dt>
-          <dd className="text-lg">
-            실제로 잘라낼 완성품의 크기입니다. (예: A4 = 210x297mm)
-            이 크기를 기준으로 파일이 배치됩니다.
-          </dd>
+    <div className="space-y-8 text-zinc-800 pb-8">
+      <div className="border-b pb-5">
+        <h3 className="text-3xl font-bold text-zinc-900 tracking-tight">사이즈 및 도련(Bleed) 설정</h3>
+        <p className="mt-3 text-lg text-zinc-600 font-medium leading-relaxed">안전한 인쇄 및 재단을 필수적인 수치 설정입니다.</p>
+      </div>
+
+      <div className="grid grid-cols-1 gap-6">
+        {/* Trim */}
+        <div className="flex bg-white rounded-3xl shadow-sm border border-zinc-200 overflow-hidden hover:border-blue-200 transition-colors">
+          <div className="bg-zinc-50 w-24 flex items-center justify-center border-r border-zinc-100">
+            <Scissors className="text-blue-500" size={32} />
+          </div>
+          <div className="p-6 flex-1">
+            <strong className="text-2xl font-bold text-zinc-900 block mb-2 tracking-tight">재단 사이즈 (Trim Size)</strong>
+            <p className="text-lg text-zinc-600 leading-relaxed font-medium">
+              실제로 잘라낼 완성품의 크기입니다. (예: A4 = 210x297mm)<br />
+              이 크기를 기준으로 모든 파일이 시트 위에 계산되고 배치됩니다.
+            </p>
+          </div>
         </div>
-        <div className="bg-zinc-50 p-5 rounded-xl border">
-          <dt className="font-bold text-blue-600 mb-2 text-xl">도련 (Bleed)</dt>
-          <dd className="text-lg">
-            재단 오차를 대비해 배경이나 이미지를 더 넓게 인쇄하는 여유분입니다.
-            보통 3mm를 주며, 재단선 밖으로 이미지가 확장됩니다.
-          </dd>
+
+        {/* Bleed */}
+        <div className="flex bg-white rounded-3xl shadow-sm border border-zinc-200 overflow-hidden hover:border-red-200 transition-colors">
+          <div className="bg-zinc-50 w-24 flex items-center justify-center border-r border-zinc-100">
+            <Maximize2 className="text-red-500" size={32} />
+          </div>
+          <div className="p-6 flex-1">
+            <strong className="text-2xl font-bold text-zinc-900 block mb-2 tracking-tight">도련 (Bleed)</strong>
+            <p className="text-lg text-zinc-600 leading-relaxed font-medium">
+              종이를 자를 때 흰 테두리가 남지 않도록 이미지를 바깥쪽으로 더 넓게 빼는 여유분 영역입니다. 통상적으로 3mm를 설정합니다.
+            </p>
+          </div>
         </div>
-        <div className="bg-zinc-50 p-5 rounded-xl border">
-          <dt className="font-bold text-purple-600 mb-2 text-xl italic flex items-center gap-2">
-            풀블리드 (Full Bleed)
-            <span className="text-[10px] bg-purple-100 text-purple-600 px-2 py-0.5 rounded-full not-italic">무선제본 전용</span>
-          </dt>
-          <dd className="text-lg leading-relaxed">
-            무선제본 시 페이지를 바깥쪽 끝으로 강제 정렬하여, 제본이 되는 안쪽 공간을 최대한 비워내는 특수 모드입니다.
-            이 옵션을 사용하면 안쪽 여백을 제본용으로 확보하면서도 바깥쪽 도련은 선명하게 유지됩니다.
-          </dd>
+
+        {/* Full Bleed */}
+        <div className="flex bg-purple-50 rounded-3xl shadow-sm border border-purple-200 overflow-hidden relative">
+          <div className="absolute top-0 right-0 bg-purple-600 text-white text-xs font-bold px-3 py-1 rounded-bl-xl uppercase tracking-wider">무선제본 전용</div>
+          <div className="w-24 flex items-center justify-center border-r border-purple-200/50">
+            <Box className="text-purple-600" size={32} />
+          </div>
+          <div className="p-6 flex-1">
+            <strong className="text-2xl font-bold text-purple-900 block mb-2 tracking-tight">풀블리드 (Full Bleed)</strong>
+            <p className="text-lg text-purple-800/80 leading-relaxed font-medium">
+              제본 시 풀이 묻는 안쪽 영역(등)을 비워내기 위해, 바깥 방향으로만 페이지를 강제로 밀착시키는 특수 기능입니다.
+              안쪽이 하얗게 남아 제본이 튼튼해집니다.
+            </p>
+          </div>
         </div>
-        <div className="bg-zinc-50 p-5 rounded-xl border">
-          <dt className="font-bold text-blue-600 mb-2 text-xl">표시 (Marks)</dt>
-          <dd className="text-lg">
-            재단선(Crop Marks)과 도련선(Bleed Marks) 표시 여부를 선택합니다.
-            Offset 값을 조정하여 선의 시작 위치를 변경할 수 있습니다.
-          </dd>
+
+        {/* Marks */}
+        <div className="flex bg-white rounded-3xl shadow-sm border border-zinc-200 overflow-hidden hover:border-zinc-300 transition-colors">
+          <div className="bg-zinc-50 w-24 flex items-center justify-center border-r border-zinc-100">
+            <Grid className="text-zinc-600" size={32} />
+          </div>
+          <div className="p-6 flex-1">
+            <strong className="text-2xl font-bold text-zinc-900 block mb-2 tracking-tight">재단선 및 표시 (Marks)</strong>
+            <p className="text-lg text-zinc-600 leading-relaxed font-medium">
+              인쇄 후 작업자가 칼선(Crop Marks)의 위치를 알 수 있도록 안내선을 출력합니다. Offset 값으로 시작 위치를 정할 수 있습니다.
+            </p>
+          </div>
         </div>
-      </dl>
+      </div>
     </div>
   );
 
   const renderPptGuide = () => (
-    <div className="space-y-8 text-zinc-800">
-      <h3 className="text-3xl font-bold border-b pb-3 text-zinc-900">2P 상하배치 (PPT 모드)</h3>
+    <div className="space-y-8 text-zinc-800 pb-8">
+      <div className="border-b pb-5">
+        <h3 className="text-3xl font-bold text-zinc-900 tracking-tight">2P 상하배치 (PPT 모드)</h3>
+        <p className="mt-3 text-lg text-zinc-600 font-medium leading-relaxed">PPT 슬라이드나 교재 제작 시, 한 페이지 안에 두 개의 원본을 상하로 배치합니다.</p>
+      </div>
 
       {/* 2P Mode PDF Only Warning */}
-      <div className="bg-red-50 border-2 border-red-200 p-6 rounded-2xl flex items-start space-x-4 shadow-sm animate-pulse">
-        <AlertTriangle size={40} className="text-red-500 shrink-0 mt-1" />
+      <div className="bg-red-50 border-2 border-red-200 p-6 rounded-3xl flex items-start space-x-4 shadow-sm animate-pulse">
+        <div className="bg-red-100 p-3 rounded-2xl shrink-0 mt-1">
+          <AlertTriangle size={36} className="text-red-600" />
+        </div>
         <div>
-          <h4 className="text-2xl font-black text-red-600 mb-2">PDF 파일 전용 기능입니다!</h4>
-          <p className="text-lg text-red-500 font-bold leading-relaxed">
-            이 기능은 PDF 파일의 페이지 구조를 기반으로 작동합니다.<br />
+          <h4 className="text-2xl font-black text-red-700 mb-2 tracking-tight">PDF 파일 전용 기능입니다!</h4>
+          <p className="text-lg text-red-600/90 font-bold leading-relaxed">
+            이 기능은 PDF 파일의 자체 페이지 구조를 기반으로 작동합니다.<br />
             이미지 파일이나 기타 포맷에서는 작동하지 않으니, 반드시 PDF 파일을 불러와주세요.
           </p>
         </div>
       </div>
 
-      <p className="text-lg font-medium mb-6 leading-relaxed">
-        PPT 슬라이드나 교재 제작 시, 한 페이지(슬롯) 안에 두 개의 원본 페이지를 상하로 배치하는 기능입니다.
-      </p>
-      <div className="border-2 border-orange-200 bg-orange-50 p-6 rounded-2xl">
-        <h4 className="font-bold text-orange-800 mb-4 text-2xl">주요 기능</h4>
-        <ul className="list-disc list-inside text-lg space-y-3 text-zinc-800 font-medium">
-          <li><strong>슬라이드 너비:</strong> 배치될 개별 슬라이드의 가로 길이를 설정합니다. (비율 자동 유지)</li>
-          <li><strong>상하 간격 (Gap):</strong> 두 슬라이드 사이의 여백을 조절합니다.</li>
-          <li><strong>테두리 표시:</strong> 각 슬라이드 외곽에 검은색 테두리를 그립니다.</li>
-          <li><strong>상단/하단 여백 이동:</strong> 슬라이드 내용을 위/아래로 이동시켜 여백을 조절할 수 있습니다. (제본 여백 확보용)</li>
-        </ul>
-      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-6">
+        <div className="bg-white border border-zinc-200 p-6 rounded-3xl shadow-sm hover:border-orange-200 transition-colors">
+          <h4 className="font-bold text-orange-600 tracking-tight text-xl mb-4 border-b border-orange-100 pb-3 flex items-center gap-2">
+            <Settings2 size={20} /> 주요 설정 항목
+          </h4>
+          <ul className="space-y-4 text-zinc-700 font-medium">
+            <li className="flex gap-3">
+              <span className="bg-orange-100 text-orange-600 shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-sm font-bold">1</span>
+              <div><strong className="text-zinc-900 block">슬라이드 너비</strong>배치될 개별 슬라이드의 가로 길이를 설정합니다. (비율 자동 유지)</div>
+            </li>
+            <li className="flex gap-3">
+              <span className="bg-orange-100 text-orange-600 shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-sm font-bold">2</span>
+              <div><strong className="text-zinc-900 block">상하 간격 (Gap)</strong>두 슬라이드 사이의 여백을 정밀하게 조절합니다.</div>
+            </li>
+            <li className="flex gap-3">
+              <span className="bg-orange-100 text-orange-600 shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-sm font-bold">3</span>
+              <div><strong className="text-zinc-900 block">여백 이동</strong>슬라이드 내용 전체를 위/아래로 밀어서 제본 여백을 확보합니다.</div>
+            </li>
+          </ul>
+        </div>
 
-      {/* [NEW] 페이지 번호 호환 안내 */}
-      <div className="mt-6 p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center space-x-3">
-        <div className="bg-emerald-500 text-white p-2 rounded-full"><Check size={20} /></div>
-        <span className="text-emerald-800 font-bold text-lg">꿀팁: '페이지 번호' 기능과 함께 사용하여 슬라이드에 번호를 매길 수 있습니다.</span>
+        <div className="flex flex-col gap-4">
+          {/* [NEW] 페이지 번호 호환 안내 */}
+          <div className="p-6 bg-emerald-50 border border-emerald-200 rounded-3xl flex items-start space-x-4 shadow-sm flex-1">
+            <div className="bg-emerald-500 text-white p-3 rounded-2xl shadow-sm shrink-0"><Check size={28} /></div>
+            <div>
+              <h4 className="text-emerald-900 font-bold text-xl mb-1 tracking-tight">꿀팁: 가변 페이지 번호</h4>
+              <p className="text-emerald-800/80 font-medium leading-relaxed mt-2 text-lg">
+                상단의 <strong>'페이지 번호'</strong> 기능과 함께 사용하여 각 2P 슬라이드 하단에 번호를 자동으로 매길 수 있습니다.
+              </p>
+            </div>
+          </div>
+
+          <div className="p-6 bg-zinc-50 border border-zinc-200 rounded-3xl flex items-start space-x-4 shadow-sm">
+            <div className="bg-zinc-200 text-zinc-600 p-3 rounded-2xl shadow-sm shrink-0"><Box size={24} /></div>
+            <div>
+              <h4 className="text-zinc-900 font-bold text-lg mb-1 tracking-tight">테두리 표시</h4>
+              <p className="text-zinc-600 font-medium text-sm leading-relaxed">
+                구분이 모호한 슬라이드 외곽에 얇은 검은색 테두리를 그립니다.
+              </p>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );
 
   const renderPdfMergeGuide = () => (
-    <div className="space-y-8 text-zinc-800">
-      <h3 className="text-3xl font-bold border-b pb-3 text-zinc-900 flex items-center"><Layers className="mr-3 text-blue-500" size={32} /> PDF 병합 유틸리티</h3>
-
-      <div className="bg-blue-50 border-2 border-blue-100 p-6 rounded-2xl">
-        <p className="text-lg text-zinc-700 mb-4 leading-relaxed">
-          여러 개의 PDF 파일을 하나로 합치거나, 페이지를 섞어서 새로운 문서를 만드는 강력한 도구입니다.<br />
-          상단 메뉴 바의 <strong className="bg-zinc-200 text-zinc-800 px-2 py-0.5 rounded text-sm mx-1"><Layers size={14} className="inline mb-0.5" /> PDF 병합</strong> 버튼을 눌러 실행합니다.
+    <div className="space-y-8 text-zinc-800 pb-8">
+      <div className="border-b pb-5">
+        <h3 className="text-3xl font-bold text-zinc-900 flex items-center tracking-tight">
+          <Layers className="mr-3 text-blue-500" size={32} /> PDF 병합 유틸리티
+        </h3>
+        <p className="mt-3 text-lg text-zinc-600 font-medium leading-relaxed">
+          여러 개의 PDF 파일을 하나로 합치거나, 페이지를 섞어서 새로운 문서를 만드는 독립적인 유틸리티입니다.<br />
+          상단 메뉴 바의 <strong className="bg-zinc-200 text-zinc-800 px-2 py-0.5 rounded text-sm mx-1 shadow-sm"><Layers size={14} className="inline mb-0.5" /> PDF 병합</strong> 버튼을 눌러 실행합니다.
         </p>
+      </div>
 
-        <h4 className="font-bold text-blue-800 mt-6 mb-3 text-xl">제공되는 병합 모드</h4>
-        <ul className="space-y-4">
-          <li className="bg-white p-4 rounded-xl border border-blue-100 shadow-sm">
-            <strong className="text-lg text-blue-600 block mb-1">1. 순차 병합 (Merge)</strong>
-            <p className="text-zinc-600">파일 목록에 있는 순서대로 단순히 이어 붙입니다. (A파일 전체 + B파일 전체...)</p>
-          </li>
-          <li className="bg-white p-4 rounded-xl border border-blue-100 shadow-sm">
-            <strong className="text-lg text-blue-600 block mb-1">2. 교차 병합 (Interleave)</strong>
-            <p className="text-zinc-600">두 파일의 페이지를 번갈아가며 합칩니다. (A-1p, B-1p, A-2p, B-2p...)<br />앞면 인쇄물과 뒷면 인쇄물을 따로 스캔했을 때 합치는 용도로 유용합니다.</p>
-          </li>
-          <li className="bg-white p-4 rounded-xl border border-blue-100 shadow-sm">
-            <strong className="text-lg text-blue-600 block mb-1">3. 역순 병합 (Reverse)</strong>
-            <p className="text-zinc-600">각 파일의 페이지 순서를 거꾸로 뒤집어서 병합합니다. (3p, 2p, 1p 순서)</p>
-          </li>
-        </ul>
+      <div className="bg-blue-50/50 border border-blue-100 p-8 rounded-3xl">
+        <h4 className="font-bold text-blue-900 mb-5 text-2xl tracking-tight flex items-center gap-2">
+          <Settings2 className="text-blue-500" /> 제공되는 병합 모드 (Mode)
+        </h4>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+          <div className="bg-white p-6 rounded-2xl border border-blue-100 shadow-sm hover:shadow-md transition-all hover:-translate-y-1">
+            <strong className="text-xl text-blue-700 tracking-tight flex items-center justify-between mb-3">순차 병합 <span className="text-xs bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full uppercase">Merge</span></strong>
+            <p className="text-zinc-600 font-medium leading-relaxed text-sm">목록에 있는 순서대로 전체 페이지를 단순히 이어 붙입니다.<br /><span className="text-zinc-400 mt-2 block">(A파일 1~2p, B파일 1~2p)</span></p>
+          </div>
+          <div className="bg-white p-6 rounded-2xl border border-blue-100 shadow-sm hover:shadow-md transition-all hover:-translate-y-1">
+            <strong className="text-xl text-blue-700 tracking-tight flex items-center justify-between mb-3">교차 병합 <span className="text-xs bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full uppercase">Interleave</span></strong>
+            <p className="text-zinc-600 font-medium leading-relaxed text-sm">두 파일의 페이지를 한 장씩 번갈아가며 합칩니다. 앞면/뒷면 스캔본을 합칠 때 유용합니다.<br /><span className="text-zinc-400 mt-2 block">(A-1p, B-1p, A-2p, B-2p)</span></p>
+          </div>
+          <div className="bg-white p-6 rounded-2xl border border-blue-100 shadow-sm hover:shadow-md transition-all hover:-translate-y-1">
+            <strong className="text-xl text-blue-700 tracking-tight flex items-center justify-between mb-3">역순 병합 <span className="text-xs bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full uppercase">Reverse</span></strong>
+            <p className="text-zinc-600 font-medium leading-relaxed text-sm">각 파일의 페이지 순서를 거꾸로 뒤집어서 병합합니다.<br /><span className="text-zinc-400 mt-2 block">(3p, 2p, 1p 순서)</span></p>
+          </div>
+        </div>
 
-        <h4 className="font-bold text-blue-800 mt-8 mb-3 text-xl">사용 방법</h4>
-        <ol className="list-decimal list-inside space-y-3 text-lg font-medium text-zinc-700 bg-white p-5 rounded-xl border border-blue-100">
-          <li><span className="text-blue-600 font-bold">[파일 추가]</span> 버튼을 누르거나 파일을 드래그하여 목록에 추가합니다.</li>
-          <li>마우스로 드래그하여 파일의 합쳐질 순서를 변경할 수 있습니다.</li>
-          <li>원하는 <strong>병합 모드</strong>를 선택합니다.</li>
-          <li>
-            작업 완료 후 두 가지 버튼 중 하나를 선택합니다:
-            <ul className="list-disc list-inside pl-6 mt-2 text-base text-zinc-600 font-normal space-y-1">
-              <li><strong className="text-zinc-800">저장하기:</strong> 병합된 PDF 파일을 내 컴퓨터에 다운로드합니다.</li>
-              <li><strong className="text-blue-600">바로 불러오기:</strong> 저장하지 않고 즉시 앱 화면으로 불러와 작업을 시작합니다.</li>
-            </ul>
-          </li>
-        </ol>
+        <div className="mt-8 bg-white rounded-2xl border border-blue-100 p-6 flex flex-col md:flex-row items-center gap-6">
+          <h4 className="font-bold text-zinc-900 text-lg whitespace-nowrap">사용 순서 🚀</h4>
+          <div className="flex flex-wrap items-center gap-2 text-zinc-700 font-medium text-sm">
+            <div className="bg-zinc-50 border border-zinc-200 px-3 py-1.5 rounded-lg flex items-center gap-1.5"><span className="text-blue-600 font-black">1.</span> 파일 추가</div>
+            <ChevronRight size={16} className="text-zinc-300" />
+            <div className="bg-zinc-50 border border-zinc-200 px-3 py-1.5 rounded-lg flex items-center gap-1.5"><span className="text-blue-600 font-black">2.</span> 드래그 정렬</div>
+            <ChevronRight size={16} className="text-zinc-300" />
+            <div className="bg-zinc-50 border border-zinc-200 px-3 py-1.5 rounded-lg flex items-center gap-1.5"><span className="text-blue-600 font-black">3.</span> 모드 지정</div>
+            <ChevronRight size={16} className="text-zinc-300" />
+            <div className="bg-zinc-50 border border-zinc-200 px-3 py-1.5 rounded-lg flex items-center gap-1.5"><span className="text-blue-600 font-black">4.</span> 즉시 불러오기 / 내보내기</div>
+          </div>
+        </div>
       </div>
     </div>
   );
 
   const renderExportGuide = () => (
-    <div className="space-y-8 text-zinc-800">
-      <h3 className="text-3xl font-bold border-b pb-3 text-zinc-900">PDF 내보내기 옵션</h3>
+    <div className="space-y-8 text-zinc-800 pb-8">
+      <div className="border-b pb-5">
+        <h3 className="text-3xl font-bold text-zinc-900 tracking-tight">PDF 내보내기 옵션</h3>
+        <p className="mt-3 text-lg text-zinc-600 font-medium leading-relaxed">최종 결과물을 저장할 때 원하는 품질과 용량을 선택할 수 있습니다.</p>
+      </div>
+
       <div className="grid grid-cols-1 gap-5">
-        <div className="flex items-start p-5 border rounded-2xl hover:bg-emerald-50 transition-colors bg-white">
-          <ShieldCheck className="text-emerald-500 mr-5 mt-1" size={32} />
-          <div>
-            <h4 className="font-bold text-zinc-900 text-xl mb-1">원본 유지 (권장)</h4>
-            <p className="text-lg text-zinc-600 leading-relaxed">이미지나 벡터 속성을 건드리지 않고 원본 품질 그대로 병합합니다. 가장 깨끗한 결과물을 얻을 수 있습니다.</p>
+        {/* Export Option 1 */}
+        <div className="flex items-start p-6 border border-emerald-100 rounded-3xl group hover:bg-emerald-50 hover:border-emerald-200 transition-all bg-white shadow-sm hover:shadow-md cursor-pointer">
+          <div className="bg-emerald-50 p-4 rounded-2xl mr-6 group-hover:bg-emerald-100 transition-colors">
+            <ShieldCheck className="text-emerald-600" size={36} />
+          </div>
+          <div className="pt-1">
+            <h4 className="font-bold text-zinc-900 text-2xl mb-2 tracking-tight">원본 유지 <span className="text-sm bg-emerald-100 text-emerald-800 px-2 py-1 rounded-lg ml-2 align-middle">권장 옵션</span></h4>
+            <p className="text-lg text-zinc-600 leading-relaxed font-medium">이미지 해상도나 벡터 속성을 전혀 건드리지 않고 원본 품질 그대로 내보냅니다.<br />가장 선명하고 안전한 최고 품질의 결과물을 보장합니다.</p>
           </div>
         </div>
-        <div className="flex items-start p-5 border rounded-2xl hover:bg-blue-50 transition-colors bg-white">
-          <Printer className="text-blue-500 mr-5 mt-1" size={32} />
-          <div>
-            <h4 className="font-bold text-zinc-900 text-xl mb-1">표준 인쇄 최적화 (300 DPI)</h4>
-            <p className="text-lg text-zinc-600 leading-relaxed">고해상도 이미지를 300 DPI로 줄여 파일 용량을 최적화합니다. 인쇄 품질은 유지됩니다.</p>
+
+        {/* Export Option 2 */}
+        <div className="flex items-start p-6 border border-blue-100 rounded-3xl group hover:bg-blue-50 hover:border-blue-200 transition-all bg-white shadow-sm hover:shadow-md cursor-pointer">
+          <div className="bg-blue-50 p-4 rounded-2xl mr-6 group-hover:bg-blue-100 transition-colors">
+            <Printer className="text-blue-600" size={36} />
+          </div>
+          <div className="pt-1">
+            <h4 className="font-bold text-zinc-900 text-2xl mb-2 tracking-tight">표준 인쇄 상태 최적화 (300 DPI)</h4>
+            <p className="text-lg text-zinc-600 leading-relaxed font-medium">불필요하게 용량이 큰 고해상도 이미지를 인쇄 표준인 <strong>300 DPI</strong>로 압축하여 파일 용량을 최적화합니다.<br />육안상 인쇄 품질은 거의 동일하게 유지됩니다.</p>
           </div>
         </div>
-        <div className="flex items-start p-5 border rounded-2xl hover:bg-amber-50 transition-colors bg-white">
-          <Zap className="text-amber-500 mr-5 mt-1" size={32} />
-          <div>
-            <h4 className="font-bold text-zinc-900 text-xl mb-1">저용량 검토용 (150 DPI + 워터마크)</h4>
-            <p className="text-lg text-zinc-600 leading-relaxed">화질을 낮추고 워터마크를 삽입하여 용량을 대폭 줄입니다. 시안 확인용으로 적합합니다.</p>
+
+        {/* Export Option 3 */}
+        <div className="flex items-start p-6 border border-amber-100 rounded-3xl group hover:bg-amber-50 hover:border-amber-200 transition-all bg-white shadow-sm hover:shadow-md cursor-pointer">
+          <div className="bg-amber-50 p-4 rounded-2xl mr-6 group-hover:bg-amber-100 transition-colors">
+            <Zap className="text-amber-600" size={36} />
+          </div>
+          <div className="pt-1">
+            <h4 className="font-bold text-zinc-900 text-2xl mb-2 tracking-tight">저용량 웹/검토용 (150 DPI + 워터마크)</h4>
+            <p className="text-lg text-zinc-600 leading-relaxed font-medium">이미지 화질을 대폭 낮추고 보안용 워터마크를 자동으로 삽입하여 용량을 최소화합니다.<br />고객 전송용 시안 확인 목적으로만 적합합니다.</p>
           </div>
         </div>
       </div>
@@ -647,38 +918,45 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
     };
 
     return (
-      <div className="space-y-4 text-zinc-800 h-full flex flex-col">
-        <div>
-          <h3 className="text-2xl font-bold border-b pb-2 text-zinc-900">정품 인증 안내</h3>
-          <p className="text-sm leading-relaxed font-medium mt-3 text-zinc-600">
-            EzImpo는 체험판에서 워터마크가 삽입됩니다. 정식 라이선스를 구매하여 인증하면 모든 기능 제한이 해제됩니다.
+      <div className="space-y-6 text-zinc-800 h-full flex flex-col pb-8">
+        <div className="border-b pb-5">
+          <h3 className="text-3xl font-bold text-zinc-900 tracking-tight">정품 인증 안내</h3>
+          <p className="mt-3 text-lg leading-relaxed font-medium text-zinc-600">
+            EzImpo 체험판에서는 PDF 추출 시 워터마크가 삽입됩니다. 정식 라이선스를 구매하여 기기 인증 시 모든 제한이 해제됩니다.
           </p>
         </div>
 
-        {/* [MODIFIED] Two-column layout, removed flex-1 to shrink vertically */}
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* 1. Request Method */}
-          <div className="bg-blue-50 p-4 rounded-xl border border-blue-200 flex flex-col">
-            <strong className="text-lg block mb-2 text-blue-700 font-bold flex items-center gap-2"><CreditCard size={18} /> 구매 요청 방법</strong>
-            <ol className="list-decimal list-inside space-y-2 text-zinc-700 font-medium text-base leading-relaxed">
-              <li>상단 <strong className="text-red-500">'체험판'</strong> 버튼 클릭</li>
-              <li><strong className="text-blue-600">[구매 요청]</strong> 탭 선택</li>
+          <div className="bg-white p-6 rounded-3xl border border-blue-100 shadow-sm hover:shadow-md transition-shadow group flex flex-col">
+            <div className="flex items-center gap-3 mb-5 border-b border-blue-50 pb-4">
+              <div className="bg-blue-50 p-3 rounded-2xl group-hover:bg-blue-100 transition-colors"><CreditCard size={24} className="text-blue-600" /></div>
+              <strong className="text-2xl text-zinc-900 font-bold tracking-tight">구매 요청 방법</strong>
+            </div>
+            <ol className="list-decimal list-inside space-y-3 text-zinc-600 font-medium text-lg leading-relaxed mb-4">
+              <li>상단 <strong className="text-red-500 bg-red-50 px-2 py-0.5 rounded-md border border-red-100">'체험판'</strong> 버튼 클릭</li>
+              <li><strong className="text-blue-600 bg-blue-50 px-2 py-0.5 rounded-md border border-blue-100">[구매 요청]</strong> 탭 선택</li>
               <li>업체명, 입금자명, 연락처 입력</li>
               <li>'구매 요청 전송하기' 버튼 클릭</li>
-              <li className="pt-2 border-t border-blue-200/60 mt-2 font-black text-blue-700">입금 확인 후 키 발송!</li>
             </ol>
+            <div className="mt-auto bg-blue-50 border border-blue-100 p-4 rounded-xl flex items-center justify-center gap-2 text-blue-800 font-bold">
+              <CheckCircle2 size={20} /> 입금 확인 후 즉시 키 발송!
+            </div>
           </div>
 
           {/* 2. Authentication Method */}
-          <div className="bg-green-50 p-4 rounded-xl border border-green-200 flex flex-col">
-            <strong className="text-lg block mb-2 text-green-700 font-bold flex items-center gap-2"><Key size={18} /> 라이선스 등록 방법</strong>
-            <ol className="list-decimal list-inside space-y-2 text-zinc-700 font-medium text-base leading-relaxed">
-              <li>발급받은 라이선스 키를 준비</li>
-              <li>상단 <strong className="text-red-500">'체험판'</strong> 버튼 클릭</li>
-              <li><strong className="text-green-600">[정품 인증]</strong> 탭에 정보 입력
-                <ul className="list-disc list-inside pl-4 text-sm text-zinc-500 font-normal mt-1">
-                  <li>라이선스 키, 상호명/사용자</li>
-                  <li>PIN 번호 (기기 이동용)</li>
+          <div className="bg-white p-6 rounded-3xl border border-emerald-100 shadow-sm hover:shadow-md transition-shadow group flex flex-col">
+            <div className="flex items-center gap-3 mb-5 border-b border-emerald-50 pb-4">
+              <div className="bg-emerald-50 p-3 rounded-2xl group-hover:bg-emerald-100 transition-colors"><Key size={24} className="text-emerald-600" /></div>
+              <strong className="text-2xl text-zinc-900 font-bold tracking-tight">라이선스 등록 방법</strong>
+            </div>
+            <ol className="list-decimal list-inside space-y-3 text-zinc-600 font-medium text-lg leading-relaxed">
+              <li>발급받은 <strong>라이선스 키</strong> 준비</li>
+              <li>상단 <strong className="text-red-500 bg-red-50 px-2 py-0.5 rounded-md border border-red-100">'체험판'</strong> 버튼 클릭</li>
+              <li><strong className="text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-100">[정품 인증]</strong> 탭에 정보 입력
+                <ul className="list-none pl-7 text-sm text-zinc-500 font-normal mt-2 space-y-1">
+                  <li>• 발급받은 영문/숫자 혼합 키</li>
+                  <li>• 기기 이동용 PIN 번호(숫자 4자리)</li>
                 </ul>
               </li>
               <li>'라이선스 정품 인증' 버튼 클릭</li>
@@ -686,25 +964,30 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
           </div>
         </div>
 
-        {/* Footer - MODIFIED with mt-auto and increased padding */}
-        <div className="pt-2 mt-auto">
-          <div className="bg-zinc-950 p-5 rounded-2xl border border-zinc-800 text-center shadow-lg">
-            <h4 className="text-lg font-black text-white mb-3">에이에스컴 종합몰 (개발자)</h4>
+        {/* Footer */}
+        <div className="mt-auto pt-6">
+          <div className="bg-zinc-950 p-8 rounded-3xl border border-zinc-800 text-center shadow-xl relative overflow-hidden">
+            <div className="absolute top-0 right-0 w-32 h-32 bg-blue-500/10 rounded-full blur-3xl -mr-10 -mt-10"></div>
+            <div className="absolute bottom-0 left-0 w-32 h-32 bg-purple-500/10 rounded-full blur-3xl -ml-10 -mb-10"></div>
 
-            <button onClick={handleCopyAccount} className="w-full bg-black/50 hover:bg-black border border-zinc-800 hover:border-zinc-600 rounded-xl p-3 mb-3 transition-all group">
-              <div className="flex flex-col items-center">
-                <div className="flex items-center justify-center space-x-2">
-                  <Copy size={14} className="text-zinc-500 group-hover:text-yellow-400 transition-colors" />
-                  <span className="text-sm font-bold text-yellow-400">카카오뱅크 3333-35-8219913</span>
-                </div>
-                <div className="text-[10px] text-zinc-500 mt-1">(클릭 시 복사)</div>
+            <h4 className="text-xl font-black text-white mb-6 tracking-tight flex items-center justify-center gap-2 relative z-10">
+              <span className="text-blue-400">에이에스컴 종합몰</span> 공식 개발팀
+            </h4>
+
+            <button onClick={handleCopyAccount} className="relative z-10 w-full max-w-md mx-auto bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 hover:border-zinc-500 rounded-2xl p-4 mb-6 transition-all group flex flex-col items-center shadow-inner cursor-pointer">
+              <div className="flex items-center justify-center space-x-3 mb-2">
+                <span className="text-lg font-black text-yellow-400 tracking-wider">카카오뱅크 3333-35-8219913</span>
+                <Copy size={18} className="text-zinc-500 group-hover:text-yellow-400 transition-colors" />
+              </div>
+              <div className="text-xs text-zinc-400 bg-zinc-800/50 px-3 py-1 rounded-full border border-zinc-700/50">
+                개발 환경 제한스캔: 개발 중일 때만 백도어 자동 스캔합니다.
               </div>
             </button>
 
-            <div className="flex justify-center items-center space-x-4 text-blue-400 font-bold text-sm">
-              <div className="flex items-center"><Phone size={14} className="mr-1.5" />010-6767-4580</div>
-              <div className="w-px h-3 bg-zinc-700"></div>
-              <div className="flex items-center"><Mail size={14} className="mr-1.5" />asmail77@naver.com</div>
+            <div className="relative z-10 flex justify-center items-center space-x-6 text-zinc-300 font-medium text-base">
+              <div className="flex items-center hover:text-white transition-colors"><Phone size={18} className="mr-2 text-blue-400" />010-6767-4580</div>
+              <div className="w-px h-4 bg-zinc-700"></div>
+              <div className="flex items-center hover:text-white transition-colors"><Mail size={18} className="mr-2 text-purple-400" />asmail77@naver.com</div>
             </div>
           </div>
         </div>
@@ -743,7 +1026,7 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
     <div className="space-y-8 text-zinc-800">
       <h3 className="text-3xl font-bold border-b pb-3 text-zinc-900 flex items-center"><Hash className="mr-3 text-indigo-500" size={32} /> 가변 넘버링 설정 방법</h3>
       <div className="bg-indigo-50 border-2 border-indigo-100 p-6 rounded-2xl">
-        <p className="text-lg font-bold text-indigo-700 mb-4 bg-white/50 p-2 rounded inline-block">※ 낱장 복제(Step & Repeat) 모드에서만 사용 가능합니다.</p>
+        <p className="text-lg font-bold text-indigo-700 mb-4 bg-white/50 p-2 rounded inline-block">※ 단면 / 양면 (반복 배열) 모드에서만 사용 가능합니다.</p>
         <ol className="list-decimal list-inside space-y-5 text-lg font-medium text-zinc-700">
           <li>
             상단 메뉴 바의 <strong className="bg-indigo-100 text-indigo-700 px-2 py-1 rounded text-xl">넘버링</strong> 버튼을 클릭합니다.
@@ -1028,98 +1311,192 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
       </h3>
 
       <div className="space-y-4">
-        {/* v3.6.0 */}
-        <div className="bg-white border-2 border-blue-200 rounded-2xl p-5 shadow-sm">
-          <div className="flex items-center space-x-3 mb-3">
-            <span className="bg-blue-600 text-white font-black px-3 py-1 rounded-full text-sm">v3.6.0</span>
-            <span className="font-bold text-lg text-blue-900">중철 복제 및 무선제본 최적화 업데이트</span>
+        {/* Latest Version */}
+        <div className="bg-white border-2 border-blue-100 rounded-3xl p-6 shadow-sm hover:shadow-md transition-shadow">
+          <div className="flex items-center space-x-3 mb-5 border-b border-blue-50 pb-4">
+            <span className="bg-blue-600 text-white font-black px-4 py-1.5 rounded-full text-sm tracking-wide">v{APP_VERSION}</span>
+            <span className="font-bold text-xl text-blue-900 tracking-tight">중철 복제 및 무선제본 최적화 업데이트</span>
           </div>
-          <ul className="list-none space-y-2 text-zinc-700 font-medium">
-            <li className="flex items-start"><Check size={16} className="text-blue-600 mr-2 mt-0.5 shrink-0" /> <strong>중철 복합(Signature Duplicate) 정식 지원:</strong> 한 시트에 동일한 중철 제품을 여러 벌 배치하여 인쇄 효율을 극대화했습니다.</li>
-            <li className="flex items-start"><Check size={16} className="text-blue-600 mr-2 mt-0.5 shrink-0" /> <strong>풀블리드(Full Bleed) 레이아웃 추가:</strong> 무선제본 시 바깥쪽 도련 정렬을 최적화하여 제본 품질을 향상시켰습니다.</li>
-            <li className="flex items-start"><Check size={16} className="text-blue-600 mr-2 mt-0.5 shrink-0" /> <strong>파일명 자동 인쇄(Job Info):</strong> 상단 여백 공간을 활용한 원본 파일명 표시 기능을 탑재했습니다.</li>
+          <ul className="space-y-4 text-zinc-700 font-medium">
+            <li className="flex gap-4">
+              <Check size={20} className="text-blue-500 mt-1 shrink-0 bg-blue-50 rounded-full p-0.5" />
+              <div className="flex-1">
+                <strong className="text-zinc-900 block text-lg mb-1 tracking-tight">✨ 스마트 세팅(학습형) 지능형 엔진 탑재</strong>
+                <p className="text-zinc-600 leading-relaxed text-base">파일명 키워드('명함','중철' 등) 분석과 내보내기 이력 기반의 AI 용지 학습 기능을 통해 매번 수동으로 세팅하던 번거로움을 완전히 제거했습니다.</p>
+              </div>
+            </li>
+            <li className="flex gap-4">
+              <Check size={20} className="text-blue-500 mt-1 shrink-0 bg-blue-50 rounded-full p-0.5" />
+              <div className="flex-1">
+                <strong className="text-zinc-900 block text-lg mb-1 tracking-tight">중철 복합 (Signature Duplicate) 정식 지원</strong>
+                <p className="text-zinc-600 leading-relaxed text-base">한 시트에 동일한 중철 제품을 여러 벌 배치하여 인쇄 효율을 극대화했습니다.</p>
+              </div>
+            </li>
+            <li className="flex gap-4">
+              <Check size={20} className="text-blue-500 mt-1 shrink-0 bg-blue-50 rounded-full p-0.5" />
+              <div className="flex-1">
+                <strong className="text-zinc-900 block text-lg mb-1 tracking-tight">풀블리드 (Full Bleed) 레이아웃 추가</strong>
+                <p className="text-zinc-600 leading-relaxed text-base">무선제본 시 바깥쪽 도련 정렬을 최적화하여 제본 품질을 획기적으로 향상시켰습니다.</p>
+              </div>
+            </li>
+            <li className="flex gap-4">
+              <Check size={20} className="text-blue-500 mt-1 shrink-0 bg-blue-50 rounded-full p-0.5" />
+              <div className="flex-1">
+                <strong className="text-zinc-900 block text-lg mb-1 tracking-tight">파일명 자동 인쇄 (Job Info)</strong>
+                <p className="text-zinc-600 leading-relaxed text-base">상단 여백 남는 공간을 활용하여 원본 파일명을 자동으로 출력하는 편의 기능을 탑재했습니다.</p>
+              </div>
+            </li>
           </ul>
         </div>
 
         {/* v3.5.9 */}
-        <div className="bg-white border-2 border-green-200 rounded-2xl p-5 shadow-sm">
-          <div className="flex items-center space-x-3 mb-3">
-            <span className="bg-green-500 text-white font-black px-3 py-1 rounded-full text-sm">v3.5.9</span>
-            <span className="font-bold text-lg text-green-900">교차 회전 머리 방향 렌더링 동기화</span>
+        <div className="bg-white border-2 border-emerald-100 rounded-3xl p-6 shadow-sm hover:shadow-md transition-shadow">
+          <div className="flex items-center space-x-3 mb-5 border-b border-emerald-50 pb-4">
+            <span className="bg-emerald-500 text-white font-black px-4 py-1.5 rounded-full text-sm tracking-wide">v3.5.9</span>
+            <span className="font-bold text-xl text-emerald-900 tracking-tight">교차 회전 머리 방향 렌더링 동기화</span>
           </div>
-          <ul className="list-none space-y-2 text-zinc-700 font-medium">
-            <li className="flex items-start"><Check size={16} className="text-green-600 mr-2 mt-0.5 shrink-0" /> <strong>엔진 좌표계 버그 완벽 수정:</strong> 무선제본 마주보기 등에서 짝수/홀수 페이지 교차 회전 적용 시 미리보기와 내보내기 결과물의 머리 방향(안쪽/바깥쪽)이 반대로 나타나던 현상을 해결했습니다.</li>
-            <li className="flex items-start"><Check size={16} className="text-green-600 mr-2 mt-0.5 shrink-0" /> <strong>중철 복합(Signature Duplicate) 기능:</strong> 한 판에 동일한 중철 제품을 여러 개 배치하여 인쇄 효율을 높이는 '복제' 옵션을 추가했습니다.</li>
-            <li className="flex items-start"><Check size={16} className="text-green-600 mr-2 mt-0.5 shrink-0" /> <strong>풀블리드(Full Bleed) 및 자동 회전 제어:</strong> 무선제본 시 바깥쪽 도련 우선 정렬 옵션과 가로형 파일의 자동 회전 여부를 선택할 수 있는 기능을 탑재했습니다.</li>
+          <ul className="space-y-4 text-zinc-700 font-medium">
+            <li className="flex gap-4">
+              <Check size={20} className="text-emerald-500 mt-1 shrink-0 bg-emerald-50 rounded-full p-0.5" />
+              <div className="flex-1">
+                <strong className="text-zinc-900 block text-lg mb-1 tracking-tight">엔진 좌표계 버그 완벽 수정</strong>
+                <p className="text-zinc-600 leading-relaxed text-base">무선제본 마주보기 등에서 짝수/홀수 페이지 교차 회전 적용 시 미리보기와 내보내기 결과물의 머리 방향(안쪽/바깥쪽)이 반대로 뒤집히던 현상을 해결했습니다.</p>
+              </div>
+            </li>
+            <li className="flex gap-4">
+              <Check size={20} className="text-emerald-500 mt-1 shrink-0 bg-emerald-50 rounded-full p-0.5" />
+              <div className="flex-1">
+                <strong className="text-zinc-900 block text-lg mb-1 tracking-tight">중철 복합 옵션 프리뷰</strong>
+                <p className="text-zinc-600 leading-relaxed text-base">한 판에 동일한 중철 제품을 여러 개 배치하여 인쇄 효율을 높이는 '복제' 사전 테스트 옵션을 추가했습니다.</p>
+              </div>
+            </li>
+            <li className="flex gap-4">
+              <Check size={20} className="text-emerald-500 mt-1 shrink-0 bg-emerald-50 rounded-full p-0.5" />
+              <div className="flex-1">
+                <strong className="text-zinc-900 block text-lg mb-1 tracking-tight">풀블리드 정렬 우선권</strong>
+                <p className="text-zinc-600 leading-relaxed text-base">무선제본 시 바깥쪽 도련 우선 정렬 옵션과 가로형 파일의 자동 회전 여부를 선택할 수 있는 구조를 확립했습니다.</p>
+              </div>
+            </li>
           </ul>
         </div>
 
         {/* v3.5.6 */}
-        <div className="bg-white border-2 border-yellow-200 rounded-2xl p-5 shadow-sm">
-          <div className="flex items-center space-x-3 mb-3">
-            <span className="bg-yellow-500 text-yellow-950 font-black px-3 py-1 rounded-full text-sm">v3.5.6</span>
-            <span className="font-bold text-lg text-yellow-900">자동 업데이트 및 라이선스 시스템 개편</span>
+        <div className="bg-white border-2 border-amber-100 rounded-3xl p-6 shadow-sm hover:shadow-md transition-shadow">
+          <div className="flex items-center space-x-3 mb-5 border-b border-amber-50 pb-4">
+            <span className="bg-amber-500 text-amber-950 font-black px-4 py-1.5 rounded-full text-sm tracking-wide">v3.5.6</span>
+            <span className="font-bold text-xl text-amber-900 tracking-tight">자동 업데이트 및 라이선스 개편</span>
           </div>
-          <ul className="list-none space-y-2 text-zinc-700 font-medium">
-            <li className="flex items-start"><Check size={16} className="text-yellow-600 mr-2 mt-0.5 shrink-0" /> <strong>백그라운드 자동 업데이트 적용:</strong> 프로그램 실행 시 최신 버전을 감지하고 다운로드받아 편하게 설치할 수 있는 로직을 구성했습니다.</li>
-            <li className="flex items-start"><Check size={16} className="text-yellow-600 mr-2 mt-0.5 shrink-0" /> <strong>테스트 라이선스 데이터 꼬임 방지:</strong> TRIAL과 TEST가 혼동되어 다른 사용자명으로 저장되던 치명적 결함을 해결하고, 로컬 인증 폴백을 탑재했습니다.</li>
+          <ul className="space-y-4 text-zinc-700 font-medium">
+            <li className="flex gap-4">
+              <Check size={20} className="text-amber-600 mt-1 shrink-0 bg-amber-50 rounded-full p-0.5" />
+              <div className="flex-1">
+                <strong className="text-zinc-900 block text-lg mb-1 tracking-tight">백그라운드 자동 업데이트</strong>
+                <p className="text-zinc-600 leading-relaxed text-base">프로그램 실행 시 최신 버전을 자동으로 감지하고 원클릭으로 쉽게 업데이트를 설치할 수 있습니다.</p>
+              </div>
+            </li>
+            <li className="flex gap-4">
+              <Check size={20} className="text-amber-600 mt-1 shrink-0 bg-amber-50 rounded-full p-0.5" />
+              <div className="flex-1">
+                <strong className="text-zinc-900 block text-lg mb-1 tracking-tight">테스트 라이선스 데이터 보호</strong>
+                <p className="text-zinc-600 leading-relaxed text-base">TRIAL 라이선스와 사용자 데이터가 혼동되어 다른 환경으로 저장되던 치명적 동기화 결함을 해결했습니다.</p>
+              </div>
+            </li>
           </ul>
         </div>
 
         {/* v3.5.5 */}
-        <div className="bg-zinc-50 border rounded-2xl p-5 shadow-sm">
-          <div className="flex items-center space-x-3 mb-3">
-            <span className="bg-zinc-600 text-white font-black px-3 py-1 rounded-full text-sm">v3.5.5</span>
-            <span className="font-bold text-lg text-zinc-900">보안 최적화 및 경량화</span>
+        <div className="bg-zinc-50 border border-zinc-200 rounded-3xl p-6 shadow-sm">
+          <div className="flex items-center space-x-3 mb-5 border-b border-zinc-100 pb-4">
+            <span className="bg-zinc-600 text-white font-black px-4 py-1.5 rounded-full text-sm tracking-wide">v3.5.5</span>
+            <span className="font-bold text-xl text-zinc-900 tracking-tight">보안 최적화 및 경량화</span>
           </div>
-          <ul className="list-none space-y-2 text-zinc-600 font-medium">
-            <li className="flex items-start"><Check size={16} className="text-zinc-500 mr-2 mt-0.5 shrink-0" /> <strong>시스템 코어 보안 업데이트:</strong> 클라이언트와 서버 통신 간의 라이선스 인가 연동 체계를 개편하여 보안 등급을 상향 조정했습니다.</li>
-            <li className="flex items-start"><Check size={16} className="text-zinc-500 mr-2 mt-0.5 shrink-0" /> <strong>내부 패키지 경량화:</strong> 불필요 더미 파일, 구버전 테스트 코드 일괄 파기로 용량을 획기적으로 감축시켰습니다.</li>
+          <ul className="space-y-4 text-zinc-600 font-medium">
+            <li className="flex gap-4">
+              <Check size={20} className="text-zinc-400 mt-1 shrink-0 bg-zinc-200 rounded-full p-0.5" />
+              <div className="flex-1">
+                <strong className="text-zinc-800 block text-lg mb-1 tracking-tight">시스템 코어 보안 업데이트</strong>
+                <p className="text-zinc-500 leading-relaxed text-base">클라이언트와 서버 통신 간의 라이선스 인가 연동 체계를 개편하여 보안 등급을 상향 조정했습니다.</p>
+              </div>
+            </li>
+            <li className="flex gap-4">
+              <Check size={20} className="text-zinc-400 mt-1 shrink-0 bg-zinc-200 rounded-full p-0.5" />
+              <div className="flex-1">
+                <strong className="text-zinc-800 block text-lg mb-1 tracking-tight">내부 패키지 획기적 경량화</strong>
+                <p className="text-zinc-500 leading-relaxed text-base">불필요한 더미 라이브러리와 구버전 테스트 코드를 일괄로 파기하여 용량을 대폭 줄였습니다.</p>
+              </div>
+            </li>
           </ul>
         </div>
 
         {/* v3.5.3 */}
-        <div className="bg-zinc-50 border rounded-2xl p-5">
-          <div className="flex items-center space-x-3 mb-3">
-            <span className="bg-zinc-600 text-white font-bold px-3 py-1 rounded-full text-sm">v3.5.3</span>
-            <span className="font-bold text-lg text-zinc-800">코어 엔진 패치 (긴급)</span>
+        <div className="bg-zinc-50 border border-zinc-200 rounded-3xl p-6 shadow-sm">
+          <div className="flex items-center space-x-3 mb-5 border-b border-zinc-100 pb-4">
+            <span className="bg-zinc-500 text-white font-bold px-4 py-1.5 rounded-full text-sm tracking-wide">v3.5.3</span>
+            <span className="font-bold text-xl text-zinc-800 tracking-tight">코어 엔진 패치 (긴급)</span>
           </div>
-          <ul className="list-none space-y-2 text-zinc-600">
-            <li className="flex items-start"><Check size={16} className="text-zinc-400 mr-2 mt-0.5 shrink-0" /> <strong>순서도 문자열 병합 오류:</strong> PDF 믹스/병합 시 발생하던 치명적 파싱 크래시 완벽 해결.</li>
-            <li className="flex items-start"><Check size={16} className="text-zinc-400 mr-2 mt-0.5 shrink-0" /> <strong>빈 파일 렌더링 결함 수정:</strong> 무선제본 + 마주보기 조합 시 0kb(빈 파일)로 렌더링되던 엔진 내부 참조(Reference) 맵핑 로직 강화.</li>
+          <ul className="space-y-4 text-zinc-600 font-medium">
+            <li className="flex gap-4">
+              <Check size={20} className="text-zinc-400 mt-1 shrink-0 bg-zinc-200 rounded-full p-0.5" />
+              <div className="flex-1">
+                <strong className="text-zinc-800 block text-lg mb-1 tracking-tight">순서도 문자열 크래시 픽스</strong>
+                <p className="text-zinc-500 leading-relaxed text-base">PDF 믹스/병합 유틸리티 동작 시 간헐적으로 발생하던 치명적 파싱 크래시 버그를 수정했습니다.</p>
+              </div>
+            </li>
+            <li className="flex gap-4">
+              <Check size={20} className="text-zinc-400 mt-1 shrink-0 bg-zinc-200 rounded-full p-0.5" />
+              <div className="flex-1">
+                <strong className="text-zinc-800 block text-lg mb-1 tracking-tight">빈 파일 참조 결함 수정</strong>
+                <p className="text-zinc-500 leading-relaxed text-base">무선제본 + 마주보기 조합 시 엔진 내부에서 0kb로 렌더링되던 참조(Reference) 맵핑 로직을 강화했습니다.</p>
+              </div>
+            </li>
           </ul>
         </div>
 
         {/* v3.5.2 */}
-        <div className="bg-zinc-50 border rounded-2xl p-5">
-          <div className="flex items-center space-x-3 mb-3">
-            <span className="bg-zinc-500 text-white font-bold px-3 py-1 rounded-full text-sm">v3.5.2</span>
-            <span className="font-bold text-lg text-zinc-800">다이내믹 UI 및 마진 컨트롤 강화</span>
+        <div className="bg-zinc-50 border border-zinc-200 rounded-3xl p-6 shadow-sm">
+          <div className="flex items-center space-x-3 mb-5 border-b border-zinc-100 pb-4">
+            <span className="bg-zinc-500 text-white font-bold px-4 py-1.5 rounded-full text-sm tracking-wide">v3.5.2</span>
+            <span className="font-bold text-xl text-zinc-800 tracking-tight">다이내믹 UI / 마진 컨트롤</span>
           </div>
-          <ul className="list-none space-y-2 text-zinc-600">
-            <li className="flex items-start"><Check size={16} className="text-zinc-400 mr-2 mt-0.5 shrink-0" /> <strong>메뉴 드래그 앤 드롭:</strong> 좌측 패널의 섹션 순서를 자유롭게 재배치할 수 있는 커스텀 기능 구현.</li>
-            <li className="flex items-start"><Check size={16} className="text-zinc-400 mr-2 mt-0.5 shrink-0" /> <strong>2P 모드(PPT) 마진 상하 이동:</strong> 화면 중심축 기준 상/하단 여백을 이동(Shift)하여 제본 간섭을 피할 수 있게 고도화.</li>
+          <ul className="space-y-4 text-zinc-600 font-medium">
+            <li className="flex gap-4">
+              <Check size={20} className="text-zinc-400 mt-1 shrink-0 bg-zinc-200 rounded-full p-0.5" />
+              <div className="flex-1">
+                <strong className="text-zinc-800 block text-lg mb-1 tracking-tight">메뉴 커스텀 드래그 앤 드롭</strong>
+                <p className="text-zinc-500 leading-relaxed text-base">좌측 조작 패널의 섹션 순서를 마우스로 자유롭게 잡아 재배치할 수 있습니다.</p>
+              </div>
+            </li>
+            <li className="flex gap-4">
+              <Check size={20} className="text-zinc-400 mt-1 shrink-0 bg-zinc-200 rounded-full p-0.5" />
+              <div className="flex-1">
+                <strong className="text-zinc-800 block text-lg mb-1 tracking-tight">2P 모드 마진 상하 이동</strong>
+                <p className="text-zinc-500 leading-relaxed text-base">화면 중심축 기준 상/하단 여백 지점을 정밀 이동(Shift)하여 여백 간섭을 최적화할 수 있도록 고도화했습니다.</p>
+              </div>
+            </li>
           </ul>
         </div>
 
         {/* v3.5.0 */}
-        <div className="bg-zinc-50 border rounded-2xl p-5">
-          <div className="flex items-center space-x-3 mb-3">
-            <span className="bg-zinc-500 text-white font-bold px-3 py-1 rounded-full text-sm">v3.5.0</span>
-            <span className="font-bold text-lg text-zinc-800">독립형 PDF 병합 모델 탑재</span>
+        <div className="bg-zinc-50 border border-zinc-200 rounded-3xl p-6 shadow-sm">
+          <div className="flex items-center space-x-3 mb-5 border-b border-zinc-100 pb-4">
+            <span className="bg-zinc-400 text-white font-bold px-4 py-1.5 rounded-full text-sm tracking-wide">v3.5.0</span>
+            <span className="font-bold text-xl text-zinc-800 tracking-tight">독립형 PDF 병합 모델 탑재</span>
           </div>
-          <ul className="list-none space-y-2 text-zinc-600">
-            <li className="flex items-start"><Check size={16} className="text-zinc-400 mr-2 mt-0.5 shrink-0" /> <strong>인앱 PDF 유틸리티:</strong> 외부 프로그램 없이 [단순 병합], [교차 병합(앞뒷면 스캔용)], [역순 병합] 기능 제공.</li>
-            <li className="flex items-start"><Check size={16} className="text-zinc-400 mr-2 mt-0.5 shrink-0" /> <strong>바이너리 무결성 동기화:</strong> 구버전 라이브러리 참조 충돌을 해소하기 위한 엔진 강제 동기화 핫픽스 추가.</li>
+          <ul className="space-y-4 text-zinc-600 font-medium">
+            <li className="flex gap-4">
+              <Check size={20} className="text-zinc-400 mt-1 shrink-0 bg-zinc-200 rounded-full p-0.5" />
+              <div className="flex-1">
+                <strong className="text-zinc-800 block text-lg mb-1 tracking-tight">인앱 PDF 유틸리티 출시</strong>
+                <p className="text-zinc-500 leading-relaxed text-base">외부 툴 필요 없이 [단순 병합], [교차 병합(양면스캔본용)], [역순 병합]을 앱 내에서 한 번에 처리하세요.</p>
+              </div>
+            </li>
           </ul>
         </div>
 
         {/* V3 NOTE */}
-        <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-4 flex items-center justify-between shadow-inner">
-          <div className="flex items-center space-x-3">
-            <Info size={20} className="text-zinc-400" />
-            <span className="text-sm font-medium text-zinc-300">이전 업데이트 정보는 바탕화면에 생성된 PDF 버전 기록 문서를 확인해주세요. (v1.0.0 ~ v3.4.0)</span>
-          </div>
+        <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-6 flex flex-col items-center justify-center shadow-inner mt-8">
+          <Info size={32} className="text-zinc-500 mb-3" />
+          <span className="text-base font-medium text-zinc-400 text-center">이전 메이저 업데이트 정보(v1.0.0 ~ v3.4.0)는<br />바탕화면에 자동 생성되는 PDF 버전 기록 문서를 직접 확인해주세요.</span>
         </div>
       </div>
     </div>
@@ -1129,6 +1506,7 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
     switch (activeTab) {
       case 'history': return renderHistoryGuide();
       case 'basic': return renderBasicGuide();
+      case 'preflight': return renderPreflightGuide();
       case 'mode': return renderModeGuide();
       case 'trim-bleed': return renderTrimBleedGuide();
       case 'ppt': return renderPptGuide();

@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { APP_VERSION } from '../constants';
-import { Layout, GripHorizontal } from 'lucide-react';
+import { Layout, GripHorizontal, ShieldCheck } from 'lucide-react';
 import { FileSection } from './sidebar/FileSection';
 import { TemplateSection } from './sidebar/TemplateSection';
 import { LayoutSection } from './sidebar/LayoutSection';
@@ -72,8 +72,8 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({ onFileLoad, onReset
     }
 
     // [New] 업데이트 알림 리스너
-    if (window.electronAPI && window.electronAPI.onUpdateStatusChanged) {
-      window.electronAPI.onUpdateStatusChanged((data: any) => {
+    if ((window as any).electronAPI && (window as any).electronAPI.onUpdateStatusChanged) {
+      (window as any).electronAPI.onUpdateStatusChanged((data: any) => {
         if (data && data.isAvailable) setUpdateAvailable(true);
       });
     }
@@ -170,12 +170,12 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({ onFileLoad, onReset
             {updateAvailable && (
               <button
                 onClick={() => {
-                  if (window.electronAPI && window.electronAPI.checkForUpdates) {
-                    window.electronAPI.checkForUpdates(true);
+                  if ((window as any).electronAPI && (window as any).electronAPI.checkForUpdates) {
+                    (window as any).electronAPI.checkForUpdates(true);
                   }
                 }}
                 className="px-2.5 py-1.5 bg-yellow-500 hover:bg-yellow-400 text-yellow-950 font-bold rounded shadow-lg shadow-yellow-500/20 text-[11px] leading-none transition-transform active:scale-[0.95] relative"
-                style={{ left: '38px', bottom: '11px', WebkitAppRegion: 'no-drag' }}
+                style={{ left: '38px', bottom: '11px', WebkitAppRegion: 'no-drag' } as any}
                 title="최신 버전 업데이트 설치"
               >
                 업데이트 알림

@@ -124,6 +124,7 @@ export interface JobSettings {
   bindingGutter: number;
   fullBleedMode: boolean; // [NEW] 풀블리드 (양쪽 끝 정렬)
   creepMargin: number;
+  creepPaperWeight: number; // [NEW] 자동 밀림 보정을 위한 용지 무게 (gsm)
   rotatePage1: boolean;
   doubleSided: boolean;
   showCropMarks: boolean;
@@ -167,7 +168,7 @@ export type StorableJobSettings = Pick<JobSettings,
   'nUpStackOrder' | 'nUpReverseOrder' | // [NEW]
   'twoPageLayoutMode' | 'twoPageSlideWidth' | 'twoPageGap' | 'twoPageVerticalOffset' | 'twoPageHorizontalOffset' | 'twoPageBorderEnabled' | 'twoPageBorderThickness' | 'twoPageBorderColor' |
   'pageNumbering' | 'blankPageConfig' |
-  'bleed' | 'cropMarkOffset' | 'gutterHorizontal' | 'gutterVertical' | 'bindingGutter' | 'fullBleedMode' | 'creepMargin' |
+  'bleed' | 'cropMarkOffset' | 'gutterHorizontal' | 'gutterVertical' | 'bindingGutter' | 'fullBleedMode' | 'creepMargin' | 'creepPaperWeight' |
   'rotatePage1' | 'doubleSided' |
   'showCropMarks' | 'showBleedMarks' | 'showJobInfo' | 'fixPageGeometry' | 'enableAutoRotate' | 'saddleStitchCopy' |
   'numbering'

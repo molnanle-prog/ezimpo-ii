@@ -6,16 +6,22 @@ import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+import packageJson from './package.json';
+
 export default defineConfig(({ command }) => ({
+  define: {
+    '__APP_VERSION__': JSON.stringify(packageJson.version),
+  },
   plugins: [
     react(),
     {
-      name: 'remove-importmap',
+      name: 'html-transform',
       transformIndexHtml(html) {
+        let processedHtml = html.replace(/%VITE_APP_VERSION%/g, packageJson.version);
         if (command === 'build') {
-          return html.replace(/<script type="importmap">[\s\S]*?<\/script>/, '');
+          return processedHtml.replace(/<script type="importmap">[\s\S]*?<\/script>/, '');
         }
-        return html;
+        return processedHtml;
       }
     }
   ],

@@ -12,11 +12,13 @@ import { SuccessToast } from './components/SuccessToast';
 import { ExportModal } from './components/ExportModal';
 import { PasswordModal } from './components/PasswordModal'; // [NEW]
 import { DownloadModal } from './components/DownloadModal'; // [NEW]
+import { PreflightModal } from './components/PreflightModal'; // [NEW]
 import { ImpositionMode } from './types';
 import { SettingsProvider, useSettings } from './state/AppContext';
 import { useLicense } from './hooks/useLicense';
 import { usePdfManager } from './hooks/usePdfManager';
 import { usePdfExport } from './hooks/usePdfExport';
+import { usePreflight } from './hooks/usePreflight'; // [NEW]
 import { calculateTotalSheets } from './utils/sheetCalc';
 import { AlertTriangle } from 'lucide-react';
 import { injectFontsToCSS } from './utils/fontLoader';
@@ -107,6 +109,7 @@ const AppContent: React.FC = () => {
   const [showUpdateModal, setShowUpdateModal] = useState(false);
   const [updateInfo, setUpdateInfo] = useState({ currentVersion: '', latestVersion: '', downloadUrl: '', notice: '' });
   const [downloadProgress, setDownloadProgress] = useState<any>(null); // [NEW]
+  const [showPreflightModal, setShowPreflightModal] = useState(false); // [NEW]
 
   useResourceLoader();
 
@@ -240,6 +243,23 @@ const AppContent: React.FC = () => {
     isProblematic
   );
 
+  // [NEW] Preflight Hook
+  const preflight = usePreflight();
+
+  // [NEW] Automation: Preflight Scan on File Load
+  useEffect(() => {
+    if (tempPath && !preflight.isScanning && !preflight.results && !preflight.error) {
+      console.log("[Automation] Triggering auto-preflight for:", tempPath);
+      preflight.scanPdf(tempPath);
+    }
+  }, [tempPath, preflight.isScanning, preflight.results, preflight.error, preflight.scanPdf]);
+
+  const handlePreflightScan = () => {
+    if (tempPath) {
+      preflight.scanPdf(tempPath);
+    }
+  };
+
   useEffect(() => {
     const electronAPI = (window as any).electronAPI;
     if (electronAPI?.onOpenExternalFile) {
@@ -298,7 +318,10 @@ const AppContent: React.FC = () => {
     <div className="flex h-screen w-screen bg-zinc-950 overflow-hidden">
       <Sidebar
         onFileLoad={handleFileLoad}
-        onReset={handleReset}
+        onReset={() => {
+          handleReset();
+          preflight.resetResults();
+        }}
         fileName={originalFile?.name || null}
       />
 
@@ -314,6 +337,12 @@ const AppContent: React.FC = () => {
           onShowManual={() => setShowManual(true)}
           onShowSystem={() => setShowSystemModal(true)}
           onFileLoad={handleFileLoad}
+          preflight={{
+            isScanning: preflight.isScanning,
+            results: preflight.results,
+            error: preflight.error,
+            onShowDetails: () => setShowPreflightModal(true)
+          }}
         />
 
         <div className="flex-1 flex overflow-hidden bg-zinc-900/50">
@@ -391,6 +420,14 @@ const AppContent: React.FC = () => {
           latestVersion={updateInfo.latestVersion}
           downloadUrl={updateInfo.downloadUrl}
           notice={updateInfo.notice}
+        />
+        <PreflightModal
+          isOpen={showPreflightModal}
+          onClose={() => setShowPreflightModal(false)}
+          isScanning={preflight.isScanning}
+          results={preflight.results}
+          error={preflight.error}
+          onReset={preflight.resetResults}
         />
         {/* [MODIFIED] Pass detailed rotation status */}
         <ExportModal

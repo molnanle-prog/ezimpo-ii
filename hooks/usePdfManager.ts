@@ -210,7 +210,12 @@ export const usePdfManager = () => {
 
                 setStatusMessage('보안 설정 확인 중...');
                 let decryptRes = await electronAPI.decryptPdf(pathForSanitization, '');
+
                 if (!decryptRes.success) {
+                    if (decryptRes.error === 'ENGINE_NOT_FOUND') {
+                        throw new Error(decryptRes.message || "PDF 처리 엔진을 찾을 수 없습니다.");
+                    }
+
                     const userPass = await askPassword("이 파일은 암호화되어 있습니다.\n비밀번호를 입력해주세요.");
                     if (userPass) {
                         setStatusMessage('입력된 비밀번호로 해제 시도 중...');
@@ -351,9 +356,9 @@ export const usePdfManager = () => {
             setIsPartiallyRotated(rotatedPageCount > 0 && rotatedPageCount < pdf.numPages);
 
             if (isReplacement) {
-                dispatch({ type: 'REPLACE_FILE_SUCCESS', payload: { numPages: pdf.numPages, width: w, height: h } });
+                dispatch({ type: 'REPLACE_FILE_SUCCESS', payload: { numPages: pdf.numPages, width: w, height: h, filePath: (uploadedFile as any).path || uploadedFile.name } });
             } else {
-                dispatch({ type: 'LOAD_FILE_SUCCESS', payload: { numPages: pdf.numPages, width: w, height: h } });
+                dispatch({ type: 'LOAD_FILE_SUCCESS', payload: { numPages: pdf.numPages, width: w, height: h, filePath: (uploadedFile as any).path || uploadedFile.name } });
             }
 
             setFile(finalBlob);

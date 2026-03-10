@@ -168,46 +168,76 @@ export const usePdfExport = (
                     // [KEEP] originalSize는 절대 수정하지 않음 (재단선 유지)
                     originalSize: job.originalSize,
 
-                    // [NEW] 엔진이 인식할 수 있는 모든 형태의 개별 스케일 파라미터 및 강제 스트레치 플래그 추가
-                    ScaleX: (state.job.contentScaleX && job.originalSize?.width) ? (state.job.contentScaleX / job.originalSize.width) : 1,
-                    ScaleY: (state.job.contentScaleY && job.originalSize?.height) ? (state.job.contentScaleY / job.originalSize.height) : 1,
-                    HorizontalScale: (state.job.contentScaleX && job.originalSize?.width) ? (state.job.contentScaleX / job.originalSize.width) : 1,
-                    VerticalScale: (state.job.contentScaleY && job.originalSize?.height) ? (state.job.contentScaleY / job.originalSize.height) : 1,
-
-                    keepRatio: false,
-                    stretch: true,
-                    forceStretch: true,
-                    aspectRatioMode: 'None',
-                    fillMode: 'Stretch',
-                    IsStretch: true,
-                    MaintainAspectRatio: false,
-                    StretchContent: true
+                    // [NEW] 엔진이 인식할 수 있는 모든 형태의 개별 스케일 파라미터 계산
+                    // [기존의 강제 Stretch(왜곡) 현상을 제거하고, PreviewCanvas와 동일한 Auto-Shrink(비율 유지 축소) 로직 적용]
+                    ScaleX: 1,
+                    ScaleY: 1,
+                    HorizontalScale: 1,
+                    VerticalScale: 1,
+                    keepRatio: true,
+                    stretch: false,
+                    forceStretch: false,
+                    aspectRatioMode: 'Meet',
+                    fillMode: 'Uniform',
+                    IsStretch: false,
+                    MaintainAspectRatio: true,
+                    StretchContent: false
                 };
 
                 for (let b = 0; b < totalBatches; b++) {
                     const batchLayouts = allLayouts.map(layout => ({
                         ...layout,
                         slots: layout.slots.map(slot => {
-                            const sX = (state.job.contentScaleX && job.originalSize?.width) ? (state.job.contentScaleX / job.originalSize.width) : 1;
-                            const sY = (state.job.contentScaleY && job.originalSize?.height) ? (state.job.contentScaleY / job.originalSize.height) : 1;
+                            let sX = 1;
+                            let sY = 1;
+
+                            if (state.job.isContentScaleUserDefined) {
+                                // 유저가 수동으로 크기를 늘리거나 줄였을 때 
+                                // (이 경우 기존 로직대로 비율을 무시하고 강제 왜곡을 허용하도록 설정 가능하나, 
+                                // 보통은 contentScaleX/Y 자체가 새로운 bounds를 형성하므로 그에 맞는 배율 적용)
+                                sX = (state.job.contentScaleX && job.originalSize?.width) ? (state.job.contentScaleX / job.originalSize.width) : 1;
+                                sY = (state.job.contentScaleY && job.originalSize?.height) ? (state.job.contentScaleY / job.originalSize.height) : 1;
+                            } else {
+                                // [Auto-Fit 수학]
+                                const tw = slot.trimBox?.width || job.trimWidth || 210;
+                                const th = slot.trimBox?.height || job.trimHeight || 297;
+                                const ow = job.originalSize?.width || 210;
+                                const oh = job.originalSize?.height || 297;
+
+                                const isImgLandscape = ow > oh;
+                                const isSlotLandscape = tw > th;
+                                const autoRotateActive = job.enableAutoRotate && (isImgLandscape !== isSlotLandscape);
+
+                                if (autoRotateActive) {
+                                    // 90도 회전 시 폭과 높이가 서로 뒤바뀜
+                                    const scale = Math.min(tw / oh, th / ow);
+                                    sX = scale;
+                                    sY = scale;
+                                } else {
+                                    // 회전 없이 원본 그대로 삽입
+                                    const scale = Math.min(tw / ow, th / oh);
+                                    sX = scale;
+                                    sY = scale;
+                                }
+                            }
 
                             return {
                                 ...slot,
-                                // [NEW STRATEGY] 엔진이 비율을 유지할 근거를 없애기 위해 originalSize 삭제
-                                originalSize: undefined,
+                                // [RESTORE] PreviewCanvas와 완전히 동일한 비율(Auto-Shrink) 동작을 위해 재단선 유지
+                                originalSize: job.originalSize,
                                 scaleX: sX,
                                 scaleY: sY,
                                 ScaleX: sX,
                                 ScaleY: sY,
                                 horizontalScale: sX,
                                 verticalScale: sY,
-                                keepRatio: false,
-                                stretch: true,
-                                forceStretch: true,
-                                aspectRatioMode: 'None',
-                                IsStretch: true,
-                                MaintainAspectRatio: false,
-                                StretchContent: true
+                                keepRatio: true,
+                                stretch: false,
+                                forceStretch: false,
+                                aspectRatioMode: 'Meet',
+                                IsStretch: false,
+                                MaintainAspectRatio: true,
+                                StretchContent: false
                             };
                         })
                     }));
@@ -258,6 +288,31 @@ export const usePdfExport = (
 
                 if (mergeRes.success) {
                     setShowSuccessToast(true);
+
+                    // ✨ 스마트 세팅(학습형) 지능형 학습 로직 (내보내기 성공 시 기록)
+                    try {
+                        const { width: ow, height: oh } = job.originalSize || { width: job.trimWidth, height: job.trimHeight };
+                        const isShort = job.sourcePageCount <= 2;
+
+                        // 문서 크기 그룹화 (Fuzzy Matching)
+                        const isA4Like = (w: number, h: number) => (Math.abs(w - 210) <= 15 && Math.abs(h - 297) <= 15) || (Math.abs(w - 297) <= 15 && Math.abs(h - 210) <= 15);
+                        const isBizCardLike = (w: number, h: number) => (Math.abs(w - 90) <= 10 && Math.abs(h - 50) <= 10) || (Math.abs(w - 50) <= 10 && Math.abs(h - 90) <= 10);
+
+                        let fuzzySizeKey = 'custom';
+                        if (isA4Like(ow, oh)) fuzzySizeKey = '210x297';
+                        else if (isBizCardLike(ow, oh)) fuzzySizeKey = '90x50';
+
+                        const categoryKey = isShort ? 'Short' : 'Long';
+                        const learningKey = `smart_paper_${fuzzySizeKey}_${categoryKey}`;
+
+                        // 현재 사용자가 선택한 용지 크기를 '정확하게' 저장
+                        const learnedData = { width: job.paperWidth, height: job.paperHeight, timestamp: Date.now() };
+                        localStorage.setItem(learningKey, JSON.stringify(learnedData));
+                        console.log(`[Smart Setting] Learned new paper size for ${learningKey}:`, learnedData);
+                    } catch (learnErr) {
+                        console.warn("Failed to learn paper preference:", learnErr);
+                    }
+
                     setTimeout(() => setShowSuccessToast(false), 3000);
                 } else if (!mergeRes.cancelled) {
                     throw new Error(mergeRes.error || "저장 실패");

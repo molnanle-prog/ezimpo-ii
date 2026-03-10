@@ -1,12 +1,11 @@
-
-// EzImpo Studio Main Process
-const { app, BrowserWindow, ipcMain, screen, shell, dialog } = require('electron');
+delete process.env.ELECTRON_RUN_AS_NODE;
+const electron = require('electron');
+const { app, BrowserWindow, ipcMain, screen, shell, dialog } = electron;
 const path = require('path');
 const fs = require('fs');
 const { exec, execFile } = require('child_process');
 const { pathToFileURL } = require('url');
 const { PDFDocument, rgb, degrees, PDFName } = require('pdf-lib');
-const { autoUpdater } = require('electron-updater');
 const chokidar = require('chokidar');
 
 // Register Custom Protocol
@@ -18,6 +17,8 @@ if (process.defaultApp) {
     app.setAsDefaultProtocolClient('ezimpo');
 }
 const licenseFactory = require('./licenseFactory');
+const PdfInspector = require('./pdfInspector');
+let pdfInspector;
 
 app.commandLine.appendSwitch('js-flags', '--max-old-space-size=16384');
 app.commandLine.appendSwitch('force-gpu-mem-available-mb', '8192');
@@ -30,16 +31,19 @@ if (isDev) {
     app.setPath('userData', devUserDataPath);
 }
 
-const TARGET_ROOT = 'C:\\Users\\CEO\\Desktop\\public';
+const os = require('os'); // Added for homedir
+// [FIX] 누구의 PC에서든 바탕화면의 [public] 폴더를 자동으로 찾도록 수정
+const TARGET_ROOT = path.join(os.homedir(), 'Desktop', 'public');
 const foundFilesMap = new Map();
 const TEMP_DIR = path.join(app.getPath('temp'), 'ezimpo_studio');
 const BIN_DIR = path.join(app.getPath('userData'), 'bin');
 const WINDOW_STATE_FILE = path.join(app.getPath('userData'), 'window-state.json');
 
-const DEBUG_BYPASS_KEY = "EZ-DEBUG-MODE";
+// const DEBUG_BYPASS_KEY = "EZ-DEBUG-MODE";
 
 let mainWindow;
 let rasterizerWindow;
+let isManualUpdateCheck = false;
 
 const initDirs = () => {
     if (!fs.existsSync(TEMP_DIR)) fs.mkdirSync(TEMP_DIR, { recursive: true });
@@ -69,10 +73,15 @@ const cleanupTempDir = () => {
 
 const resolveBinaryPath = (fileName) => {
     if (isDev) {
-        const devBinPath = path.join(process.cwd(), 'electron', 'bin', fileName);
-        if (fs.existsSync(devBinPath)) return devBinPath;
-        const publicBinPath = path.join(process.cwd(), 'public', 'bin', fileName);
-        if (fs.existsSync(publicBinPath)) return publicBinPath;
+        // 1. Check project local bin
+        const devBinPaths = [
+            path.join(process.cwd(), 'electron', 'bin', fileName),
+            path.join(process.cwd(), 'public', 'bin', fileName),
+            path.join(TARGET_ROOT, 'bin', fileName) // [NEW] Check Desktop public folder for binaries
+        ];
+        for (const p of devBinPaths) {
+            if (fs.existsSync(p)) return p;
+        }
     }
     const resourcePath = path.join(process.resourcesPath, 'bin', fileName);
     if (fs.existsSync(resourcePath)) return resourcePath;
@@ -80,6 +89,9 @@ const resolveBinaryPath = (fileName) => {
     if (fs.existsSync(userDataPath)) return userDataPath;
     return null;
 };
+
+// Initialize PDF Inspector with resolved path
+pdfInspector = new PdfInspector(resolveBinaryPath('qpdf.exe'));
 
 /**
  * [NEW] 비-ASCII(한글 등) 경로가 외부 실행파일에서 문제를 일으키지 않도록
@@ -263,102 +275,80 @@ if (!gotTheLock) {
             setTimeout(() => { handleCustomProtocol(url); }, 3000);
         }
 
-        // 조용히 업데이트 확인으로 시작합니다.
-        autoUpdater.autoDownload = false;
-        setTimeout(() => {
-            if (!isDev) {
-                autoUpdater.checkForUpdates();
-            }
-        }, 5000);
+        // --- Auto Updater Logic ---
+        try {
+            const { autoUpdater } = require('electron-updater');
+
+            // 조용히 업데이트 확인으로 시작합니다.
+            autoUpdater.autoDownload = false;
+            setTimeout(() => {
+                if (!isDev) {
+                    autoUpdater.checkForUpdates();
+                }
+            }, 5000);
+
+            ipcMain.handle('check-for-updates', (event, isManual) => {
+                isManualUpdateCheck = isManual;
+                if (!isDev) {
+                    return autoUpdater.checkForUpdates();
+                }
+                return null;
+            });
+
+            autoUpdater.on('update-available', (info) => {
+                if (mainWindow && mainWindow.webContents) {
+                    mainWindow.webContents.send('update-status-changed', { isAvailable: true });
+                }
+                dialog.showMessageBox({
+                    type: 'info',
+                    title: '업데이트 확인',
+                    message: `새로운 버전(${info.version})이 출시되었습니다. 지금 업데이트 하시겠습니까?`,
+                    buttons: ['예 (다운로드 시작)', '아니오 (나중에)'],
+                    defaultId: 0,
+                    cancelId: 1
+                }).then(result => {
+                    if (result.response === 0) {
+                        autoUpdater.downloadUpdate();
+                    }
+                });
+            });
+
+            autoUpdater.on('update-not-available', () => {
+                if (isManualUpdateCheck) {
+                    dialog.showMessageBox({ title: '업데이트 확인', message: '현재 최신 버전을 사용 중입니다.' });
+                }
+            });
+
+            autoUpdater.on('error', (err) => {
+                console.error('Update error:', err);
+                if (isManualUpdateCheck) {
+                    dialog.showErrorBox('업데이트 오류', '업데이트를 확인하는 중 오류가 발생했습니다: ' + err.message);
+                }
+            });
+
+            autoUpdater.on('update-downloaded', () => {
+                dialog.showMessageBox({
+                    type: 'info',
+                    title: '업데이트 완료',
+                    message: '업데이트 파일이 다운로드되었습니다. 지금 설치를 위해 프로그램을 재시작하시겠습니까?',
+                    buttons: ['예', '아니오'],
+                    defaultId: 0,
+                    cancelId: 1
+                }).then(result => {
+                    if (result.response === 0) {
+                        autoUpdater.quitAndInstall();
+                    }
+                });
+            });
+
+        } catch (e) {
+            console.warn('[Updater] Failed to initialize autoUpdater:', e.message);
+        }
     });
 }
 
-app.on('quit', () => {
-    cleanupTempDir(); // Clean up on quit
-});
 
-// --- Auto Updater Logic ---
-let isManualUpdateCheck = false;
 
-ipcMain.handle('check-for-updates', (event, isManual) => {
-    isManualUpdateCheck = isManual;
-    if (!isDev) {
-        return autoUpdater.checkForUpdates();
-    }
-    return null;
-});
-
-autoUpdater.on('update-available', (info) => {
-    // [FIX] Update Sidebar UI to show the yellow update button
-    if (mainWindow && mainWindow.webContents) {
-        mainWindow.webContents.send('update-status-changed', { isAvailable: true });
-    }
-
-    dialog.showMessageBox({
-        type: 'info',
-        title: '업데이트 확인',
-        message: `새로운 버전(${info.version})이 출시되었습니다. 지금 업데이트 하시겠습니까?`,
-        buttons: ['예 (다운로드 시작)', '아니오 (나중에)'],
-        defaultId: 0,
-        cancelId: 1
-    }).then(result => {
-        if (result.response === 0) {
-            autoUpdater.downloadUpdate();
-        }
-    });
-});
-
-autoUpdater.on('update-not-available', (info) => {
-    if (isManualUpdateCheck) {
-        dialog.showMessageBox({
-            type: 'info',
-            title: '업데이트 확인',
-            message: '현재 최신 버전을 사용 중입니다.',
-            buttons: ['확인']
-        });
-        isManualUpdateCheck = false;
-    }
-});
-
-// [NEW] Download Progress Tracking
-autoUpdater.on('download-progress', (progressObj) => {
-    if (mainWindow && mainWindow.webContents) {
-        mainWindow.webContents.send('update-download-progress', progressObj);
-    }
-});
-
-autoUpdater.on('update-downloaded', (info) => {
-    // [NEW] 다운로드가 완료되면 프로그레스 창을 닫도록 신호 전송
-    if (mainWindow && mainWindow.webContents) {
-        mainWindow.webContents.send('update-download-progress', null);
-    }
-
-    dialog.showMessageBox({
-        type: 'info',
-        title: '업데이트 완료',
-        message: '업데이트 다운로드가 완료되었습니다. 지금 재시작하여 설치하시겠습니까? (저장하지 않은 작업은 손실될 수 있습니다.)',
-        buttons: ['예 (재시작 및 설치)', '아니오 (다음에 시작할 때 설치)'],
-        defaultId: 0,
-        cancelId: 1
-    }).then(result => {
-        if (result.response === 0) {
-            autoUpdater.quitAndInstall(false, true);
-        }
-    });
-});
-
-autoUpdater.on('error', (err) => {
-    if (isManualUpdateCheck) {
-        dialog.showMessageBox({
-            type: 'error',
-            title: '업데이트 오류',
-            message: '업데이트를 확인하는 중 오류가 발생했습니다.\n\n' + err.message,
-            buttons: ['확인']
-        });
-        isManualUpdateCheck = false;
-    }
-});
-// --------------------------
 
 // ... (Helper functions: scanDirectoryRecursively, getIntersection, mergePdfFiles kept same) ...
 const scanDirectoryRecursively = (dir, depth = 0) => {
@@ -453,10 +443,10 @@ ipcMain.handle('license-verify', async (event, { key, company, pin, userName, co
     return { valid: false, msg: result.msg || "인증 처리 중 오류가 발생했습니다." };
 });
 ipcMain.handle('license-check-status-and-version', async (event, { key }) => {
-    if (isDev && key === DEBUG_BYPASS_KEY) {
-        const currentVersion = app ? app.getVersion() : "3.5.5";
-        return { success: true, licenseValid: true, currentVersion, latestVersion: "3.5.5" };
-    }
+    // if (isDev && key === DEBUG_BYPASS_KEY) {
+    //     const currentVersion = app ? app.getVersion() : "3.6.0";
+    //     return { success: true, licenseValid: true, currentVersion, latestVersion: "3.6.0" };
+    // }
     return await licenseFactory.checkStatusAndVersion(key);
 });
 ipcMain.handle('license-reset', async () => { return licenseFactory.deleteLicenseFile(); });
@@ -750,7 +740,10 @@ ipcMain.handle('fix-pdf', async (event, filePath) => {
 });
 ipcMain.handle('decrypt-pdf', async (event, filePath, password = '') => {
     const qpdfPath = resolveBinaryPath('qpdf.exe');
-    if (!qpdfPath) return { success: false, error: "Engine not found" };
+    if (!qpdfPath) {
+        // [FIX] Distinguish between missing engine and encryption
+        return { success: false, error: "ENGINE_NOT_FOUND", message: "PDF 처리 엔진(qpdf.exe)을 찾을 수 없습니다." };
+    }
     const safePath = await ensureSafePath(filePath);
     const cwd = path.dirname(qpdfPath);
     const isEncrypted = await new Promise(resolve => {
@@ -1209,6 +1202,10 @@ ipcMain.handle('create-optimized-pdf', async (event, { filePath, dpi, quality, p
     } catch (e) {
         return { success: false, error: e.message };
     }
+});
+
+ipcMain.handle('perform-preflight-scan', async (event, filePath) => {
+    return await pdfInspector.scan(filePath);
 });
 
 ipcMain.on('window-minimize', () => mainWindow.minimize());
