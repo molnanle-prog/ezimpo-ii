@@ -1,0 +1,70 @@
+
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('electronAPI', {
+  platform: process.platform,
+  arch: process.arch,
+  minimize: () => ipcRenderer.send('window-minimize'),
+  maximize: () => ipcRenderer.send('window-maximize'),
+  close: () => ipcRenderer.send('window-close'),
+  onWindowStateChange: (callback) => ipcRenderer.on('window-state-change', (_event, value) => callback(value)),
+
+  // Native Engine APIs
+  checkNativeEngine: () => ipcRenderer.invoke('check-native-engine'),
+  deployNativeEngine: (data) => ipcRenderer.invoke('deploy-native-engine', data),
+  testNativeEngine: (exeName) => ipcRenderer.invoke('test-native-engine', exeName),
+
+  // Dev Resource Loader
+  scanTargetDirectory: () => ipcRenderer.invoke('scan-target-directory'),
+  loadDevAsset: (data) => ipcRenderer.invoke('load-dev-asset', data),
+  getPdfjsPaths: () => ipcRenderer.invoke('get-pdfjs-paths'),
+
+  // PDF Operations
+  checkPdf: (filePath) => ipcRenderer.invoke('check-pdf', filePath),
+  fixPdf: (filePath) => ipcRenderer.invoke('fix-pdf', filePath),
+  sanitizePdf: (filePath) => ipcRenderer.invoke('sanitize-pdf', filePath),
+  // [NEW] Decrypt PDF (with password support)
+  decryptPdf: (filePath, password) => ipcRenderer.invoke('decrypt-pdf', filePath, password),
+
+  readFileBuffer: (filePath) => ipcRenderer.invoke('read-file-buffer', filePath),
+  saveTempPdf: (buffer) => ipcRenderer.invoke('save-temp-pdf', buffer),
+  normalizePdfRotation: (filePath) => ipcRenderer.invoke('normalize-pdf-rotation', filePath),
+  flattenPdf: (filePath) => ipcRenderer.invoke('flatten-pdf', filePath),
+  mergePdfChunks: (chunkPaths, originalFileName, options) => ipcRenderer.invoke('merge-pdf-chunks', chunkPaths, originalFileName, options),
+
+  // [NEW] Native PDF Merge offloading to prevent Renderer OOM
+  mergePdfsNative: (options) => ipcRenderer.invoke('merge-pdfs-native', options),
+  onMergeProgress: (callback) => ipcRenderer.on('merge-progress', (_event, data) => callback(data)),
+
+  clearTempFiles: () => ipcRenderer.send('clear-temp-files'),
+
+  // Optimize PDF (Rasterize/Downsample) for Export
+  createOptimizedPdf: (filePath, dpi, quality) => ipcRenderer.invoke('create-optimized-pdf', { filePath, dpi, quality }),
+
+  // Native Imposition Processor
+  processImpositionChunk: (data) => ipcRenderer.invoke('process-imposition-chunk', data),
+
+  // [Phase 2: Performance Optimized License API]
+  license: {
+    check: () => ipcRenderer.invoke('license-get-info'),
+    verify: (data) => ipcRenderer.invoke('license-verify', data),
+    requestPurchase: (data) => ipcRenderer.invoke('license-request-purchase', data),
+    checkStatusAndVersion: (key) => ipcRenderer.invoke('license-check-status-and-version', { key }),
+    reset: () => ipcRenderer.invoke('license-reset')
+  },
+
+  // [New] Identity Management for First Run
+  onRequestIdentity: (callback) => ipcRenderer.on('request-identity', callback),
+  saveIdentity: (data) => ipcRenderer.invoke('save-identity', data),
+
+  // [New] Auto Updater
+  checkForUpdates: (isManual) => ipcRenderer.invoke('check-for-updates', isManual),
+  onUpdateStatusChanged: (callback) => ipcRenderer.on('update-status-changed', (_event, data) => callback(data)),
+  onUpdateDownloadProgress: (callback) => ipcRenderer.on('update-download-progress', (_event, data) => callback(data)),
+
+  // [New] Hot Folder & Custom Protocol
+  startHotFolder: (folderPath) => ipcRenderer.invoke('start-hot-folder', folderPath),
+  stopHotFolder: () => ipcRenderer.invoke('stop-hot-folder'),
+  onHotFolderNewFile: (callback) => ipcRenderer.on('hot-folder-new-file', (_event, path) => callback(path)),
+  onOpenExternalFile: (callback) => ipcRenderer.on('open-external-file', (_event, path) => callback(path))
+});

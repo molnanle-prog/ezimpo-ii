@@ -1,0 +1,399 @@
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const { exec } = require('child_process');
+const CryptoJS = require("crypto-js");
+const { app } = require('electron');
+
+const SECRET_SALT = "EzImpo_Secure_Handshake_Token_v3_X9Z";
+const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxFWYTfEQN0dh8MelBk00ki2JAYbLXkCax47N4O0YQqhqqaykmKfzIkk9GfKucsAzuANg/exec";
+const HARDCODED_VERSION = "3.5.8"; // [SAFETY] Fallback version
+
+// [NEW] Robust version retrieval function
+const getAppVersion = () => {
+    // 1. Try app.getVersion()
+    if (app) {
+        try {
+            const v = app.getVersion();
+            if (v && v !== "0.0.0" && v !== "1.0.0" && !v.includes("default")) return v;
+        } catch (e) { }
+    }
+
+    // 2. Try reading package.json from app root (Production/Dev)
+    try {
+        const appPath = app ? app.getAppPath() : __dirname;
+        const pkgPath = path.join(appPath, 'package.json');
+        if (fs.existsSync(pkgPath)) {
+            const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+            if (pkg.version) return pkg.version;
+        }
+    } catch (e) { }
+
+    // 3. Try reading ../package.json (Dev fallback if __dirname is electron/)
+    try {
+        const pkgPath = path.join(__dirname, '../package.json');
+        if (fs.existsSync(pkgPath)) {
+            const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+            if (pkg.version) return pkg.version;
+        }
+    } catch (e) { }
+
+    return HARDCODED_VERSION;
+};
+
+let machineIdCache = null; // [PERFORMANCE] In-memory cache for the machine ID
+
+const getLegacyLicensePath = () => {
+    const homeDir = os.homedir();
+    return path.join(homeDir, 'Documents', 'EzSoft', 'Common', 'ez_license_v1.json');
+};
+
+const getLicensePath = () => {
+    if (!app) return getLegacyLicensePath();
+    const userDataPath = app.getPath('userData');
+    if (!fs.existsSync(userDataPath)) {
+        fs.mkdirSync(userDataPath, { recursive: true });
+    }
+    return path.join(userDataPath, 'ez_license_v1.json');
+};
+
+const migrateLicenseIfNeeded = () => {
+    try {
+        const legacyPath = getLegacyLicensePath();
+        const newPath = getLicensePath();
+
+        if (fs.existsSync(legacyPath) && !fs.existsSync(newPath)) {
+            console.log("[License] Migrating legacy license to AppData...");
+            const data = fs.readFileSync(legacyPath);
+            fs.writeFileSync(newPath, data);
+
+            try {
+                fs.unlinkSync(legacyPath);
+                const legacyDir = path.dirname(legacyPath);
+                fs.rmdirSync(legacyDir);
+                fs.rmdirSync(path.dirname(legacyDir));
+            } catch (e) { /* 무시 */ }
+
+            return true;
+        }
+    } catch (e) {
+        console.warn("[License] Migration failed:", e);
+    }
+    return false;
+};
+
+const deleteLicenseFile = () => {
+    try {
+        const filePath = getLicensePath();
+        if (fs.existsSync(filePath)) {
+            fs.unlinkSync(filePath);
+            return true;
+        }
+        const legacyPath = getLegacyLicensePath();
+        if (fs.existsSync(legacyPath)) {
+            fs.unlinkSync(legacyPath);
+        }
+    } catch (e) { console.error("Failed to delete license file:", e); }
+    return false;
+};
+
+const getMachineId = () => {
+    if (machineIdCache) {
+        return Promise.resolve(machineIdCache);
+    }
+
+    return new Promise((resolve) => {
+        const platform = os.platform();
+        let cmd = '';
+        if (platform === 'win32') {
+            cmd = 'wmic csproduct get uuid';
+        } else if (platform === 'darwin') {
+            cmd = 'ioreg -rd1 -c IOPlatformExpertDevice | grep IOPlatformUUID';
+        } else {
+            const id = `UNKNOWN-PLATFORM-${os.hostname()}`;
+            machineIdCache = id;
+            resolve(id);
+            return;
+        }
+        exec(cmd, (err, stdout) => {
+            let id;
+            if (err) {
+                id = `FALLBACK-${os.hostname()}-${os.userInfo().username}`;
+            } else {
+                let rawId = stdout.toString();
+                if (platform === 'win32') {
+                    const lines = rawId.split('\n');
+                    const uuid = lines.filter(line => line.trim() !== '' && !line.includes('UUID'))[0];
+                    id = uuid ? uuid.trim() : 'WIN-NO-UUID';
+                } else if (platform === 'darwin') {
+                    const parts = rawId.split('=');
+                    if (parts.length > 1) {
+                        id = parts[1].replace(/"/g, '').trim();
+                    } else {
+                        id = 'MAC-NO-UUID';
+                    }
+                } else {
+                    id = rawId.trim();
+                }
+            }
+            machineIdCache = id;
+            resolve(id);
+        });
+    });
+};
+
+const encrypt = (data) => {
+    try {
+        const jsonStr = JSON.stringify(data);
+        return CryptoJS.AES.encrypt(jsonStr, SECRET_SALT).toString();
+    } catch (e) { return null; }
+};
+
+const decrypt = (cipherText) => {
+    try {
+        const bytes = CryptoJS.AES.decrypt(cipherText, SECRET_SALT);
+        const decryptedStr = bytes.toString(CryptoJS.enc.Utf8);
+        return JSON.parse(decryptedStr);
+    } catch (e) { return null; }
+};
+
+const verifyLicense = async () => {
+    migrateLicenseIfNeeded();
+    const filePath = getLicensePath();
+    const currentHwid = await getMachineId();
+
+    if (!fs.existsSync(filePath)) {
+        return { isValid: false, msg: "라이선스 파일이 없습니다.", data: null };
+    }
+
+    try {
+        const fileContent = fs.readFileSync(filePath, 'utf8');
+        const fileObj = JSON.parse(fileContent);
+        const decryptedData = decrypt(fileObj.data);
+
+        if (!decryptedData) return { isValid: false, msg: "파일 손상", data: null };
+        if (decryptedData.hwid !== currentHwid) return { isValid: false, msg: "HWID 불일치", data: null };
+        if (decryptedData.expiry && decryptedData.expiry < Date.now()) return { isValid: false, msg: "기간 만료", data: decryptedData };
+
+        return { isValid: true, msg: "정품 인증됨", data: decryptedData };
+    } catch (e) {
+        return { isValid: false, msg: `검증 오류: ${e.message}`, data: null };
+    }
+};
+
+const activateLicense = async (inputKey, companyName, userName, pin, contact) => {
+    const currentHwid = await getMachineId();
+
+    let rawName = app ? app.getName() : "EzImpo";
+    let progName = rawName.split(/[\s-]/)[0];
+    if (progName.toLowerCase() === "ezimpo") progName = "EzImpo";
+
+    const progVer = getAppVersion();
+
+    const params = new URLSearchParams();
+    const isTestKey = inputKey.toUpperCase() === 'TEST';
+    params.append('action', isTestKey ? 'TEST_ACTIVATED' : 'verify');
+    params.append('key', inputKey);
+    params.append('company', companyName);
+    params.append('userName', userName);
+    params.append('pin', pin);
+    params.append('contact', contact || "");
+    params.append('machineId', currentHwid);
+    params.append('progName', progName);
+    params.append('progVer', progVer);
+    params.append('token', "EzImpo_Secure_Handshake_Token_v3_X9Z");
+    params.append('_t', Date.now().toString());
+
+    try {
+        let json = {};
+        try {
+            const response = await fetch(GOOGLE_SCRIPT_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: params
+            });
+            if (response.ok) {
+                json = await response.json();
+            }
+        } catch (fetchErr) {
+            console.warn("fetch error", fetchErr);
+        }
+
+        // [FIX] TEST 모드일 때는 서버 응답이 실패하거나 거절(다른 캐시에 의한)되어도 무조건 50일 로컬 부여
+        if (isTestKey && (!json || json.result !== 'success')) {
+            console.log("[License] TEST mode fallback - Granting 50 days locally.");
+            json = {
+                result: 'success',
+                data: {
+                    key: 'TEST',
+                    company: companyName,
+                    expiryDate: Date.now() + (50 * 24 * 60 * 60 * 1000) // 50 days
+                }
+            };
+        }
+
+        if (json.result === 'success') {
+            const licensePayload = {
+                key: json.data?.key || inputKey,
+                hwid: currentHwid,
+                company: json.data?.company || companyName,
+                userName: userName,
+                contact: contact,
+                expiry: json.data?.expiryDate || null,
+                product: "EzImpo_Suite",
+                activatedAt: Date.now()
+            };
+            const encryptedString = encrypt(licensePayload);
+            const fileContainer = { version: "1.0", created: new Date().toISOString(), data: encryptedString };
+
+            const savePath = getLicensePath();
+            fs.writeFileSync(savePath, JSON.stringify(fileContainer, null, 2));
+            return { success: true, path: savePath };
+        } else {
+            return { success: false, msg: json.msg || "인증 실패" };
+        }
+    } catch (e) {
+        return { success: false, msg: `통신 오류: ${e.message}` };
+    }
+};
+
+const checkStatusAndVersion = async (key) => {
+    const currentHwid = await getMachineId();
+
+    let rawName = app ? app.getName() : "EzImpo";
+    let progName = rawName.split(/[\s-]/)[0];
+    if (progName.toLowerCase() === "ezimpo") progName = "EzImpo";
+
+    const progVer = getAppVersion();
+
+    const params = new URLSearchParams();
+    params.append('action', 'checkStatusAndVersion');
+    params.append('key', key);
+    params.append('machineId', currentHwid);
+    params.append('progName', progName);
+    params.append('progVer', progVer);
+    params.append('token', "EzImpo_Secure_Handshake_Token_v3_X9Z");
+    params.append('_t', Date.now().toString());
+
+    try {
+        const response = await fetch(GOOGLE_SCRIPT_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: params
+        });
+
+        if (!response.ok) return { success: false, error: 'Server response not OK' };
+
+        const json = await response.json();
+        if (json.result === 'success') {
+            const currentVersion = getAppVersion();
+            return {
+                success: true,
+                licenseValid: json.licenseValid,
+                message: json.message,
+                currentVersion: currentVersion,
+                latestVersion: json.latestVersion,
+                downloadUrl: json.downloadUrl,
+                notice: json.notice
+            };
+        }
+        return { success: false, error: 'Server returned error' };
+    } catch (e) {
+        console.warn("Unified status/version check failed:", e);
+        return { success: false, error: e.message };
+    }
+};
+
+const requestPurchase = async (company, depositor, contact) => {
+    const currentHwid = await getMachineId();
+    let rawName = app ? app.getName() : "EzImpo";
+    let progName = rawName.split(/[\s-]/)[0];
+    if (progName.toLowerCase() === "ezimpo") progName = "EzImpo";
+
+    const progVer = getAppVersion();
+
+    const params = new URLSearchParams();
+    params.append('action', 'request_purchase');
+    params.append('company', company);
+    params.append('depositor', depositor);
+    params.append('contact', contact);
+    params.append('machineId', currentHwid);
+    params.append('progName', progName);
+    params.append('progVer', progVer);
+    params.append('token', "EzImpo_Secure_Handshake_Token_v3_X9Z");
+    params.append('_t', Date.now().toString());
+
+    try {
+        const response = await fetch(GOOGLE_SCRIPT_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: params
+        });
+        if (!response.ok) throw new Error(`서버 연결 실패 (${response.status})`);
+        const json = await response.json();
+        if (json.result === 'success') {
+            return { success: true, msg: "요청 성공" };
+        } else {
+            return { success: false, msg: json.msg || "요청 실패" };
+        }
+    } catch (e) {
+        return { success: false, msg: `전송 오류: ${e.message}` };
+    }
+};
+
+const sendBeacon = async () => {
+    try {
+        const currentHwid = await getMachineId();
+        const filePath = getLicensePath();
+        const isInstalled = fs.existsSync(filePath);
+
+        const status = isInstalled ? "App Startup" : "Fresh Install";
+
+        let pcUser = "Unknown";
+        try { pcUser = os.userInfo().username; } catch (e) { }
+
+        let appVersion = getAppVersion();
+
+        const companyToSend = isInstalled ? "(Licensed User)" : "";
+
+        let rawName = app ? app.getName() : "EzImpo";
+        let progName = rawName.split(/[\s-]/)[0];
+        if (progName.toLowerCase() === "ezimpo") {
+            progName = "EzImpo";
+        }
+
+        const params = new URLSearchParams();
+        params.append('action', 'log_startup');
+        params.append('token', "EzImpo_Secure_Handshake_Token_v3_X9Z");
+        params.append('machineId', currentHwid);
+        params.append('userName', pcUser);
+        params.append('company', companyToSend);
+        params.append('contact', "");
+        params.append('status', status);
+        params.append('progVer', appVersion);
+        params.append('progName', progName);
+        params.append('_t', Date.now().toString());
+
+        if (process.env.NODE_ENV === 'development') {
+            console.log("[Beacon] Sending:", Object.fromEntries(params));
+        }
+
+        fetch(GOOGLE_SCRIPT_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: params
+        }).catch(() => { });
+
+    } catch (e) { }
+};
+
+module.exports = {
+    verifyLicense,
+    activateLicense,
+    requestPurchase,
+    checkStatusAndVersion,
+    getMachineId,
+    getLicensePath,
+    deleteLicenseFile,
+    sendBeacon
+};

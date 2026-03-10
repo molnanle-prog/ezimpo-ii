@@ -1,0 +1,19 @@
+node_modules/
+dist/
+dist_installer/
+build/
+.DS_Store
+*.log
+.env
+.idea/
+.vscode/
+*.exe
+!build_engine.bat
+!build_installer.bat
+!install_dependencies.bat
+!_FIX_환경초기화.bat
+!reinstall_64bit.bat
+!start_dev.bat
+!미리보기_실행.bat
+native-engine/
+# native-engine은 별도 바이너리이므로 제외 (용량 이슈 방지)

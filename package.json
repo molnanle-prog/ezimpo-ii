@@ -1,0 +1,124 @@
+{
+  "name": "ezimpo-studio",
+  "private": true,
+  "version": "3.6.0",
+  "description": "EzImpo Professional Imposition Tool v3 - Ultra Edition (Updated)",
+  "author": {
+    "name": "에이에스컴 종합몰",
+    "email": "asmail77@naver.com"
+  },
+  "main": "electron/main.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "lint": "tsc --noEmit",
+    "obfuscate": "electron scripts/compile-bytecode.js",
+    "electron": "vite build && electron . --js-flags=\"--max-old-space-size=16384\"",
+    "electron:dev": "concurrently -k \"vite\" \"wait-on tcp:5173 && electron . --dev --js-flags=\\\"--max-old-space-size=16384\\\"\"",
+    "compile:bytecode": "electron scripts/compile-bytecode.js",
+    "make-installer": "vite build && npm run compile:bytecode && electron-builder --win --x64"
+  },
+  "build": {
+    "appId": "com.ezimpo.studio",
+    "protocols": {
+      "name": "ezimpo protocol",
+      "schemes": [
+        "ezimpo"
+      ]
+    },
+    "productName": "EzImpo Studio",
+    "asar": true,
+    "npmRebuild": false,
+    "directories": {
+      "output": "dist_installer"
+    },
+    "files": [
+      "dist",
+      "electron",
+      "!electron/bin",
+      "!electron/main.js",
+      "package.json"
+    ],
+    "extraMetadata": {
+      "main": "electron/main.loader.js"
+    },
+    "extraResources": [
+      {
+        "from": "electron/bin",
+        "to": "bin",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "public/bin",
+        "to": "bin",
+        "filter": [
+          "**/*",
+          "!EzImpoEngine.exe",
+          "!EzImpoEngine.pdb",
+          "!EzImpoEngine.deps.json",
+          "!EzImpoEngine.runtimeconfig.json"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "public/icon.ico",
+      "artifactName": "EzImpo_Setup_v${version}.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "EzImpo Studio",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": true
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "molnanle-prog",
+        "repo": "ezimpo-releases"
+      }
+    ]
+  },
+  "dependencies": {
+    "bytenode": "^1.5.7",
+    "chokidar": "^3.6.0",
+    "crypto-js": "^4.2.0",
+    "electron-updater": "^6.8.3",
+    "lucide-react": "^0.344.0",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "3.11.174",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0"
+  },
+  "devDependencies": {
+    "@types/crypto-js": "^4.2.2",
+    "@types/react": "^18.2.66",
+    "@types/react-dom": "^18.2.22",
+    "@vitejs/plugin-react": "^4.2.1",
+    "autoprefixer": "^10.4.19",
+    "concurrently": "^8.2.2",
+    "electron": "^30.0.0",
+    "electron-builder": "^24.13.3",
+    "javascript-obfuscator": "^4.1.0",
+    "postcss": "^8.4.38",
+    "tailwindcss": "^3.4.3",
+    "terser": "^5.31.0",
+    "typescript": "^5.2.2",
+    "vite": "^5.2.0",
+    "wait-on": "^7.2.0"
+  }
+}

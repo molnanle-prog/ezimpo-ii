@@ -1,0 +1,57 @@
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+    background-color: #18181b;
+    color: #e4e4e7;
+    margin: 0;
+}
+
+/* Custom scrollbar for dark theme */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #18181b; 
+}
+::-webkit-scrollbar-thumb {
+  background: #3f3f46; 
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #52525b; 
+}
+
+/* Electron Draggable Region */
+.drag-region {
+  -webkit-app-region: drag;
+}
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* Print Styles for User Manual */
+@media print {
+    body > * {
+        display: none !important;
+    }
+    
+    body, #root {
+        background-color: white !important;
+        color: black !important;
+        width: 100%;
+        height: auto;
+        overflow: visible !important;
+    }
+
+    #root > div {
+        display: none !important; 
+    }
+
+    .flex.h-screen.w-screen {
+        display: none !important;
+    }
+}

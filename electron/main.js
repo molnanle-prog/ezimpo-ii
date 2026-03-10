@@ -1,0 +1,1217 @@
+
+// EzImpo Studio Main Process
+const { app, BrowserWindow, ipcMain, screen, shell, dialog } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const { exec, execFile } = require('child_process');
+const { pathToFileURL } = require('url');
+const { PDFDocument, rgb, degrees, PDFName } = require('pdf-lib');
+const { autoUpdater } = require('electron-updater');
+const chokidar = require('chokidar');
+
+// Register Custom Protocol
+if (process.defaultApp) {
+    if (process.argv.length >= 2) {
+        app.setAsDefaultProtocolClient('ezimpo', process.execPath, [path.resolve(process.argv[1])]);
+    }
+} else {
+    app.setAsDefaultProtocolClient('ezimpo');
+}
+const licenseFactory = require('./licenseFactory');
+
+app.commandLine.appendSwitch('js-flags', '--max-old-space-size=16384');
+app.commandLine.appendSwitch('force-gpu-mem-available-mb', '8192');
+app.commandLine.appendSwitch('disable-gpu-memory-buffer-video-frames');
+
+const isDev = process.env.NODE_ENV === 'development' || process.argv.includes('--dev');
+
+if (isDev) {
+    const devUserDataPath = path.join(app.getPath('appData'), 'ezimpo-studio-dev');
+    app.setPath('userData', devUserDataPath);
+}
+
+const TARGET_ROOT = 'C:\\Users\\CEO\\Desktop\\public';
+const foundFilesMap = new Map();
+const TEMP_DIR = path.join(app.getPath('temp'), 'ezimpo_studio');
+const BIN_DIR = path.join(app.getPath('userData'), 'bin');
+const WINDOW_STATE_FILE = path.join(app.getPath('userData'), 'window-state.json');
+
+const DEBUG_BYPASS_KEY = "EZ-DEBUG-MODE";
+
+let mainWindow;
+let rasterizerWindow;
+
+const initDirs = () => {
+    if (!fs.existsSync(TEMP_DIR)) fs.mkdirSync(TEMP_DIR, { recursive: true });
+    if (!fs.existsSync(BIN_DIR)) fs.mkdirSync(BIN_DIR, { recursive: true });
+};
+
+const cleanupTempDir = () => {
+    try {
+        if (fs.existsSync(TEMP_DIR)) {
+            const entries = fs.readdirSync(TEMP_DIR);
+            for (const entry of entries) {
+                try {
+                    const entryPath = path.join(TEMP_DIR, entry);
+                    if (fs.statSync(entryPath).isFile()) {
+                        fs.unlinkSync(entryPath);
+                    }
+                } catch (e) {
+                    // ignore locked files
+                }
+            }
+            console.log("[Cleanup] Temp directory cleared.");
+        }
+    } catch (e) {
+        console.warn("[Cleanup] Failed to clean temp dir:", e);
+    }
+};
+
+const resolveBinaryPath = (fileName) => {
+    if (isDev) {
+        const devBinPath = path.join(process.cwd(), 'electron', 'bin', fileName);
+        if (fs.existsSync(devBinPath)) return devBinPath;
+        const publicBinPath = path.join(process.cwd(), 'public', 'bin', fileName);
+        if (fs.existsSync(publicBinPath)) return publicBinPath;
+    }
+    const resourcePath = path.join(process.resourcesPath, 'bin', fileName);
+    if (fs.existsSync(resourcePath)) return resourcePath;
+    const userDataPath = path.join(BIN_DIR, fileName);
+    if (fs.existsSync(userDataPath)) return userDataPath;
+    return null;
+};
+
+/**
+ * [NEW] 비-ASCII(한글 등) 경로가 외부 실행파일에서 문제를 일으키지 않도록
+ * 안전한 임시 경로(ASCII)로 복사하고 해당 경로를 반환합니다.
+ */
+const ensureSafePath = async (filePath) => {
+    if (!filePath) return filePath;
+    const isOnlyAscii = /^[\x00-\x7F]*$/.test(filePath);
+    if (isOnlyAscii) return filePath;
+
+    try {
+        const ext = path.extname(filePath);
+        const safeName = `tmp_safe_${Date.now()}_${Math.random().toString(36).substring(7)}${ext}`;
+        const safePath = path.join(TEMP_DIR, safeName);
+
+        await fs.promises.copyFile(filePath, safePath);
+        console.log(`[SafePath] Path converted: ${path.basename(filePath)} -> ${safeName}`);
+        return safePath;
+    } catch (e) {
+        console.error("[SafePath] Failed to create safe copy:", e);
+        return filePath; // 실패 시 원본이라도 반환
+    }
+};
+
+function createWindows() {
+    let windowState = { width: 1600, height: 1000, x: undefined, y: undefined, isMaximized: false };
+    try {
+        if (fs.existsSync(WINDOW_STATE_FILE)) {
+            const data = JSON.parse(fs.readFileSync(WINDOW_STATE_FILE, 'utf8'));
+            if (data && typeof data === 'object') {
+                if (data.width && data.height) { windowState.width = data.width; windowState.height = data.height; }
+                if (data.x !== undefined && data.y !== undefined) { windowState.x = data.x; windowState.y = data.y; }
+                if (data.isMaximized) windowState.isMaximized = true;
+            }
+        }
+    } catch (e) { }
+
+    mainWindow = new BrowserWindow({
+        width: windowState.width,
+        height: windowState.height,
+        x: windowState.x,
+        y: windowState.y,
+        minWidth: 1024, minHeight: 768,
+        frame: false,
+        backgroundColor: '#18181b',
+        show: false, // Revert to false to prevent black flash
+        webPreferences: {
+            nodeIntegration: false,
+            contextIsolation: true,
+            preload: path.join(app.getAppPath(), 'electron', 'preload.js'),
+            sandbox: false,
+            webSecurity: false,
+            spellcheck: false,
+        }
+    });
+
+    if (windowState.isMaximized) mainWindow.maximize();
+
+    // Notify renderer of initial maximization state
+    mainWindow.webContents.on('did-finish-load', () => {
+        mainWindow.webContents.send('window-state-change', mainWindow.isMaximized());
+    });
+
+    mainWindow.on('maximize', () => mainWindow.webContents.send('window-state-change', true));
+    mainWindow.on('unmaximize', () => mainWindow.webContents.send('window-state-change', false));
+
+    // mainWindow.webContents.openDevTools(); // Disable for now
+
+    mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription) => {
+        console.error('Failed to load:', errorCode, errorDescription);
+    });
+
+    mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+        if (url.startsWith('https:') || url.startsWith('http:')) {
+            shell.openExternal(url);
+            return { action: 'deny' };
+        }
+        return { action: 'allow' };
+    });
+
+    mainWindow.webContents.on('before-input-event', (event, input) => {
+        if (isDev && input.key === 'F12' && input.type === 'keyDown') {
+            mainWindow.webContents.toggleDevTools();
+        }
+    });
+
+    mainWindow.once('ready-to-show', () => {
+        mainWindow.show();
+        setTimeout(() => { try { licenseFactory.sendBeacon(); } catch (e) { } }, 3000);
+    });
+
+    mainWindow.on('close', () => {
+        try {
+            if (!mainWindow) return;
+            const bounds = mainWindow.getBounds();
+            const isMaximized = mainWindow.isMaximized();
+            const stateToSave = { width: bounds.width, height: bounds.height, x: bounds.x, y: bounds.y, isMaximized };
+            fs.writeFileSync(WINDOW_STATE_FILE, JSON.stringify(stateToSave));
+        } catch (e) { }
+    });
+
+    if (isDev) {
+        mainWindow.loadURL('http://localhost:5173');
+    } else {
+        const appPath = app.getAppPath();
+        const possiblePaths = [
+            path.join(appPath, 'dist', 'index.html'),
+            path.join(appPath, 'index.html')
+        ];
+
+        const foundPath = possiblePaths.find(p => fs.existsSync(p));
+
+        if (foundPath) {
+            mainWindow.loadFile(foundPath).catch(e => {
+                dialog.showErrorBox('Load Error', `Failed to load:\n${e.message}\nPath: ${foundPath}`);
+            });
+        } else {
+            let rootFiles = [];
+            try { rootFiles = fs.readdirSync(appPath); } catch (e) { rootFiles = [`Error: ${e.message}`]; }
+
+            dialog.showErrorBox('Startup Error',
+                `Could not find index.html.\n\nSearched:\n${possiblePaths.join('\n')}\n\nFiles in app root:\n${rootFiles.join('\n')}`
+            );
+        }
+    }
+
+    rasterizerWindow = new BrowserWindow({
+        show: false, width: 200, height: 200,
+        webPreferences: { nodeIntegration: true, contextIsolation: false, backgroundThrottling: false, offscreen: true }
+    });
+
+    // [SECURITY] Prevent rasterizer from navigating away or opening windows
+    rasterizerWindow.webContents.on('will-navigate', (event) => {
+        event.preventDefault();
+    });
+    rasterizerWindow.webContents.setWindowOpenHandler(() => {
+        return { action: 'deny' };
+    });
+
+    rasterizerWindow.loadFile(path.join(app.getAppPath(), 'electron', 'rasterizer.html'));
+}
+
+function handleCustomProtocol(urlStr) {
+    try {
+        const urlObj = new URL(urlStr);
+        if (urlObj.protocol === 'ezimpo:') {
+            const filePath = urlObj.searchParams.get('path');
+            if (filePath && mainWindow && mainWindow.webContents) {
+                mainWindow.webContents.send('open-external-file', filePath);
+            }
+        }
+    } catch (e) {
+        console.error("Protocol Parse Error:", e);
+    }
+}
+
+const gotTheLock = app.requestSingleInstanceLock();
+if (!gotTheLock) {
+    app.quit();
+} else {
+    app.on('second-instance', (event, commandLine, workingDirectory) => {
+        if (mainWindow) {
+            if (mainWindow.isMinimized()) mainWindow.restore();
+            mainWindow.focus();
+        }
+        const url = commandLine.find(arg => arg.startsWith('ezimpo://'));
+        if (url) {
+            handleCustomProtocol(url);
+        }
+    });
+
+    app.whenReady().then(() => {
+        initDirs();
+        cleanupTempDir(); // Clean up on startup
+        createWindows();
+
+        // Handle cold start protocol
+        const url = process.argv.find(arg => arg.startsWith('ezimpo://'));
+        if (url) {
+            // setTimeout to wait for mainWindow completely loaded
+            setTimeout(() => { handleCustomProtocol(url); }, 3000);
+        }
+
+        // 조용히 업데이트 확인으로 시작합니다.
+        autoUpdater.autoDownload = false;
+        setTimeout(() => {
+            if (!isDev) {
+                autoUpdater.checkForUpdates();
+            }
+        }, 5000);
+    });
+}
+
+app.on('quit', () => {
+    cleanupTempDir(); // Clean up on quit
+});
+
+// --- Auto Updater Logic ---
+let isManualUpdateCheck = false;
+
+ipcMain.handle('check-for-updates', (event, isManual) => {
+    isManualUpdateCheck = isManual;
+    if (!isDev) {
+        return autoUpdater.checkForUpdates();
+    }
+    return null;
+});
+
+autoUpdater.on('update-available', (info) => {
+    // [FIX] Update Sidebar UI to show the yellow update button
+    if (mainWindow && mainWindow.webContents) {
+        mainWindow.webContents.send('update-status-changed', { isAvailable: true });
+    }
+
+    dialog.showMessageBox({
+        type: 'info',
+        title: '업데이트 확인',
+        message: `새로운 버전(${info.version})이 출시되었습니다. 지금 업데이트 하시겠습니까?`,
+        buttons: ['예 (다운로드 시작)', '아니오 (나중에)'],
+        defaultId: 0,
+        cancelId: 1
+    }).then(result => {
+        if (result.response === 0) {
+            autoUpdater.downloadUpdate();
+        }
+    });
+});
+
+autoUpdater.on('update-not-available', (info) => {
+    if (isManualUpdateCheck) {
+        dialog.showMessageBox({
+            type: 'info',
+            title: '업데이트 확인',
+            message: '현재 최신 버전을 사용 중입니다.',
+            buttons: ['확인']
+        });
+        isManualUpdateCheck = false;
+    }
+});
+
+// [NEW] Download Progress Tracking
+autoUpdater.on('download-progress', (progressObj) => {
+    if (mainWindow && mainWindow.webContents) {
+        mainWindow.webContents.send('update-download-progress', progressObj);
+    }
+});
+
+autoUpdater.on('update-downloaded', (info) => {
+    // [NEW] 다운로드가 완료되면 프로그레스 창을 닫도록 신호 전송
+    if (mainWindow && mainWindow.webContents) {
+        mainWindow.webContents.send('update-download-progress', null);
+    }
+
+    dialog.showMessageBox({
+        type: 'info',
+        title: '업데이트 완료',
+        message: '업데이트 다운로드가 완료되었습니다. 지금 재시작하여 설치하시겠습니까? (저장하지 않은 작업은 손실될 수 있습니다.)',
+        buttons: ['예 (재시작 및 설치)', '아니오 (다음에 시작할 때 설치)'],
+        defaultId: 0,
+        cancelId: 1
+    }).then(result => {
+        if (result.response === 0) {
+            autoUpdater.quitAndInstall(false, true);
+        }
+    });
+});
+
+autoUpdater.on('error', (err) => {
+    if (isManualUpdateCheck) {
+        dialog.showMessageBox({
+            type: 'error',
+            title: '업데이트 오류',
+            message: '업데이트를 확인하는 중 오류가 발생했습니다.\n\n' + err.message,
+            buttons: ['확인']
+        });
+        isManualUpdateCheck = false;
+    }
+});
+// --------------------------
+
+// ... (Helper functions: scanDirectoryRecursively, getIntersection, mergePdfFiles kept same) ...
+const scanDirectoryRecursively = (dir, depth = 0) => {
+    if (depth > 5) return;
+    try {
+        if (!fs.existsSync(dir)) return;
+        const entries = fs.readdirSync(dir, { withFileTypes: true });
+        for (const entry of entries) {
+            const fullPath = path.join(dir, entry.name);
+            if (entry.isDirectory()) {
+                if (entry.name.startsWith('.') || entry.name === 'node_modules' || entry.name === 'Windows') continue;
+                scanDirectoryRecursively(fullPath, depth + 1);
+            } else if (entry.isFile()) {
+                foundFilesMap.set(entry.name.toLowerCase(), fullPath);
+            }
+        }
+    } catch (e) { }
+};
+
+const getIntersection = (r1, r2) => {
+    if (!r1 || !r2) return null;
+    const x1 = Math.max(r1.x, r2.x);
+    const y1 = Math.max(r1.y, r2.y);
+    const x2 = Math.min(r1.x + r1.width, r2.x + r2.width);
+    const y2 = Math.min(r1.y + r1.height, r2.y + r2.height);
+    if (x2 <= x1 || y2 <= y1) return null;
+    return { x: x1, y: y1, width: x2 - x1, height: y2 - y1 };
+};
+
+const mergePdfFiles = async (inputs, output) => {
+    const qpdfPath = resolveBinaryPath('qpdf.exe');
+    if (qpdfPath) {
+        const BATCH_SIZE = 50;
+        const cwd = path.dirname(qpdfPath);
+        const runQpdf = (files, out) => new Promise((resolve, reject) => {
+            const args = ['--empty', '--pages', ...files, '--', out];
+            execFile(qpdfPath, args, { cwd }, (err, stdout, stderr) => {
+                if (err) {
+                    const rawError = stderr || stdout || err.message;
+                    if (rawError.includes('Permission denied')) {
+                        reject(new Error(`[파일 열림 오류]\n저장하려는 파일이 다른 프로그램(PDF 뷰어 등)에서 열려 있습니다.\n파일을 닫고 다시 시도해주세요.\n\n경로: ${out}`));
+                    } else {
+                        reject(new Error(rawError));
+                    }
+                }
+                else resolve();
+            });
+        });
+        if (inputs.length <= BATCH_SIZE) {
+            await runQpdf(inputs, output);
+        } else {
+            const intermediates = [];
+            let batchIdx = 0;
+            const files = [...inputs];
+            while (files.length > 0) {
+                const batch = files.splice(0, BATCH_SIZE);
+                const tmpName = path.join(TEMP_DIR, `merge_batch_${Date.now()}_${batchIdx++}.pdf`);
+                await runQpdf(batch, tmpName);
+                intermediates.push(tmpName);
+            }
+            await mergePdfFiles(intermediates, output);
+            intermediates.forEach(f => { try { fs.unlinkSync(f); } catch (e) { } });
+        }
+    } else {
+        const finalDoc = await PDFDocument.create();
+        for (const chunk of inputs) {
+            const chunkBytes = await fs.promises.readFile(chunk);
+            const chunkDoc = await PDFDocument.load(chunkBytes);
+            const copiedPages = await finalDoc.copyPages(chunkDoc, chunkDoc.getPageIndices());
+            copiedPages.forEach(p => finalDoc.addPage(p));
+        }
+        const savedBytes = await finalDoc.save();
+        await fs.promises.writeFile(output, savedBytes);
+    }
+};
+
+// ... (License IPCs kept same) ...
+ipcMain.handle('license-get-info', async () => {
+    const result = await licenseFactory.verifyLicense();
+    const machineId = await licenseFactory.getMachineId();
+    if (result.isValid && result.data) {
+        return { status: 'active', licenseKey: result.data.key, machineId: machineId, company: result.data.company, userName: result.data.userName, expiryDate: result.data.expiry };
+    }
+    return { status: 'trial', licenseKey: '', machineId: machineId, company: '', userName: '' };
+});
+ipcMain.handle('license-verify', async (event, { key, company, pin, userName, contact }) => {
+    const result = await licenseFactory.activateLicense(key, company, userName, pin, contact);
+    if (result.success) {
+        const verifyRes = await licenseFactory.verifyLicense();
+        if (verifyRes.isValid) return { valid: true, data: verifyRes.data };
+    }
+    return { valid: false, msg: result.msg || "인증 처리 중 오류가 발생했습니다." };
+});
+ipcMain.handle('license-check-status-and-version', async (event, { key }) => {
+    if (isDev && key === DEBUG_BYPASS_KEY) {
+        const currentVersion = app ? app.getVersion() : "3.5.5";
+        return { success: true, licenseValid: true, currentVersion, latestVersion: "3.5.5" };
+    }
+    return await licenseFactory.checkStatusAndVersion(key);
+});
+ipcMain.handle('license-reset', async () => { return licenseFactory.deleteLicenseFile(); });
+ipcMain.handle('save-identity', async (event, { company, userName }) => { return { success: true }; });
+ipcMain.handle('license-request-purchase', async (event, { company, depositor, contact }) => { return await licenseFactory.requestPurchase(company, depositor, contact); });
+
+// [NATIVE ENGINE PROCESS]
+ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, originalFilePath, originalFileName, assets, settings, licenseInfo }) => {
+    try {
+        const exeName = 'EzImpoEngine.exe';
+        const targetExe = resolveBinaryPath(exeName);
+        const outputPath = path.join(TEMP_DIR, `result_chunk_${chunkIndex}.pdf`);
+        if (targetExe) {
+            const engineDir = path.dirname(targetExe);
+            const fontAssetsPaths = {};
+            const isAutoRotateEnabled = settings ? (settings.enableAutoRotate === true) : false;
+
+            const safeInputPath = await ensureSafePath(originalFilePath);
+            const jobTicket = {
+                inputPath: safeInputPath,
+                outputPath: outputPath,
+                authToken: "EzImpo_Secure_Handshake_Token_v3_X9Z", // [SECURITY] 방어 토큰
+                contentRotation: settings ? (settings.contentRotation || 0) : 0,
+                rotatePage1: settings ? (settings.rotatePage1 === true) : false,
+                autoRotate: isAutoRotateEnabled,
+                impositionMode: settings ? settings.mode : 'STEP_AND_REPEAT',
+                fonts: fontAssetsPaths,
+                sheets: []
+            };
+
+            const fontMap = { 'NotoSansKR': { regular: 'NotoSansKR-Regular.ttf', bold: 'NotoSansKR-Bold.ttf' }, 'Pretendard': { regular: 'Pretendard-Regular.ttf', bold: 'Pretendard-Bold.ttf' }, 'NanumSquare': { regular: 'NanumSquare-R.ttf', bold: 'NanumSquare-B.ttf' }, 'NanumGothic': { regular: 'NanumGothic-Light.ttf', bold: 'NanumGothic-Bold.ttf' }, 'SpoqaHanSansNeo': { regular: 'SpoqaHanSansNeo-Regular.ttf', bold: 'SpoqaHanSansNeo-Bold.ttf' }, 'GmarketSans': { regular: 'GmarketSansTTF-Medium.ttf', bold: 'GmarketSansTTF-Bold.ttf' }, 'NanumMyeongjo': { regular: 'NanumMyeongjo.ttf', bold: 'NanumMyeongjo-Bold.ttf' }, 'RobotoMono': { regular: 'RobotoMono-Regular.ttf', bold: 'RobotoMono-Bold.ttf' } };
+            const usedFamilies = new Set();
+            if (settings.numbering && settings.numbering.enabled) usedFamilies.add(settings.numbering.fontFamily);
+            if (settings.pageNumbering && settings.pageNumbering.enabled) usedFamilies.add(settings.pageNumbering.fontFamily);
+            usedFamilies.add('NotoSansKR');
+
+            usedFamilies.forEach(familyId => {
+                const map = fontMap[familyId];
+                if (!map) return;
+                const resolveAndCopyFont = (fileName) => {
+                    if (!fileName) return null;
+                    let destPath = path.join(engineDir, fileName);
+                    if (fs.existsSync(destPath)) return destPath;
+                    destPath = path.join(BIN_DIR, fileName);
+                    if (fs.existsSync(destPath)) return destPath;
+                    return null;
+                };
+                const regPath = resolveAndCopyFont(map.regular);
+                if (regPath) fontAssetsPaths[familyId] = regPath;
+                if (map.bold) {
+                    const boldPath = resolveAndCopyFont(map.bold);
+                    if (boldPath) fontAssetsPaths[familyId + "_Bold"] = boldPath;
+                }
+            });
+            jobTicket.fonts = fontAssetsPaths;
+
+            layouts.forEach(layout => {
+                const sheet = { paperWidth: layout.paperWidth, paperHeight: layout.paperHeight, items: [], marks: [], texts: [] };
+                layout.slots.forEach(slot => {
+                    const { trimBox, contentBox, pageNumber, isRotated, twoPageLayout, cropMarkFlags, bleedClipBox, numberingValue, centerMarkX } = slot;
+                    const slotCenterX = trimBox.x + trimBox.width / 2;
+                    const slotCenterY = trimBox.y + trimBox.height / 2;
+                    let targetX = contentBox.x;
+                    let targetY = contentBox.y;
+                    let targetW = contentBox.width;
+                    let targetH = contentBox.height;
+
+                    if (settings && !isAutoRotateEnabled && !twoPageLayout) {
+                        const finalW = settings.contentScaleX || 210;
+                        const finalH = settings.contentScaleY || 297;
+                        const trimW = trimBox.width;
+                        const trimH = trimBox.height;
+
+                        const finalX = trimBox.x + (trimW - finalW) / 2;
+                        const finalY = trimBox.y + (trimH - finalH) / 2;
+
+                        targetX = finalX;
+                        targetY = finalY;
+                        targetW = finalW;
+                        targetH = finalH;
+                    }
+
+                    if (pageNumber && !twoPageLayout) {
+                        const item = {
+                            sourcePageIndex: pageNumber - 1,
+                            x: targetX,
+                            y: targetY,
+                            width: targetW,
+                            height: targetH,
+                            rotation: isRotated ? 180 : 0,
+                            isTwoPageItem: false,
+                            stretch: slot.forceStretch || false // [NEW] 강제 스트레치 전달
+                        };
+                        if (bleedClipBox) item.clip = { x: bleedClipBox.x, y: bleedClipBox.y, width: bleedClipBox.width, height: bleedClipBox.height };
+                        sheet.items.push(item);
+                    } else if (twoPageLayout) {
+                        twoPageLayout.slides.forEach(slide => {
+                            const item = {
+                                sourcePageIndex: slide.sourcePage - 1,
+                                x: slide.box.x,
+                                y: slide.box.y,
+                                width: slide.box.width,
+                                height: slide.box.height,
+                                rotation: isRotated ? 180 : 0,
+                                isTwoPageItem: true,
+                                stretch: slot.forceStretch || false // [NEW] 강제 스트레치 전달
+                            };
+                            let finalClip = null;
+                            if (slide.clipBox && bleedClipBox) {
+                                finalClip = getIntersection(slide.clipBox, bleedClipBox);
+                                if (!finalClip) finalClip = { x: 0, y: 0, width: 0, height: 0 };
+                            } else if (slide.clipBox) finalClip = slide.clipBox;
+                            else if (bleedClipBox) finalClip = bleedClipBox;
+                            if (finalClip) item.clip = { x: finalClip.x, y: finalClip.y, width: finalClip.width, height: finalClip.height };
+                            sheet.items.push(item);
+                            if (settings.twoPageBorderEnabled) {
+                                sheet.marks.push({
+                                    type: 'RECT',
+                                    box: { x: slide.box.x, y: slide.box.y, width: slide.box.width, height: slide.box.height },
+                                    thickness: Math.max(0.1, settings.twoPageBorderThickness),
+                                    color: settings.twoPageBorderColor ? { ...settings.twoPageBorderColor } : { c: 0, m: 0, y: 0, k: 100 }
+                                });
+                            }
+                        });
+                    }
+
+                    const mOff = settings.cropMarkOffset || 3;
+                    const mLen = 3;
+                    if (cropMarkFlags) {
+                        const { x, y, width, height } = trimBox;
+                        if (cropMarkFlags.top) { sheet.marks.push({ type: "Line", x1: x, y1: y - mOff, x2: x, y2: y - mOff - mLen }); sheet.marks.push({ type: "Line", x1: x + width, y1: y - mOff, x2: x + width, y2: y - mOff - mLen }); }
+                        if (cropMarkFlags.bottom) { sheet.marks.push({ type: "Line", x1: x, y1: y + height + mOff, x2: x, y2: y + height + mOff + mLen }); sheet.marks.push({ type: "Line", x1: x + width, y1: y + height + mOff, x2: x + width, y2: y + height + mOff + mLen }); }
+                        if (cropMarkFlags.left) { sheet.marks.push({ type: "Line", x1: x - mOff, y1: y, x2: x - mOff - mLen, y2: y }); sheet.marks.push({ type: "Line", x1: x - mOff, y1: y + height, x2: x - mOff - mLen, y2: y + height }); }
+                        if (cropMarkFlags.right) { sheet.marks.push({ type: "Line", x1: x + width + mOff, y1: y, x2: x + width + mOff + mLen, y2: y }); sheet.marks.push({ type: "Line", x1: x + width + mOff, y1: y + height, x2: x + width + mOff + mLen, y2: y + height }); }
+                    }
+                    if (centerMarkX != null) {
+                        const yTop = trimBox.y; const yBottom = trimBox.y + trimBox.height;
+                        sheet.marks.push({ type: "Line", x1: centerMarkX, y1: yTop - mOff, x2: centerMarkX, y2: yTop - mOff - mLen });
+                        sheet.marks.push({ type: "Line", x1: centerMarkX, y1: yBottom + mOff, x2: centerMarkX, y2: yBottom + mOff + mLen });
+                    }
+                    if (settings && settings.numbering && settings.numbering.enabled && numberingValue !== null) {
+                        const nb = settings.numbering;
+                        const nStr = (nb.prefix || '') + String(numberingValue).padStart(nb.digits, '0') + (nb.suffix || '');
+                        nb.positions.forEach(pos => {
+                            if (pos.enabled) {
+                                const fSize = pos.fontSize || nb.fontSize;
+                                let tx = slotCenterX + pos.x; let ty = slotCenterY + pos.y;
+                                if (isRotated) { tx = slotCenterX - pos.x; ty = slotCenterY - pos.y; }
+                                sheet.texts.push({ content: nStr, x: tx, y: ty, fontSize: fSize, fontFamily: nb.fontFamily, isBold: nb.bold, color: nb.color, rotation: (pos.rotation || 0) + (isRotated ? 180 : 0), align: pos.align });
+                            }
+                        });
+                    }
+                });
+                if (settings && settings.showJobInfo && licenseInfo && licenseInfo.status === 'active') {
+                    if (layout.sheetNum % 2 !== 0) {
+                        const textX = 40; const textY = 5.5;
+                        const hasCollision = layout.slots.some(slot => { const { x, y, width, height } = slot.trimBox; return (textX >= x && textX <= x + width && textY >= y && textY <= y + height); });
+                        if (!hasCollision) {
+                            const displayFileName = originalFileName || path.basename(originalFilePath);
+                            const jobTitle = `작업명 : ${displayFileName.replace(/\.pdf$/i, '')}`;
+                            sheet.texts.push({ content: jobTitle, x: textX, y: textY, fontSize: 8, fontFamily: 'NotoSansKR', isBold: false, color: { c: 0, m: 0, y: 0, k: 100 }, align: 'L' });
+                        }
+                    }
+                }
+                if (settings && settings.pageNumbering && settings.pageNumbering.enabled) {
+                    const pn = settings.pageNumbering;
+                    layout.slots.forEach(slot => {
+                        const { pageNumber, trimBox, isRotated } = slot;
+                        if (pageNumber) {
+                            const logicalIndex = (settings.mode === 'STEP_AND_REPEAT') ? layout.sheetNum : pageNumber;
+                            const startAt = pn.startAtPage || 1;
+                            if (logicalIndex >= startAt) {
+                                const isExcluded = pn.excludePages.split(',').map(s => parseInt(s.trim())).includes(pageNumber);
+                                if (!isExcluded) {
+                                    const startVal = pn.pageStartingNumber || 1;
+                                    const displayNum = (logicalIndex - startAt) + startVal;
+
+                                    let formatToUse = pn.format;
+                                    if (displayNum % 2 === 0 && pn.formatEven && pn.formatEven.trim() !== '') {
+                                        formatToUse = pn.formatEven;
+                                    }
+
+                                    const textContent = formatToUse.replace(/{page}/g, displayNum).replace(/{total}/g, settings.sourcePageCount);
+                                    const offX = pn.offsetX, offY = pn.offsetY;
+                                    let px = trimBox.x + trimBox.width / 2; let py = pn.position.includes('top') ? trimBox.y + offY : trimBox.y + trimBox.height - offY; let align = 'C';
+                                    const isRightPage = pageNumber % 2 !== 0;
+                                    if (pn.position.includes('outside')) { px = isRightPage ? trimBox.x + trimBox.width - offX : trimBox.x + offX; align = isRightPage ? 'R' : 'L'; }
+                                    else if (pn.position.includes('inside')) { px = isRightPage ? trimBox.x + offX : trimBox.x + trimBox.width - offX; align = isRightPage ? 'L' : 'R'; }
+                                    if (isRotated) { px = trimBox.x + trimBox.width - (px - trimBox.x); py = trimBox.y + trimBox.height - (py - trimBox.y); }
+                                    sheet.texts.push({ content: textContent, x: px, y: py, fontSize: pn.fontSize, fontFamily: pn.fontFamily, isBold: pn.bold, color: pn.color === 'black' ? { c: 0, m: 0, y: 0, k: 100 } : (pn.color === 'white' ? { c: 0, m: 0, y: 0, k: 0 } : { c: 0, m: 0, y: 0, k: 50 }), rotation: isRotated ? 180 : 0, align: align });
+                                }
+                            }
+                        }
+                    });
+                }
+                if (licenseInfo && licenseInfo.status !== 'active') {
+                    const cX = sheet.paperWidth / 2; const cY = sheet.paperHeight / 2;
+                    [-24, 0, 24].forEach(off => { sheet.texts.push({ content: "TRIAL VERSION", x: cX, y: cY + off, fontSize: 40, fontFamily: 'Arial', isBold: true, color: { c: 0, m: 100, y: 100, k: 0 }, align: 'C', opacity: 0.2 }); });
+                }
+                jobTicket.sheets.push(sheet);
+            });
+            const ticketPath = path.join(TEMP_DIR, `ticket_${chunkIndex}.json`);
+            fs.writeFileSync(ticketPath, JSON.stringify(jobTicket, null, 2));
+            await new Promise((resolve, reject) => {
+                execFile(targetExe, [ticketPath], { cwd: engineDir }, (error, stdout, stderr) => {
+                    if (safeInputPath !== originalFilePath) { try { fs.unlinkSync(safeInputPath); } catch (e) { } }
+                    if (error) return reject(new Error(`Engine Error: ${stderr || stdout || error.message}`));
+                    if (!fs.existsSync(outputPath)) return reject(new Error("Output missing"));
+                    resolve();
+                });
+            });
+        } else { throw new Error("네이티브 엔진 파일(EzImpoEngine.exe)을 찾을 수 없습니다."); }
+        return { success: true, path: outputPath };
+    } catch (e) { return { success: false, error: e.message }; }
+});
+
+// [HOT FOLDER] Watch Directory
+let hotFolderWatcher = null;
+ipcMain.handle('start-hot-folder', (event, folderPath) => {
+    if (hotFolderWatcher) hotFolderWatcher.close();
+    if (!folderPath || !fs.existsSync(folderPath)) return { success: false, error: 'Invalid path' };
+
+    hotFolderWatcher = chokidar.watch(folderPath, {
+        ignored: /(^|[\/\\])\../,
+        persistent: true,
+        depth: 0,
+        awaitWriteFinish: { stabilityThreshold: 2000, pollInterval: 100 }
+    });
+
+    hotFolderWatcher.on('add', filePath => {
+        if (filePath.toLowerCase().endsWith('.pdf') && mainWindow && mainWindow.webContents) {
+            mainWindow.webContents.send('hot-folder-new-file', filePath);
+        }
+    });
+    return { success: true, path: folderPath };
+});
+
+ipcMain.handle('stop-hot-folder', () => {
+    if (hotFolderWatcher) {
+        hotFolderWatcher.close();
+        hotFolderWatcher = null;
+    }
+    return { success: true };
+});
+
+ipcMain.handle('read-file-buffer', async (event, filePath) => {
+    try {
+        const safePath = await ensureSafePath(filePath);
+        const buffer = await fs.promises.readFile(safePath);
+        // 임시 파일인 경우 삭제 (원본 유지를 위해)
+        if (safePath !== filePath) {
+            try { await fs.promises.unlink(safePath); } catch (e) { }
+        }
+        return { success: true, buffer };
+    } catch (e) {
+        console.error(`[Main] read-file-buffer failed for ${filePath}:`, e);
+        return { success: false, error: e.message, code: e.code };
+    }
+});
+
+ipcMain.handle('scan-target-directory', async () => { foundFilesMap.clear(); if (fs.existsSync(TARGET_ROOT)) { scanDirectoryRecursively(TARGET_ROOT); return { success: true, count: foundFilesMap.size, root: TARGET_ROOT }; } return { success: false, error: 'Target directory not found' }; });
+ipcMain.handle('load-dev-asset', async (event, { type, fileName }) => { if (type === 'bin') { const sourcePath = foundFilesMap.get(fileName.toLowerCase()); if (sourcePath) { const destPath = path.join(BIN_DIR, fileName); fs.copyFileSync(sourcePath, destPath); return { success: true, buffer: fs.readFileSync(destPath) }; } } const filePath = foundFilesMap.get(fileName.toLowerCase()); if (filePath) { try { return { success: true, buffer: await fs.promises.readFile(filePath), fullPath: filePath }; } catch (e) { return { success: false, error: e.message }; } } return { success: false, error: 'File not found' }; });
+ipcMain.handle('deploy-native-engine', async (event, { id, fileName, buffer }) => { try { const destPath = path.join(BIN_DIR, fileName); fs.writeFileSync(destPath, Buffer.from(buffer)); return { success: true }; } catch (e) { return { success: false, error: e.message }; } });
+ipcMain.handle('check-native-engine', async () => { const required = ['EzImpoEngine.exe', 'qpdf.exe', 'fix-qdf.exe', 'qpdf30.dll', 'zlib-flate.exe']; const missing = []; for (const f of required) { if (!resolveBinaryPath(f)) { if (f === 'qpdf30.dll') { if (!resolveBinaryPath('qpdf29.dll')) missing.push(f); } else { missing.push(f); } } } return { success: missing.length === 0, missing }; });
+ipcMain.handle('test-native-engine', async (event, exeName) => { try { const targetExe = resolveBinaryPath(exeName); if (!targetExe) return { success: false, error: 'Executable not found on disk' }; return new Promise((resolve) => { execFile(targetExe, [], (error, stdout, stderr) => { resolve({ success: true, output: stdout || stderr, path: targetExe }); }); }); } catch (e) { return { success: false, error: e.message }; } });
+ipcMain.handle('get-pdfjs-paths', async () => { try { const pdfjsDistDir = path.dirname(require.resolve('pdfjs-dist/package.json')); const workerPath = path.join(pdfjsDistDir, 'legacy', 'build', 'pdf.worker.js'); if (!fs.existsSync(workerPath)) { throw new Error('pdf.worker.js not found in pdfjs-dist package.'); } return { success: true, workerSrc: pathToFileURL(workerPath).href, cMapUrl: pathToFileURL(path.join(pdfjsDistDir, 'cmaps')).href + '/', standardFontDataUrl: pathToFileURL(path.join(pdfjsDistDir, 'standard_fonts')).href + '/' }; } catch (e) { return { success: false, error: e.message }; } });
+ipcMain.handle('check-pdf', async (event, filePath) => {
+    const qpdfPath = resolveBinaryPath('qpdf.exe');
+    if (!qpdfPath) return { success: true, needsRepair: false };
+    const safePath = await ensureSafePath(filePath);
+    const cwd = path.dirname(qpdfPath);
+    return new Promise((resolve) => {
+        execFile(qpdfPath, ['--check', safePath], { cwd }, (error) => {
+            if (safePath !== filePath) { try { fs.unlinkSync(safePath); } catch (e) { } }
+            resolve({ success: true, needsRepair: !!error });
+        });
+    });
+});
+ipcMain.handle('fix-pdf', async (event, filePath) => {
+    const fixQdfPath = resolveBinaryPath('fix-qdf.exe');
+    const outPath = path.join(TEMP_DIR, `fixed_${path.basename(filePath).replace(/[^\x00-\x7F]/g, 'non_ascii')}`);
+    if (!fixQdfPath) return { success: true, path: filePath };
+    const safePath = await ensureSafePath(filePath);
+    const cwd = path.dirname(fixQdfPath);
+    return new Promise((resolve) => {
+        execFile(fixQdfPath, [safePath, outPath], { cwd }, (error) => {
+            if (safePath !== filePath) { try { fs.unlinkSync(safePath); } catch (e) { } }
+            resolve({ success: true, path: error ? filePath : outPath });
+        });
+    });
+});
+ipcMain.handle('decrypt-pdf', async (event, filePath, password = '') => {
+    const qpdfPath = resolveBinaryPath('qpdf.exe');
+    if (!qpdfPath) return { success: false, error: "Engine not found" };
+    const safePath = await ensureSafePath(filePath);
+    const cwd = path.dirname(qpdfPath);
+    const isEncrypted = await new Promise(resolve => {
+        execFile(qpdfPath, ['--is-encrypted', safePath], { cwd }, (error) => {
+            if (!error) resolve(true); else resolve(false);
+        });
+    });
+    if (!isEncrypted) {
+        if (safePath !== filePath) { try { fs.unlinkSync(safePath); } catch (e) { } }
+        return { success: true, decrypted: false, path: filePath };
+    }
+    const outPath = path.join(TEMP_DIR, `decrypted_${Date.now()}_tmp.pdf`);
+    return new Promise((resolve) => {
+        const args = ['--decrypt', `--password=${password}`, safePath, outPath];
+        execFile(qpdfPath, args, { cwd }, (error, stdout, stderr) => {
+            if (safePath !== filePath) { try { fs.unlinkSync(safePath); } catch (e) { } }
+            if (fs.existsSync(outPath) && fs.statSync(outPath).size > 0) {
+                resolve({ success: true, decrypted: true, path: outPath });
+            } else {
+                console.warn("[Decrypt] QPDF failed:", stderr);
+                resolve({ success: false, error: "Decryption failed or password incorrect" });
+            }
+        });
+    });
+});
+ipcMain.handle('save-temp-pdf', async (event, buffer) => { try { const tempPath = path.join(TEMP_DIR, `corrected_${Date.now()}.pdf`); await fs.promises.writeFile(tempPath, Buffer.from(buffer)); return { success: true, path: tempPath }; } catch (e) { return { success: false, error: e.message }; } });
+
+// [Optimization] Move PDF parsing out of the browser renderer to bypass V8 memory limits for huge files
+ipcMain.handle('normalize-pdf-rotation', async (event, filePath) => {
+    try {
+        const outPath = path.join(TEMP_DIR, `normalized_${Date.now()}.pdf`);
+        const pdfBytes = await fs.promises.readFile(filePath);
+        const srcDoc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+        const newDoc = await PDFDocument.create();
+
+        const sourcePages = srcDoc.getPages();
+
+        // [FIX] 빈 페이지(/Contents 없음)가 포함된 경우 embedPages가 실패하는 문제 해결
+        const embeddedPages = [];
+        for (const page of sourcePages) {
+            const hasContents = page.node.get(PDFName.of('Contents')) !== undefined;
+            if (hasContents) {
+                const [embedded] = await newDoc.embedPages([page]);
+                embeddedPages.push(embedded);
+            } else {
+                embeddedPages.push(null);
+            }
+        }
+
+        for (let i = 0; i < sourcePages.length; i++) {
+            const sourcePage = sourcePages[i];
+            const embeddedPage = embeddedPages[i];
+            const size = sourcePage.getSize();
+            const rotation = sourcePage.getRotation();
+
+            const newPage = newDoc.addPage(
+                rotation.angle === 90 || rotation.angle === 270 ? [size.height, size.width] : [size.width, size.height]
+            );
+
+            if (embeddedPage) {
+                let x = 0;
+                let y = 0;
+                if (rotation.angle === 90) x = size.width;
+                else if (rotation.angle === 180) { x = size.width; y = size.height; }
+                else if (rotation.angle === 270) y = size.height;
+
+                newPage.drawPage(embeddedPage, {
+                    x,
+                    y,
+                    rotate: degrees(-rotation.angle),
+                });
+            }
+        }
+
+        const savedBytes = await newDoc.save({ useObjectStreams: false });
+        await fs.promises.writeFile(outPath, savedBytes);
+        return { success: true, path: outPath };
+    } catch (e) {
+        return { success: false, error: e.message };
+    }
+});
+
+// [Optimization] Offload memory-heavy PDF merging to Node.js backend
+ipcMain.handle('merge-pdfs-native', async (event, options) => {
+    try {
+        const { files, mode, layoutMode, repeatMode, insertBlankPage, blankPageCount } = options;
+        if (!files || files.length === 0) throw new Error("No files provided for merge.");
+
+        const mergedPdf = await PDFDocument.create();
+        const loadedPdfs = [];
+        const copiedPagesMap = [];
+        const embeddedPagesMap = [];
+
+        for (let i = 0; i < files.length; i++) {
+            event.sender.send('merge-progress', { status: `${files[i].name} 구조 해석 중... (${i + 1}/${files.length})`, progress: ((i + 1) / files.length) * 20 });
+
+            const fileBuffer = await fs.promises.readFile(files[i].path);
+            const pdf = await PDFDocument.load(fileBuffer, { ignoreEncryption: true });
+            loadedPdfs.push(pdf);
+
+            const indices = pdf.getPageIndices();
+            const copied = await mergedPdf.copyPages(pdf, indices);
+            if (files[i].rotation !== 0) {
+                for (const page of copied) {
+                    const existing = page.getRotation().angle;
+                    page.setRotation(degrees(existing + files[i].rotation));
+                }
+            }
+            copiedPagesMap.push(copied);
+
+            if (layoutMode !== 'default') {
+                const embedded = [];
+                for (const page of pdf.getPages()) {
+                    const hasContents = page.node.get(PDFName.of('Contents')) !== undefined;
+                    if (hasContents) {
+                        const [emb] = await mergedPdf.embedPages([page]);
+                        embedded.push(emb);
+                    } else {
+                        embedded.push(null);
+                    }
+                }
+                embeddedPagesMap.push(embedded);
+            }
+        }
+
+        let pendingPage = null;
+
+        const processPage = (fileIndex, pageIndex) => {
+            if (layoutMode === 'default') {
+                const page = copiedPagesMap[fileIndex][pageIndex];
+                mergedPdf.addPage(page);
+            } else {
+                const emb = embeddedPagesMap[fileIndex][pageIndex];
+                const fileInfo = files[fileIndex];
+                const sourceDoc = loadedPdfs[fileIndex];
+                const userRotation = fileInfo.rotation;
+
+                if (!pendingPage) {
+                    pendingPage = { emb, fileIndex, pageIndex, rotation: userRotation, srcPage: sourceDoc.getPages()[pageIndex] };
+                } else {
+                    const p1 = pendingPage;
+                    const p2 = { emb, fileIndex, pageIndex, rotation: userRotation, srcPage: sourceDoc.getPages()[pageIndex] };
+
+                    const getDim = (embObj, rot, srcPage) => {
+                        const srcRot = srcPage.getRotation().angle;
+                        const totalRot = (srcRot + rot) % 360;
+                        const isSideways = totalRot === 90 || totalRot === 270;
+                        return {
+                            w: isSideways ? embObj.height : embObj.width,
+                            h: isSideways ? embObj.width : embObj.height,
+                            rot: totalRot
+                        };
+                    };
+
+                    const d1 = getDim(p1.emb, p1.rotation, p1.srcPage);
+                    const d2 = getDim(p2.emb, p2.rotation, p2.srcPage);
+
+                    let canvasW, canvasH;
+                    if (layoutMode === 'horizontal') {
+                        canvasW = d1.w + d2.w;
+                        canvasH = Math.max(d1.h, d2.h);
+                    } else { // vertical
+                        canvasW = Math.max(d1.w, d2.w);
+                        canvasH = d1.h + d2.h;
+                    }
+
+                    const page = mergedPdf.addPage([canvasW, canvasH]);
+
+                    const draw = (embObj, d, x, y) => {
+                        let drawOpts = { x, y, width: embObj.width, height: embObj.height, rotate: degrees(d.rot) };
+
+                        if (d.rot === 90) {
+                            drawOpts.x += d.w;
+                        } else if (d.rot === 180) {
+                            drawOpts.x += d.w;
+                            drawOpts.y += d.h;
+                        } else if (d.rot === 270) {
+                            drawOpts.y += d.h;
+                        }
+
+                        if (layoutMode === 'horizontal') {
+                            drawOpts.y += (canvasH - d.h) / 2;
+                        } else {
+                            drawOpts.x += (canvasW - d.w) / 2;
+                        }
+                        page.drawPage(embObj, drawOpts);
+                    };
+
+                    if (layoutMode === 'horizontal') {
+                        draw(p1.emb, d1, 0, 0);
+                        draw(p2.emb, d2, d1.w, 0);
+                    } else {
+                        draw(p2.emb, d2, 0, 0);
+                        draw(p1.emb, d1, 0, d2.h);
+                    }
+                    pendingPage = null;
+                }
+            }
+        };
+
+        const flushPendingPage = () => {
+            if (pendingPage) {
+                const page = copiedPagesMap[pendingPage.fileIndex][pendingPage.pageIndex];
+                mergedPdf.addPage(page);
+                pendingPage = null;
+            }
+        };
+
+        if (mode === 'merge') {
+            for (let i = 0; i < files.length; i++) {
+                event.sender.send('merge-progress', { status: `${files[i].name} 병합 중... (${i + 1}/${files.length})`, progress: 20 + ((i + 1) / files.length) * 80 });
+                const indices = loadedPdfs[i].getPageIndices();
+
+                for (const idx of indices) {
+                    processPage(i, idx);
+                }
+
+                if (insertBlankPage && i < files.length - 1) {
+                    const lastPageSize = copiedPagesMap[i][indices[indices.length - 1]].getSize();
+                    if (layoutMode === 'default') {
+                        for (let b = 0; b < blankPageCount; b++) mergedPdf.addPage([lastPageSize.width, lastPageSize.height]);
+                    } else {
+                        flushPendingPage();
+                        for (let b = 0; b < blankPageCount; b++) mergedPdf.addPage([lastPageSize.width, lastPageSize.height]);
+                    }
+                }
+            }
+        } else if (mode === 'interleave') {
+            if (files.length < 2) throw new Error('교차 병합을 위해서는 최소 2개의 파일이 필요합니다.');
+
+            let maxPages = 0;
+            if (repeatMode === 'front') maxPages = loadedPdfs[1].getPageCount();
+            else if (repeatMode === 'back') maxPages = loadedPdfs[0].getPageCount();
+            else maxPages = Math.max(...loadedPdfs.map(p => p.getPageCount()));
+
+            for (let i = 0; i < maxPages; i++) {
+                event.sender.send('merge-progress', { status: `페이지 교차 병합 중... (${i + 1}/${maxPages})`, progress: 20 + ((i + 1) / maxPages) * 80 });
+                for (let j = 0; j < files.length; j++) {
+                    const pageCount = loadedPdfs[j].getPageCount();
+                    let sourcePageIndex = i;
+
+                    if (j === 0 && repeatMode === 'front' && pageCount === 1) sourcePageIndex = 0;
+                    else if (j === 1 && repeatMode === 'back' && pageCount === 1) sourcePageIndex = 0;
+
+                    if (sourcePageIndex < pageCount) processPage(j, sourcePageIndex);
+                }
+            }
+        } else if (mode === 'reverse') {
+            for (let i = 0; i < files.length; i++) {
+                event.sender.send('merge-progress', { status: `${files[i].name} 역순 처리 중... (${i + 1}/${files.length})`, progress: 20 + ((i + 1) / files.length) * 80 });
+                const indices = loadedPdfs[i].getPageIndices().reverse();
+                for (const idx of indices) processPage(i, idx);
+            }
+        }
+
+        flushPendingPage();
+
+        event.sender.send('merge-progress', { status: '임시 파일로 쓰는 중...', progress: 100 });
+        const pdfBytes = await mergedPdf.save({ useObjectStreams: false });
+
+        const outPath = path.join(TEMP_DIR, `native_merge_${Date.now()}.pdf`);
+        await fs.promises.writeFile(outPath, pdfBytes);
+
+        return { success: true, path: outPath };
+    } catch (e) {
+        console.error("Native Merge Failed:", e);
+        return { success: false, error: e.message };
+    }
+});
+
+// [SMART HYBRID FLATTEN]
+// - 회전 없는 페이지: Vector Copy
+// - 회전 있는 페이지: 300 DPI Rasterization (Visual Normalization)
+ipcMain.handle('flatten-pdf', async (event, filePath) => {
+    try {
+        const outPath = path.join(TEMP_DIR, `smart_flat_${Date.now()}_${path.basename(filePath)}`);
+        const pdfBytes = await fs.promises.readFile(filePath);
+        const srcDoc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+
+        const pageCount = srcDoc.getPageCount();
+        const pages = srcDoc.getPages();
+        const pagesToRasterize = []; // 1-based indices for rasterizer
+
+        // 1. 회전 여부 스캔
+        for (let i = 0; i < pageCount; i++) {
+            const rot = pages[i].getRotation().angle % 360;
+            if (rot !== 0) {
+                pagesToRasterize.push(i + 1); // PDF.js uses 1-based
+            }
+        }
+
+        // [CASE A] 회전된 페이지가 하나도 없음 -> 원본 유지 (벡터)
+        if (pagesToRasterize.length === 0) {
+            console.log("[Smart Flatten] No rotation detected. Preserving original vectors.");
+            // 단순히 원본 반환 (이미 보정된 상태라면)
+            // 혹시 모르니 copyPages로 한번 정제
+            const finalDoc = await PDFDocument.create();
+            const copiedPages = await finalDoc.copyPages(srcDoc, srcDoc.getPageIndices());
+            copiedPages.forEach(p => finalDoc.addPage(p));
+            const savedBytes = await finalDoc.save({ useObjectStreams: false });
+            await fs.promises.writeFile(outPath, savedBytes);
+            return { success: true, path: outPath };
+        }
+
+        // [CASE B] 전체 페이지가 회전됨 -> 전체 300 DPI 변환 (createOptimizedPdf 호출)
+        if (pagesToRasterize.length === pageCount) {
+            console.log("[Smart Flatten] All pages rotated. Forcing full 300DPI optimization.");
+            // UI에 알릴 수 있다면 좋겠지만, 여기서는 처리만 함 (UI쪽에서 toast 표시)
+            // 내부적으로 createOptimizedPdf 로직 수행
+            const jobId = Date.now().toString();
+            rasterizerWindow.webContents.send('start-optimization-bulk', { jobId, pdfPath: filePath, dpi: 300, quality: 0.85, tempDir: TEMP_DIR });
+
+            const result = await new Promise((resolve) => {
+                const handler = (event, res) => resolve(res);
+                ipcMain.once(`optimization-complete-${jobId}`, handler);
+            });
+
+            if (result.success && result.chunkPaths.length > 0) {
+                // 병합
+                // result.chunkPaths는 객체 배열이 아니라 경로 배열일 수 있음 (createOptimizedPdf 로직상)
+                // rasterizer 수정본은 객체 {pageIndex, path}를 반환하도록 수정했으므로 호환성 체크 필요
+                // 여기서는 단순히 경로 배열로 추출해서 mergePdfFiles 사용
+                const paths = result.chunkPaths.map(c => (typeof c === 'string' ? c : c.path));
+                await mergePdfFiles(paths, outPath);
+                return { success: true, path: outPath, warning: "ALL_ROTATED" };
+            } else {
+                throw new Error("Full rasterization failed: " + result.error);
+            }
+        }
+
+        // [CASE C] 하이브리드 (일부 페이지만 변환)
+        console.log(`[Smart Flatten] Hybrid Mode: Rasterizing ${pagesToRasterize.length} pages.`);
+        const jobId = Date.now().toString();
+
+        // 1. 필요한 페이지만 래스터화 요청
+        rasterizerWindow.webContents.send('start-optimization-bulk', {
+            jobId,
+            pdfPath: filePath,
+            dpi: 300,
+            quality: 0.85,
+            tempDir: TEMP_DIR,
+            pagesToProcess: pagesToRasterize
+        });
+
+        const result = await new Promise((resolve) => {
+            const handler = (event, res) => resolve(res);
+            ipcMain.once(`optimization-complete-${jobId}`, handler);
+        });
+
+        if (!result.success) throw new Error("Partial rasterization failed: " + result.error);
+
+        // 2. 청크 맵 생성 (pageIndex -> path)
+        const rasterMap = new Map(); // 1-based index -> chunk path
+        result.chunkPaths.forEach(item => {
+            rasterMap.set(item.pageIndex, item.path);
+        });
+
+        // 3. 최종 병합 (Merge)
+        // pdf-lib를 사용하여 벡터 페이지와 이미지 페이지(청크)를 합칩니다.
+        const finalDoc = await PDFDocument.create();
+
+        // 벡터 페이지 복사 준비
+        const vectorIndices = [];
+        for (let i = 0; i < pageCount; i++) {
+            if (!rasterMap.has(i + 1)) vectorIndices.push(i);
+        }
+
+        // 원본에서 벡터 페이지들 한 번에 복사 (성능 최적화)
+        let vectorPages = [];
+        if (vectorIndices.length > 0) {
+            vectorPages = await finalDoc.copyPages(srcDoc, vectorIndices);
+        }
+
+        let vecPtr = 0;
+
+        for (let i = 0; i < pageCount; i++) {
+            const pageNum = i + 1;
+            if (rasterMap.has(pageNum)) {
+                // 래스터화된 청크(이미지) 로드
+                const chunkPath = rasterMap.get(pageNum);
+                const chunkBytes = await fs.promises.readFile(chunkPath);
+                const chunkDoc = await PDFDocument.load(chunkBytes);
+                const [chunkPage] = await finalDoc.copyPages(chunkDoc, [0]);
+                finalDoc.addPage(chunkPage);
+            } else {
+                // 벡터 페이지 추가
+                if (vecPtr < vectorPages.length) {
+                    finalDoc.addPage(vectorPages[vecPtr]);
+                    vecPtr++;
+                }
+            }
+        }
+
+        const savedBytes = await finalDoc.save({ useObjectStreams: false });
+        await fs.promises.writeFile(outPath, savedBytes);
+
+        return { success: true, path: outPath, warning: "PARTIAL_ROTATED" };
+
+    } catch (e) {
+        console.error(`[Smart Flatten] Failed: ${e.message}`);
+        return { success: false, error: e.message, path: filePath };
+    }
+});
+
+ipcMain.handle('sanitize-pdf', async (event, filePath) => {
+    try {
+        const safePath = await ensureSafePath(filePath);
+        const outPath = path.join(TEMP_DIR, `sanitized_${Date.now()}_tmp.pdf`);
+        const pdfBytes = await fs.promises.readFile(safePath);
+        const pdfDoc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+        const savedBytes = await pdfDoc.save({ useObjectStreams: false });
+        await fs.promises.writeFile(outPath, savedBytes);
+
+        if (safePath !== filePath) {
+            try { await fs.promises.unlink(safePath); } catch (e) { }
+        }
+
+        return { success: true, tempPath: outPath };
+    } catch (e) {
+        console.error(`[Sanitize PDF] Failed in main process for ${filePath}:`, e);
+        if (require('fs').existsSync(filePath)) {
+            return { success: true, tempPath: filePath };
+        }
+        return { success: false, error: `파일을 찾을 수 없거나 손상되었습니다: ${e.message}`, code: e.code };
+    }
+});
+
+ipcMain.handle('merge-pdf-chunks', async (event, chunkPaths, defaultFileName) => { const { filePath } = await dialog.showSaveDialog(mainWindow, { title: 'PDF 저장', defaultPath: defaultFileName, filters: [{ name: 'PDF Files', extensions: ['pdf'] }] }); if (!filePath) return { success: false, cancelled: true }; let targetPath = filePath; let attempt = 0; const maxAttempts = 20; while (true) { try { await mergePdfFiles(chunkPaths, targetPath); shell.showItemInFolder(targetPath); return { success: true, filePath: targetPath, renamed: attempt > 0 }; } catch (e) { const errStr = e.message || ''; const isLocked = errStr.includes('Permission denied') || errStr.includes('EBUSY') || errStr.includes('파일 열림 오류'); if (isLocked && attempt < maxAttempts) { attempt++; const dir = path.dirname(filePath); const ext = path.extname(filePath); const name = path.basename(filePath, ext); targetPath = path.join(dir, `${name}_${attempt}${ext}`); console.log(`[Auto-Rename] Target locked. Retrying with: ${targetPath}`); continue; } else { return { success: false, error: e.message }; } } break; } });
+
+// [UPDATED] create-optimized-pdf accepts pagesToProcess argument
+ipcMain.handle('create-optimized-pdf', async (event, { filePath, dpi, quality, pagesToProcess }) => {
+    if (dpi === 'original' && !pagesToProcess) return { success: true, path: filePath };
+    try {
+        const jobId = Date.now().toString();
+        const optimizedPath = path.join(TEMP_DIR, `optimized_${jobId}.pdf`);
+
+        // 1. Send Request
+        rasterizerWindow.webContents.send('start-optimization-bulk', { jobId, pdfPath: filePath, dpi, quality, tempDir: TEMP_DIR, pagesToProcess });
+
+        // 2. Wait Response
+        const result = await new Promise((resolve) => {
+            const handler = (event, res) => { resolve(res); };
+            ipcMain.once(`optimization-complete-${jobId}`, handler);
+        });
+
+        if (result.success && result.chunkPaths.length > 0) {
+            // result.chunkPaths can be objects or strings. Normalize to strings for full merge.
+            // If pagesToProcess was used, the caller handles merging. 
+            // But if this function is called directly for FULL optimization, we merge all chunks here.
+            const paths = result.chunkPaths.map(c => (typeof c === 'string' ? c : c.path));
+            await mergePdfFiles(paths, optimizedPath);
+            return { success: true, path: optimizedPath };
+        } else {
+            return { success: false, error: result.error || "Optimization failed" };
+        }
+    } catch (e) {
+        return { success: false, error: e.message };
+    }
+});
+
+ipcMain.on('window-minimize', () => mainWindow.minimize());
+ipcMain.on('window-maximize', () => mainWindow.isMaximized() ? mainWindow.unmaximize() : mainWindow.maximize());
+ipcMain.on('window-close', () => app.quit());
+ipcMain.on('clear-temp-files', () => { try { if (fs.existsSync(TEMP_DIR)) { fs.readdirSync(TEMP_DIR).forEach(f => { try { fs.unlinkSync(path.join(TEMP_DIR, f)); } catch (e) { } }); } } catch (e) { } });
