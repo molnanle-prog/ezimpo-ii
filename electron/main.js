@@ -444,8 +444,8 @@ ipcMain.handle('license-verify', async (event, { key, company, pin, userName, co
 });
 ipcMain.handle('license-check-status-and-version', async (event, { key }) => {
     // if (isDev && key === DEBUG_BYPASS_KEY) {
-    //     const currentVersion = app ? app.getVersion() : "3.6.0";
-    //     return { success: true, licenseValid: true, currentVersion, latestVersion: "3.6.0" };
+    //     const currentVersion = app ? app.getVersion() : "3.6.1";
+    //     return { success: true, licenseValid: true, currentVersion, latestVersion: "3.6.1" };
     // }
     return await licenseFactory.checkStatusAndVersion(key);
 });
@@ -469,9 +469,9 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                 inputPath: safeInputPath,
                 outputPath: outputPath,
                 authToken: "EzImpo_Secure_Handshake_Token_v3_X9Z", // [SECURITY] 방어 토큰
-                contentRotation: settings ? (settings.contentRotation || 0) : 0,
+                contentRotation: 0, // [FIX] 개별 아이템에서 이미 계산됨 (중복 방지)
                 rotatePage1: settings ? (settings.rotatePage1 === true) : false,
-                autoRotate: isAutoRotateEnabled,
+                autoRotate: false, // [FIX] 개별 아이템에서 이미 계산됨 (중복 방지)
                 impositionMode: settings ? settings.mode : 'STEP_AND_REPEAT',
                 fonts: fontAssetsPaths,
                 sheets: []
@@ -506,7 +506,7 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
             layouts.forEach(layout => {
                 const sheet = { paperWidth: layout.paperWidth, paperHeight: layout.paperHeight, items: [], marks: [], texts: [] };
                 layout.slots.forEach(slot => {
-                    const { trimBox, contentBox, pageNumber, isRotated, twoPageLayout, cropMarkFlags, bleedClipBox, numberingValue, centerMarkX } = slot;
+                    const { trimBox, contentBox, pageNumber, rotation, isRotated, twoPageLayout, cropMarkFlags, bleedClipBox, numberingValue, centerMarkX } = slot;
                     const slotCenterX = trimBox.x + trimBox.width / 2;
                     const slotCenterY = trimBox.y + trimBox.height / 2;
                     let targetX = contentBox.x;
@@ -514,45 +514,46 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                     let targetW = contentBox.width;
                     let targetH = contentBox.height;
 
-                    if (settings && !isAutoRotateEnabled && !twoPageLayout) {
-                        const finalW = settings.contentScaleX || 210;
-                        const finalH = settings.contentScaleY || 297;
-                        const trimW = trimBox.width;
-                        const trimH = trimBox.height;
-
-                        const finalX = trimBox.x + (trimW - finalW) / 2;
-                        const finalY = trimBox.y + (trimH - finalH) / 2;
-
-                        targetX = finalX;
-                        targetY = finalY;
-                        targetW = finalW;
-                        targetH = finalH;
-                    }
+                    // [FIX] renderer에서 계산해온 finalRotation(자동회전+원본회전+시트회전)을 최우선 적용
+                    const effectiveRotation = (rotation !== undefined) ? rotation : (isRotated ? 180 : 0);
 
                     if (pageNumber && !twoPageLayout) {
                         const item = {
+                            ...slot, // [NEW] renderer의 모든 스케일 및 비율 관련 속성 전달
                             sourcePageIndex: pageNumber - 1,
                             x: targetX,
                             y: targetY,
                             width: targetW,
                             height: targetH,
-                            rotation: isRotated ? 180 : 0,
+                            rotation: effectiveRotation,
+                            Rotation: effectiveRotation, // [NEW] 별칭 지원
                             isTwoPageItem: false,
-                            stretch: slot.forceStretch || false // [NEW] 강제 스트레치 전달
+                            stretch: slot.forceStretch || false,
+                            // [SYNC] Engine이 요구할 수 있는 명시적 파라미터들
+                            scaleX: slot.scaleX || 1,
+                            scaleY: slot.scaleY || 1,
+                            keepRatio: slot.keepRatio !== false,
+                            aspectRatioMode: slot.aspectRatioMode || 'Meet'
                         };
                         if (bleedClipBox) item.clip = { x: bleedClipBox.x, y: bleedClipBox.y, width: bleedClipBox.width, height: bleedClipBox.height };
                         sheet.items.push(item);
                     } else if (twoPageLayout) {
                         twoPageLayout.slides.forEach(slide => {
                             const item = {
+                                ...slot, // [NEW] renderer의 모든 속성 전달
                                 sourcePageIndex: slide.sourcePage - 1,
                                 x: slide.box.x,
                                 y: slide.box.y,
                                 width: slide.box.width,
                                 height: slide.box.height,
-                                rotation: isRotated ? 180 : 0,
+                                rotation: effectiveRotation,
+                                Rotation: effectiveRotation,
                                 isTwoPageItem: true,
-                                stretch: slot.forceStretch || false // [NEW] 강제 스트레치 전달
+                                stretch: slot.forceStretch || false,
+                                scaleX: slot.scaleX || 1,
+                                scaleY: slot.scaleY || 1,
+                                keepRatio: slot.keepRatio !== false,
+                                aspectRatioMode: slot.aspectRatioMode || 'Meet'
                             };
                             let finalClip = null;
                             if (slide.clipBox && bleedClipBox) {

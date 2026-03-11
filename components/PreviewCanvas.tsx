@@ -351,7 +351,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                         const isSlotLandscape = trimBox.width > trimBox.height;
 
                         if (settings.enableAutoRotate && (isImgLandscape !== isSlotLandscape)) {
-                            // [FIX] C# 배포 엔진은 낱장복제 모드에서 기본적으로 90도 회전을 수행함.
+                            // [FIX] C# 배포 엔진은 '단면 / 양면 (반복 배열)' 모드에서 기본적으로 90도 회전을 수행함.
                             // 무선제본/중철제본에서는 시트 좌/우에 따라 헤드 방향을 동적으로 제어함.
                             let addedRot = 90;
                             // 무선제본/중철제본 등 스프레드 모드일 때의 회전 방향 보정 (기존 270도 유지)
@@ -363,6 +363,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                         }
 
                         if (imgUrl) {
+                            // [3대 조건 정책 체크] 내보내기와 동일하게 적용
+                            const isFacingPerfect = settings.mode === ImpositionMode.PerfectBinding && settings.twoPageLayoutMode;
+                            const meetPolicyActive = isFacingPerfect && isMixedOrientation && !settings.enableAutoRotate;
+
                             const renderW = Math.max(0, (settings.contentScaleX && !isNaN(settings.contentScaleX) && settings.contentScaleX > 0) ? settings.contentScaleX : (baseW || 100));
                             const renderH = Math.max(0, (settings.contentScaleY && !isNaN(settings.contentScaleY) && settings.contentScaleY > 0) ? settings.contentScaleY : (baseH || 100));
 
@@ -374,12 +378,29 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
                             const isUserScale = settings.isContentScaleUserDefined === true;
 
-                            let imgW = isUserScale ? (renderW || 1) : (trimBox.width || 1);
-                            let imgH = isUserScale ? (renderH || 1) : (trimBox.height || 1);
+                            let imgW = baseW;
+                            let imgH = baseH;
 
-                            if (!isUserScale && Math.abs(finalRotation) % 180 === 90) {
-                                imgW = trimBox.height || 1;
-                                imgH = trimBox.width || 1;
+                            if (isUserScale) {
+                                imgW = renderW;
+                                imgH = renderH;
+                            } else {
+                                if (meetPolicyActive) {
+                                    // 정책 해당 시에만 "Meet" (자동 줄임) 작동
+                                    if (wasAutoRotated) {
+                                        const scale = Math.min(trimBox.width / baseH, trimBox.height / baseW);
+                                        imgW = baseW * scale;
+                                        imgH = baseH * scale;
+                                    } else {
+                                        const scale = Math.min(trimBox.width / baseW, trimBox.height / baseH);
+                                        imgW = baseW * scale;
+                                        imgH = baseH * scale;
+                                    }
+                                } else {
+                                    // 그 외 모든 경우(낱장반복 등)는 100% 크기 유지 (절대 줄이지 않음)
+                                    imgW = baseW;
+                                    imgH = baseH;
+                                }
                             }
 
                             const x = cx - imgW / 2;
@@ -391,7 +412,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                             }
 
                             const isRatioLocked = settings.keepRatio !== false;
-                            const preserveAspectRatioValue = isRatioLocked ? 'xMidYMid meet' : 'none';
+                            // [POLICY] 정책 미해당 시 100% 출력을 위해 meet 대신 none 사용 가능성 열어둠
+                            const preserveAspectRatioValue = meetPolicyActive ? (isRatioLocked ? 'xMidYMid meet' : 'none') : 'none';
 
                             const safeX = isNaN(x) ? 0 : x;
                             const safeY = isNaN(y) ? 0 : y;
@@ -624,7 +646,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                             className="h-full w-6 accent-emerald-500 cursor-pointer opacity-60 hover:opacity-100 transition-opacity"
                             style={{
                                 WebkitAppearance: 'slider-vertical',
-                                appearance: 'slider-vertical',
+                                appearance: 'slider-vertical' as any,
                                 transform: 'rotate(180deg)',
                                 background: 'transparent'
                             }}

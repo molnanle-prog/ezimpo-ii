@@ -1,7 +1,7 @@
 
 import { JobSettings, ImpositionMode, PaperPreset, UIState, JobSettingField, JobTemplate, StorableJobSettings, NumberingPosition } from '../types';
 import { getPaperPresets, savePaperPresets, getJobTemplates, saveJobTemplates } from '../utils/presetManager';
-import { PAPER_PRESETS } from '../constants';
+import { PAPER_PRESETS, SMART_KEYWORDS } from '../constants';
 
 export interface AppState {
   job: JobSettings;
@@ -27,7 +27,17 @@ export type Action =
   | { type: 'TOGGLE_TWO_PAGE_LAYOUT'; payload: { enabled: boolean } }
   | { type: 'RESET_SETTINGS' };
 
+const STICKY_SETTINGS_KEY = 'ezimpo_sticky_settings_v361';
 const FIX_GEOMETRY_KEY = 'ezimpo_pref_fix_geometry';
+
+const getStickySettings = () => {
+  try {
+    const saved = localStorage.getItem(STICKY_SETTINGS_KEY);
+    return saved ? JSON.parse(saved) : {};
+  } catch {
+    return {};
+  }
+};
 
 const getInitialFixGeometry = (): boolean => {
   try {
@@ -38,6 +48,8 @@ const getInitialFixGeometry = (): boolean => {
     return true;
   }
 };
+
+const sticky = getStickySettings();
 
 export const initialState: AppState = {
   job: {
@@ -53,23 +65,24 @@ export const initialState: AppState = {
     contentRotation: 0,
     isContentScaleUserDefined: false,
     keepRatio: true,
-    bleed: 3,
-    cropMarkOffset: 3,
-    gutterHorizontal: 4,
-    gutterVertical: 10,
+    bleed: sticky.bleed !== undefined ? sticky.bleed : 3,
+    cropMarkOffset: sticky.cropMarkOffset !== undefined ? sticky.cropMarkOffset : 3,
+    gutterHorizontal: sticky.gutterHorizontal !== undefined ? sticky.gutterHorizontal : 4,
+    gutterVertical: sticky.gutterVertical !== undefined ? sticky.gutterVertical : 10,
     bindingGutter: 0,
-    fullBleedMode: false, // [NEW] 풀블리드 초기값
+    fullBleedMode: false,
     creepMargin: 0,
-    creepPaperWeight: 0, // [NEW] 밀림보정 자동 계산용 용지 무게 초기값
+    creepPaperWeight: 0,
     rotatePage1: false,
     doubleSided: false,
     showCropMarks: true,
     showBleedMarks: true,
     showJobInfo: false,
-    fixPageGeometry: getInitialFixGeometry(),
+    fixPageGeometry: sticky.fixPageGeometry !== undefined ? sticky.fixPageGeometry : true,
     enableAutoRotate: true,
     saddleStitchCopy: false,
-    numbering: {
+    stepAndRepeatRotateBackside: sticky.stepAndRepeatRotateBackside !== undefined ? sticky.stepAndRepeatRotateBackside : false,
+    numbering: sticky.numbering || {
       enabled: false,
       startNumber: 1,
       endNumber: 100,
@@ -100,14 +113,14 @@ export const initialState: AppState = {
     nUpStackOrder: false,
     nUpReverseOrder: false,
     twoPageLayoutMode: false,
-    twoPageSlideWidth: 180,
-    twoPageGap: 20,
-    twoPageVerticalOffset: 0,
-    twoPageHorizontalOffset: 0,
-    twoPageBorderEnabled: false,
-    twoPageBorderThickness: 0.2,
-    twoPageBorderColor: { c: 0, m: 0, y: 0, k: 100 },
-    pageNumbering: {
+    twoPageSlideWidth: sticky.twoPageSlideWidth !== undefined ? sticky.twoPageSlideWidth : 180,
+    twoPageGap: sticky.twoPageGap !== undefined ? sticky.twoPageGap : 20,
+    twoPageVerticalOffset: sticky.twoPageVerticalOffset !== undefined ? sticky.twoPageVerticalOffset : 0,
+    twoPageHorizontalOffset: sticky.twoPageHorizontalOffset !== undefined ? sticky.twoPageHorizontalOffset : 0,
+    twoPageBorderEnabled: sticky.twoPageBorderEnabled !== undefined ? sticky.twoPageBorderEnabled : false,
+    twoPageBorderThickness: sticky.twoPageBorderThickness !== undefined ? sticky.twoPageBorderThickness : 0.2,
+    twoPageBorderColor: sticky.twoPageBorderColor || { c: 0, m: 0, y: 0, k: 100 },
+    pageNumbering: sticky.pageNumbering || {
       enabled: false,
       fontFamily: 'NotoSansKR',
       fontSize: 12,
@@ -117,18 +130,19 @@ export const initialState: AppState = {
       offsetX: 15,
       offsetY: 16,
       format: '{page}',
-      formatEven: '', // [NEW] 짝수 페이지용 빈 문자열 기본값
+      formatEven: '',
       startAtPage: 1,
       pageStartingNumber: 1,
       excludePages: '',
     },
-    blankPageConfig: {
+    blankPageConfig: sticky.blankPageConfig || {
       enabled: false,
       frontCount: 0,
       backCount: 0
     },
     userPresets: getPaperPresets(),
     jobTemplates: getJobTemplates(),
+    fileName: '',
   },
   ui: {
     totalPageCount: 1,
@@ -187,97 +201,219 @@ function determineSmartSettings(
   height: number,
   numPages: number,
   currentPresets: PaperPreset[]
-): { mode: ImpositionMode; rotatePage1: boolean; doubleSided: boolean; saddleStitchCopy: boolean; rows?: number; cols?: number; paperWidth?: number; paperHeight?: number } {
-  const isShort = numPages <= 2;
+): {
+  mode: ImpositionMode;
+  rotatePage1: boolean;
+  doubleSided: boolean;
+  saddleStitchCopy: boolean;
+  rows?: number;
+  cols?: number;
+  paperWidth?: number;
+  paperHeight?: number;
+  trimWidth?: number;
+  trimHeight?: number;
+  contentRotation?: 0 | 90 | 180 | 270;
+  autoFlow?: boolean;
+  gutterHorizontal?: number;
+  gutterVertical?: number;
+  enableAutoRotate?: boolean;
+  twoPageLayoutMode?: boolean;
+  isLearned: boolean;
+} {
+  const isShortValue = numPages <= 2;
   const lowerName = fileName.toLowerCase();
 
-  // 기본 반환 객체 구조
+  // 기본 반환 객체 구조 (v3.6.1 기반 초기값)
   let settings = {
-    mode: isShort ? ImpositionMode.StepAndRepeat : ImpositionMode.PerfectBinding,
-    rotatePage1: !isShort,
-    doubleSided: !isShort,
+    mode: isShortValue ? ImpositionMode.StepAndRepeat : ImpositionMode.PerfectBinding,
+    rotatePage1: !isShortValue,
+    doubleSided: !isShortValue,
     saddleStitchCopy: false,
     rows: undefined as number | undefined,
     cols: undefined as number | undefined,
     paperWidth: undefined as number | undefined,
     paperHeight: undefined as number | undefined,
+    trimWidth: undefined as number | undefined,
+    trimHeight: undefined as number | undefined,
+    contentRotation: undefined as 0 | 90 | 180 | 270 | undefined,
+    autoFlow: undefined as boolean | undefined,
+    gutterHorizontal: undefined as number | undefined,
+    gutterVertical: undefined as number | undefined,
+    enableAutoRotate: undefined as boolean | undefined,
+    twoPageLayoutMode: undefined as boolean | undefined,
+    isLearned: false
   };
 
-  // 1순위: 파일명 키워드 감지 (가장 강력한 의도 파악)
-  if (lowerName.includes('명함')) {
-    settings.mode = ImpositionMode.StepAndRepeat;
-    settings.rotatePage1 = false;
-    settings.doubleSided = false;
-    // 명함 전용 3x8 배열 기본값 (학습 데이터가 없을 때의 대비책)
-    settings.rows = 3;
-    settings.cols = 8;
-  } else if (lowerName.includes('중철')) {
-    settings.mode = ImpositionMode.SaddleStitch;
-    settings.rotatePage1 = false; // 중철은 기본적으로 헤드 로테이션 적용안함 설계
-    settings.doubleSided = false;
-  } else if (lowerName.includes('책') || lowerName.includes('책자')) {
-    settings.mode = ImpositionMode.PerfectBinding;
-    settings.rotatePage1 = true;
-    settings.doubleSided = true;
+  // 1순위: [중앙 집중식] 파일명 키워드 감지 (가장 강력한 의도 파악)
+  const matchedKeyword = SMART_KEYWORDS.find(sk => lowerName.includes(sk.keyword));
+  if (matchedKeyword) {
+    // [Adaptive Logic] 키워드별 커스텀 기본값(학습된 결과)이 있는지 먼저 확인
+    const overrideKey = `keyword_override_${matchedKeyword.keyword}`;
+    let baseSettings: any = matchedKeyword;
+
+    try {
+      const overrideJson = localStorage.getItem(overrideKey);
+      if (overrideJson) {
+        const override = JSON.parse(overrideJson);
+        // 5회 이상 동일하게 수정되어 고착화된 경우 하드코딩된 값보다 우선함
+        if (override && override.consistencyCount >= 5) {
+          baseSettings = { ...matchedKeyword, ...override.settings };
+          console.log(`[Adaptive Learning] Applied custom override for keyword "${matchedKeyword.keyword}" (Consistency: ${override.consistencyCount}/5)`);
+        }
+      }
+    } catch (e) {
+      console.warn("Error reading adaptive override:", e);
+    }
+
+    if (baseSettings.mode !== undefined) {
+      settings.mode = baseSettings.mode;
+      settings.rotatePage1 = (baseSettings.mode === ImpositionMode.PerfectBinding || baseSettings.mode === ImpositionMode.CutAndStack);
+      settings.doubleSided = (baseSettings.mode === ImpositionMode.PerfectBinding || baseSettings.mode === ImpositionMode.CutAndStack);
+    }
+    if (baseSettings.rows !== undefined) settings.rows = baseSettings.rows;
+    if (baseSettings.cols !== undefined) settings.cols = baseSettings.cols;
+
+    if (baseSettings.paper) {
+      const paperNames = baseSettings.paper.split('|');
+      let p: PaperPreset | undefined;
+      for (const name of paperNames) {
+        p = currentPresets.find(pr => pr.name.toLowerCase().includes(name.toLowerCase()));
+        if (p) break;
+      }
+
+      if (p) {
+        settings.paperWidth = p.width;
+        settings.paperHeight = p.height;
+      }
+    }
+
+    if (baseSettings.autoFlow !== undefined) settings.autoFlow = baseSettings.autoFlow;
+    if (baseSettings.gutterHorizontal !== undefined) settings.gutterHorizontal = baseSettings.gutterHorizontal;
+    if (baseSettings.gutterVertical !== undefined) settings.gutterVertical = baseSettings.gutterVertical;
+    if (baseSettings.enableAutoRotate !== undefined) settings.enableAutoRotate = baseSettings.enableAutoRotate;
+    if (baseSettings.twoPageLayoutMode !== undefined) settings.twoPageLayoutMode = baseSettings.twoPageLayoutMode;
+
+    // [New] 사이즈별 세부 설정 (subConfigs) 확인 - 명함 등
+    if ((matchedKeyword as any).subConfigs) {
+      const sub = (matchedKeyword as any).subConfigs.find((s: any) =>
+        (Math.abs(s.matchWidth - width) <= 2 && Math.abs(s.matchHeight - height) <= 2) ||
+        (Math.abs(s.matchWidth - height) <= 2 && Math.abs(s.matchHeight - width) <= 2)
+      );
+      if (sub) {
+        if (sub.gutterHorizontal !== undefined) settings.gutterHorizontal = sub.gutterHorizontal;
+        if (sub.gutterVertical !== undefined) settings.gutterVertical = sub.gutterVertical;
+        if (sub.rows !== undefined) settings.rows = sub.rows;
+        if (sub.cols !== undefined) settings.cols = sub.cols;
+        if (sub.trimWidth !== undefined) settings.trimWidth = sub.trimWidth;
+        if (sub.trimHeight !== undefined) settings.trimHeight = sub.trimHeight;
+        if (sub.contentRotation !== undefined) settings.contentRotation = sub.contentRotation;
+        if (sub.stepAndRepeatRotateBackside !== undefined) (settings as any).stepAndRepeatRotateBackside = sub.stepAndRepeatRotateBackside;
+      }
+    }
+
+    // [New] 명함 키워드이면서 2페이지면 자동 양면 체크
+    if (matchedKeyword.keyword === '명함' && numPages === 2) {
+      settings.doubleSided = true;
+    }
   }
 
   // 문서 사이즈 그룹화 (Fuzzy Matching, 15mm 오차 허용)
   const isA4Like = (w: number, h: number) => (Math.abs(w - 210) <= 15 && Math.abs(h - 297) <= 15) || (Math.abs(w - 297) <= 15 && Math.abs(h - 210) <= 15);
-  const isBizCardLike = (w: number, h: number) => (Math.abs(w - 90) <= 15 && Math.abs(h - 50) <= 15) || (Math.abs(w - 50) <= 15 && Math.abs(h - 90) <= 15);
+  const isBizCardLike = (w: number, h: number) =>
+    (Math.abs(w - 90) <= 15 && Math.abs(h - 50) <= 15) || (Math.abs(w - 50) <= 15 && Math.abs(h - 90) <= 15) ||
+    (Math.abs(w - 92) <= 15 && Math.abs(h - 52) <= 15) || (Math.abs(w - 52) <= 15 && Math.abs(h - 92) <= 15);
 
   let fuzzySizeKey = 'custom';
   if (isA4Like(width, height)) fuzzySizeKey = '210x297';
   else if (isBizCardLike(width, height)) fuzzySizeKey = '90x50';
 
-  const categoryKey = isShort ? 'Short' : 'Long';
-  const learningKey = `smart_paper_${fuzzySizeKey}_${categoryKey}`;
+  const categoryKey = isShortValue ? 'Short' : 'Long';
+  const learningKey = `smart_v361_${fuzzySizeKey}_${categoryKey}`; // v3.6.1 전용 키로 확장
 
-  // 2순위: 사용자 이전 내보내기 학습 이력 적용
+  // 2순위: 사용자 이전 내보내기 학습 이력 적용 (모드, 배열, 용지 포함)
   try {
-    const learnedPaper = localStorage.getItem(learningKey);
-    if (learnedPaper) {
-      const parsed = JSON.parse(learnedPaper);
-      if (parsed && typeof parsed.width === 'number' && typeof parsed.height === 'number') {
-        settings.paperWidth = parsed.width;
-        settings.paperHeight = parsed.height;
-        // Early return removed to ensure final object consistency
+    const learnedJson = localStorage.getItem(learningKey);
+    if (learnedJson) {
+      const parsed = JSON.parse(learnedJson);
+      if (parsed) {
+        if (parsed.mode !== undefined) settings.mode = parsed.mode;
+        if (parsed.rows !== undefined) settings.rows = parsed.rows;
+        if (parsed.cols !== undefined) settings.cols = parsed.cols;
+        if (parsed.width !== undefined && parsed.height !== undefined) {
+          settings.paperWidth = parsed.width;
+          settings.paperHeight = parsed.height;
+        }
+        settings.isLearned = true;
       }
     }
   } catch (e) {
-    console.warn("Failed to read learned paper sizes:", e);
+    console.warn("Failed to read learned smart settings:", e);
   }
 
-  // 3순위: 휴리스틱 알고리즘 (기본 최적 사이즈 추론)
-  // A4 + 책자류 -> Indigo A3 (430x305 기본값)
-  if (isA4Like(width, height) && !isShort) {
-    const indigoA3 = currentPresets.find(p => p.width === 430 && p.height === 305);
-    if (indigoA3) {
-      settings.paperWidth = indigoA3.width;
-      settings.paperHeight = indigoA3.height;
-    }
-  }
-  // A4 + 전단/명함류 -> 46 4절 (468x318 기본값)
-  else if (isA4Like(width, height) && isShort) {
-    const p464 = currentPresets.find(p => p.width === 468 && p.height === 318);
-    if (p464) {
-      settings.paperWidth = p464.width;
-      settings.paperHeight = p464.height;
-    }
-  }
-  // 명함 사이즈 -> 46 4절 (468x318 기본값)
-  else if (isBizCardLike(width, height)) {
-    const p464 = currentPresets.find(p => p.width === 468 && p.height === 318);
-    if (p464) {
-      settings.paperWidth = p464.width;
-      settings.paperHeight = p464.height;
+  // 3순위: 휴리스틱 알고리즘 (학습 데이터가 없을 때의 기본 최적 사이즈 추론)
+  if (!settings.paperWidth) {
+    if (isA4Like(width, height) && !isShortValue) {
+      const indigoA3 = currentPresets.find(p => p.width === 430 && p.height === 305);
+      if (indigoA3) { settings.paperWidth = indigoA3.width; settings.paperHeight = indigoA3.height; }
+    } else if (isA4Like(width, height) && isShortValue) {
+      const p464 = currentPresets.find(p => p.width === 468 && p.height === 318);
+      if (p464) { settings.paperWidth = p464.width; settings.paperHeight = p464.height; }
+    } else if (isBizCardLike(width, height)) {
+      const p464 = currentPresets.find(p => p.width === 468 && p.height === 318);
+      if (p464) { settings.paperWidth = p464.width; settings.paperHeight = p464.height; }
     }
   }
 
-  settings.saddleStitchCopy = false;
   return settings;
 }
 
-export function appReducer(state: AppState, action: Action): AppState {
+// [Sticky Persistence Helper]
+function saveStickySettings(job: JobSettings) {
+  const stickyData = {
+    bleed: job.bleed,
+    cropMarkOffset: job.cropMarkOffset,
+    gutterHorizontal: job.gutterHorizontal,
+    gutterVertical: job.gutterVertical,
+    fixPageGeometry: job.fixPageGeometry,
+    numbering: job.numbering,
+    pageNumbering: job.pageNumbering,
+    blankPageConfig: job.blankPageConfig,
+    twoPageSlideWidth: job.twoPageSlideWidth,
+    twoPageGap: job.twoPageGap,
+    twoPageVerticalOffset: job.twoPageVerticalOffset,
+    twoPageHorizontalOffset: job.twoPageHorizontalOffset,
+    twoPageBorderEnabled: job.twoPageBorderEnabled,
+    twoPageBorderThickness: job.twoPageBorderThickness,
+    twoPageBorderColor: job.twoPageBorderColor,
+    stepAndRepeatRotateBackside: job.stepAndRepeatRotateBackside
+  };
+  localStorage.setItem(STICKY_SETTINGS_KEY, JSON.stringify(stickyData));
+}
+
+export const appReducer = (state: AppState, action: Action): AppState => {
+  const nextState = rawReducer(state, action);
+
+  // 특정 액션 발생 시 Sticky 필드들을 영구 저장
+  if ([
+    'SET_JOB_SETTING',
+    'SET_NESTED_SETTING',
+    'SET_NUMBERING_DOUBLESIDED',
+    'TOGGLE_TWO_PAGE_LAYOUT',
+    'SET_PAPER_PRESET',
+    'APPLY_TEMPLATE'
+  ].includes(action.type)) {
+    saveStickySettings(nextState.job);
+
+    // 구버전 호환용 개별 키 저장
+    if (action.type === 'SET_JOB_SETTING' && (action.payload as any).field === 'fixPageGeometry') {
+      localStorage.setItem(FIX_GEOMETRY_KEY, JSON.stringify((action.payload as any).value));
+    }
+  }
+
+  return nextState;
+};
+
+function rawReducer(state: AppState, action: Action): AppState {
   switch (action.type) {
     case 'SET_JOB_SETTING': {
       const { field, value } = action.payload;
@@ -303,7 +439,7 @@ export function appReducer(state: AppState, action: Action): AppState {
       }
 
       if (field === 'enableAutoRotate' && state.job.originalSize) {
-        // [RESTORE conditionally] 낱장복제(StepAndRepeat) 또는 순차배열(NUp) 모드일 때만
+        // [RESTORE conditionally] '단면 / 양면 (반복 배열)'(StepAndRepeat) 또는 순차배열(NUp) 모드일 때만
         // Auto Rotate 토글 시 전역 재단 사이즈(trimWidth/Height)를 스왑하여 판 방향(가로/세로)을 제어할 수 있게 함.
         // 무선제본 등 책자 모드일 때는 판형이 휘둘리지 않도록 스왑을 방지하고 내부에서 Auto-Shrink 처리함.
         if (state.job.mode === ImpositionMode.StepAndRepeat || state.job.mode === ImpositionMode.NUp) {
@@ -519,8 +655,8 @@ export function appReducer(state: AppState, action: Action): AppState {
       };
     }
     case 'LOAD_FILE_SUCCESS': {
-      const { numPages, width, height, filePath } = action.payload; // need filePath for filename
-      const fileName = filePath ? filePath.split('\\').pop()?.split('/').pop() || '' : '';
+      const { numPages, width, height, filePath } = action.payload;
+      const fileName = filePath ? filePath.split(/[\\/]/).pop() || '' : '';
       const shouldUpdateTrim = !state.job.twoPageLayoutMode;
 
       const isScaleUntouched = state.job.originalSize && state.job.contentScaleX === state.job.originalSize.width && state.job.contentScaleY === state.job.originalSize.height;
@@ -545,7 +681,7 @@ export function appReducer(state: AppState, action: Action): AppState {
       const updatedJob = {
         ...initialState.job,
         fixPageGeometry: state.job.fixPageGeometry,
-        enableAutoRotate: enableAutoRotate,
+        enableAutoRotate: smartSettings.enableAutoRotate !== undefined ? smartSettings.enableAutoRotate : enableAutoRotate,
         creepPaperWeight: state.job.creepPaperWeight, // [NEW] 무게 정보 유지
 
         userPresets: state.job.userPresets,
@@ -556,10 +692,21 @@ export function appReducer(state: AppState, action: Action): AppState {
         contentScaleY: shouldUpdateScale ? height : state.job.contentScaleY,
         isContentScaleUserDefined: false,
         keepRatio: true,
+        contentRotation: smartSettings.contentRotation !== undefined ? smartSettings.contentRotation : state.job.contentRotation,
         mode: smartSettings.mode,
         rotatePage1: smartSettings.rotatePage1,
         doubleSided: smartSettings.doubleSided,
-        cols: smartSettings.cols !== undefined ? smartSettings.cols : initialState.job.cols,
+        saddleStitchCopy: smartSettings.saddleStitchCopy,
+        rows: smartSettings.rows ?? state.job.rows,
+        cols: smartSettings.cols ?? state.job.cols,
+        paperWidth: smartSettings.paperWidth ?? state.job.paperWidth,
+        paperHeight: smartSettings.paperHeight ?? state.job.paperHeight,
+        paperName: smartSettings.paperWidth ? (PAPER_PRESETS.find(p => p.width === smartSettings.paperWidth && p.height === smartSettings.paperHeight)?.name || 'Custom') : state.job.paperName,
+        autoFlow: smartSettings.autoFlow ?? state.job.autoFlow,
+        gutterHorizontal: smartSettings.gutterHorizontal ?? state.job.gutterHorizontal,
+        gutterVertical: smartSettings.gutterVertical ?? state.job.gutterVertical,
+        twoPageLayoutMode: smartSettings.twoPageLayoutMode !== undefined ? smartSettings.twoPageLayoutMode : state.job.twoPageLayoutMode,
+        stepAndRepeatRotateBackside: (smartSettings as any).stepAndRepeatRotateBackside !== undefined ? (smartSettings as any).stepAndRepeatRotateBackside : state.job.stepAndRepeatRotateBackside,
       };
 
       // [NEW] 파일 로드 시 용지 무게가 설정되어 있다면 밀림 보정값 자동 업데이트
@@ -579,6 +726,12 @@ export function appReducer(state: AppState, action: Action): AppState {
       } else {
         updatedJob.trimWidth = state.job.trimWidth;
         updatedJob.trimHeight = state.job.trimHeight;
+      }
+
+      // [NEW] 스마트 감지 엔진이 찾아낸 재단 사이즈가 있다면 덮어쓰기
+      if (smartSettings.trimWidth !== undefined && smartSettings.trimHeight !== undefined) {
+        updatedJob.trimWidth = smartSettings.trimWidth;
+        updatedJob.trimHeight = smartSettings.trimHeight;
       }
 
       return {

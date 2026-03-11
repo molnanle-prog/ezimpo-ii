@@ -68,10 +68,13 @@ export function generateSheetLayout(settings: JobSettings & UIState, pageRotatio
             let virtualPageNumber: number | null = null;
 
             if (rawPageNumber !== null && rawPageNumber > 0) {
-                // 낱장 복제(StepAndRepeat) 모드이면서 넘버링이 없는 경우(배경반복)는 항상 유효한 것으로 간주
+                // '단면 / 양면 (반복 배열)'(StepAndRepeat) 모드이면서 넘버링이 없는 경우(배경반복)는 항상 유효한 것으로 간주
                 const isAlwaysValidSR = settings.mode === ImpositionMode.StepAndRepeat && !settings.numbering?.enabled;
 
-                if (isAlwaysValidSR || rawPageNumber <= logicalTotalPages) {
+                if (isAlwaysValidSR) {
+                    // [FIX] 문서가 1페이지짜리인데 양면(배경반복)으로 인해 2페이지를 요구하는 경우, 1페이지를 백업으로 사용
+                    pageNumber = (settings.sourcePageCount === 1) ? 1 : rawPageNumber;
+                } else if (rawPageNumber <= logicalTotalPages) {
                     pageNumber = rawPageNumber;
                 } else {
                     // 범위를 초과한 페이지 -> 가상 페이지 (빈 페이지)

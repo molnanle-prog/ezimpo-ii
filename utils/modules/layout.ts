@@ -193,7 +193,12 @@ export const getSlotGeometry = (settings: JobSettings & UIState, context: SheetC
     // [FIX] 백엔드(C# 엔진)에서 지원하는 flattenPdf가 이미 원본 PDF 메타데이터의 회전을 
     // 물리적으로 정방향(0도) 평탄화(Bake) 해두기 때문에 더 이상 메타데이터 회전을 추출해서 더하면 안 됩니다.
     // 기존에 있던 metadataRotation 추출 로직은 오히려 이중 회전을 발생시키므로 삭제했습니다.
-    const isRotated = rotatePage1 && (mode === ImpositionMode.PerfectBinding || mode === ImpositionMode.CutAndStack) && targetRotCol;
+    let isRotated = rotatePage1 && (mode === ImpositionMode.PerfectBinding || mode === ImpositionMode.CutAndStack) && targetRotCol;
+
+    // [NEW] 뒷면 180도 회전 기능 (단면/양면(반복 배열) 모드 전용)
+    if (mode === ImpositionMode.StepAndRepeat && settings.stepAndRepeatRotateBackside && isBackSide) {
+        isRotated = true;
+    }
 
     const trimBox = calculateTrimBox(gridBox, currentCreep, isEvenCol);
 
@@ -261,10 +266,6 @@ export const getSlotGeometry = (settings: JobSettings & UIState, context: SheetC
         cropMarkFlags,
         isRotated,
         centerMarkX,
-        originalSize: { width: context.rawSrcW, height: context.rawSrcH },
-        // [FORCE STRETCH] 엔진이 비율을 무시하고 박스에 꽉 채우도록 강제하는 속성들 추가
-        scalingMode: 'stretch',
-        forceFill: true,
-        ignoreAspectRatio: true
+        originalSize: { width: context.rawSrcW, height: context.rawSrcH }
     };
 };

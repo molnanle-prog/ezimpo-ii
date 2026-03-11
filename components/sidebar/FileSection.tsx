@@ -22,7 +22,8 @@ export const FileSection: React.FC<FileSectionProps> = ({ onFileLoad, onReset, f
     e.preventDefault();
     setIsDragOver(false);
     const file = e.dataTransfer.files?.[0];
-    if (file && file.type === 'application/pdf') {
+    const isImage = file && (file.type.startsWith('image/') || /\.(jpg|jpeg|png|webp)$/i.test(file.name));
+    if (file && (file.type === 'application/pdf' || isImage)) {
       onFileLoad(file, false); // 드래그 앤 드롭은 항상 초기 불러오기로 처리
     }
   };
@@ -30,8 +31,8 @@ export const FileSection: React.FC<FileSectionProps> = ({ onFileLoad, onReset, f
   // Min-height restored to ~100px minimum to keep it large and visible
   return (
     <section>
-      <input type="file" id="initial-file-upload" className="hidden" accept="application/pdf" onChange={(e) => handleFileChange(e, false)} />
-      <input type="file" id="replacement-file-upload" className="hidden" accept="application/pdf" onChange={(e) => handleFileChange(e, true)} />
+      <input type="file" id="initial-file-upload" className="hidden" accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(e) => handleFileChange(e, false)} />
+      <input type="file" id="replacement-file-upload" className="hidden" accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(e) => handleFileChange(e, true)} />
       <div
         className={`w-full min-h-[clamp(100px,14vh,150px)] rounded-lg border-2 border-dashed flex flex-col items-center justify-center transition-all duration-200 group relative ${isDragOver
           ? 'border-blue-400 bg-blue-500/20'
@@ -82,7 +83,7 @@ export const FileSection: React.FC<FileSectionProps> = ({ onFileLoad, onReset, f
             <div className="p-[clamp(8px,1.2vh,12px)] rounded-full mb-[clamp(6px,0.8vh,10px)] bg-blue-900/30 text-blue-400 group-hover:bg-blue-600 group-hover:text-white transition-colors">
               <Upload size={24} className="scale-[clamp(0.9,1vh,1.2)]" />
             </div>
-            <span className="text-[clamp(12px,1.4vh,16px)] font-bold text-blue-200/80 group-hover:text-white">PDF 불러오기</span>
+            <span className="text-[clamp(12px,1.4vh,16px)] font-bold text-blue-200/80 group-hover:text-white">PDF / 이미지 불러오기</span>
             <span className="text-[10px] text-zinc-500 mt-1 uppercase tracking-widest opacity-50 text-center px-4 hidden sm:block">
               Click or Drag & Drop
             </span>

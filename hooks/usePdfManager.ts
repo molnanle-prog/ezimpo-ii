@@ -1,5 +1,6 @@
 
 import { useState, useRef, useEffect } from 'react';
+import { convertImageToPdf } from '../utils/imageToPdf';
 import { useSettings } from '../state/AppContext';
 import { sanitizePdf } from '../utils/pdfHelpers';
 import * as pdfjsLib from 'pdfjs-dist';
@@ -191,7 +192,14 @@ export const usePdfManager = () => {
         try {
             let initialBuffer: ArrayBuffer | null = null;
 
-            if (isElectron && (uploadedFile as any).path) {
+            // [NEW] 이미지 파일인 경우 PDF로 가상 변환
+            const isImage = uploadedFile.type.startsWith('image/') || /\.(jpg|jpeg|png|webp)$/i.test(uploadedFile.name);
+
+            if (isImage) {
+                setStatusMessage('이미지를 PDF로 변환하는 중...');
+                const pdfBytes = await convertImageToPdf(uploadedFile);
+                initialBuffer = pdfBytes.buffer as ArrayBuffer;
+            } else if (isElectron && (uploadedFile as any).path) {
                 const filePath = (uploadedFile as any).path;
                 let pathForSanitization = filePath;
 

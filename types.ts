@@ -133,11 +133,13 @@ export interface JobSettings {
   fixPageGeometry: boolean;
   enableAutoRotate: boolean; // [NEW] 가로 문서 자동 회전 기능 제어
   saddleStitchCopy?: boolean; // [NEW] 중철 복제 기능
+  stepAndRepeatRotateBackside?: boolean; // [NEW] 뒷면 180도 회전 기능
   numbering: NumberingSettings;
   userPresets: PaperPreset[];
   jobTemplates: JobTemplate[];
   preTwoPageTrimWidth?: number;
   preTwoPageTrimHeight?: number;
+  fileName?: string; // [NEW] 스마트 학습을 위한 파일명 저장
 }
 
 export interface ExportSettings {
@@ -170,7 +172,7 @@ export type StorableJobSettings = Pick<JobSettings,
   'pageNumbering' | 'blankPageConfig' |
   'bleed' | 'cropMarkOffset' | 'gutterHorizontal' | 'gutterVertical' | 'bindingGutter' | 'fullBleedMode' | 'creepMargin' | 'creepPaperWeight' |
   'rotatePage1' | 'doubleSided' |
-  'showCropMarks' | 'showBleedMarks' | 'showJobInfo' | 'fixPageGeometry' | 'enableAutoRotate' | 'saddleStitchCopy' |
+  'showCropMarks' | 'showBleedMarks' | 'showJobInfo' | 'fixPageGeometry' | 'enableAutoRotate' | 'saddleStitchCopy' | 'stepAndRepeatRotateBackside' |
   'numbering'
 >;
 

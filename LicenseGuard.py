@@ -94,7 +94,7 @@ def save_local_license(key):
 # --- Main Entry Point ---
 
 config = load_config()
-PRODUCT_VERSION = config.get('version', '3.6.0') # Loaded from launcher.json
+PRODUCT_VERSION = config.get('version', '3.6.1') # Loaded from launcher.json
 TARGET_EXE = config.get('targetExecutable')
 PRODUCT_NAME = config.get('productName', 'EzImpo Studio')
 
