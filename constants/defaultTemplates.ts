@@ -18,7 +18,7 @@ export const DEFAULT_JOB_TEMPLATES: JobTemplate[] = [
       contentScaleY: 50,
       contentRotation: 0,
       bleed: 2,
-      cropMarkOffset: 3,
+      cropMarkOffset: 2,
       gutterHorizontal: 7,
       gutterVertical: 5,
       // FIX: Add missing properties
@@ -62,6 +62,7 @@ export const DEFAULT_JOB_TEMPLATES: JobTemplate[] = [
       rows: 8,
       cols: 3,
       // FIX: Add missing properties
+      creepPaperWeight: 0,
       nUpStackOrder: false,
       nUpReverseOrder: false,
       twoPageLayoutMode: false,

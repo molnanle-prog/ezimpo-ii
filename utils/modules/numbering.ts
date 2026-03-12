@@ -37,9 +37,18 @@ export const getSheetNumberingValues = (settings: JobSettings & UIState): (numbe
   const stackDepth = Math.ceil(totalNumberingItemsCount / itemsPerSheet);
 
   for (let i = 0; i < itemsPerSheet; i++) {
+    let logicalIndex = i;
+    
+    // [FIX] 만약 적재순 레이아웃(세로 우선) 모드라면 넘버링 인덱스도 세로 방향으로 계산해야 함
+    if (mode === ImpositionMode.CutAndStack || (mode === ImpositionMode.NUp && settings.nUpStackOrder)) {
+      const r = Math.floor(i / cols);
+      const c = i % cols;
+      logicalIndex = (c * rows) + r;
+    }
+
     const offsetIndex = numbering.cutAndStack
-      ? (i * stackDepth) + numberedBatchIndex
-      : (numberedBatchIndex * itemsPerSheet) + i;
+      ? (logicalIndex * stackDepth) + numberedBatchIndex
+      : (numberedBatchIndex * itemsPerSheet) + logicalIndex;
     
     const offsetValue = offsetIndex * step;
     const currentNum = numbering.reverseOrder

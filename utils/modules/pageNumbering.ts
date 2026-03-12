@@ -29,6 +29,9 @@ export const getSheetPageNumbers = (settings: JobSettings & UIState): (number | 
         // Base page index for this physical sheet
         const basePageIndex = physicalSheetIdx * pagesPerSheetUnit;
 
+        // Total Physical Sheets Needed
+        const totalPhysicalSheets = calculateTotalSheets(settings, sourcePageCount);
+
         for (let i = 0; i < itemsPerSheet; i++) {
             let logicalIndex = i;
 
@@ -36,7 +39,7 @@ export const getSheetPageNumbers = (settings: JobSettings & UIState): (number | 
             if (nUpStackOrder) {
                 const r = Math.floor(i / cols);
                 const c = i % cols;
-                // Transpose index: fill column first
+                // Transpose index within the sheet layout
                 logicalIndex = c * rows + r;
             }
 
@@ -47,16 +50,33 @@ export const getSheetPageNumbers = (settings: JobSettings & UIState): (number | 
 
             // 3. Determine actual Source Page Number
             let pNum = 0;
-            if (!doubleSided) {
-                pNum = basePageIndex + logicalIndex + 1;
-            } else {
-                // Double Sided
-                // Front: 1, 3, 5... (Mapped to logical slots)
-                // Back: 2, 4, 6... (Mapped to logical slots)
-                if (!isBack) {
-                    pNum = basePageIndex + (logicalIndex * 2) + 1;
+            if (nUpStackOrder) {
+                // [FIX] True Cut & Stack across sheets
+                // Each slot position forms a vertical stack through the sheets.
+                // Page jumps by totalPhysicalSheets for each slot index.
+                if (!doubleSided) {
+                    pNum = (logicalIndex * totalPhysicalSheets) + physicalSheetIdx + 1;
                 } else {
-                    pNum = basePageIndex + (logicalIndex * 2) + 2;
+                    // Double Sided: 
+                    // logicalIndex 0: Page 1 (Front), Page 2 (Back)
+                    // logicalIndex 1: Page (1 + 2*totalSheets), Page (2 + 2*totalSheets)
+                    // etc.
+                    if (!isBack) {
+                        pNum = (logicalIndex * totalPhysicalSheets * 2) + (physicalSheetIdx * 2) + 1;
+                    } else {
+                        pNum = (logicalIndex * totalPhysicalSheets * 2) + (physicalSheetIdx * 2) + 2;
+                    }
+                }
+            } else {
+                // Original Sequential Flow
+                if (!doubleSided) {
+                    pNum = basePageIndex + logicalIndex + 1;
+                } else {
+                    if (!isBack) {
+                        pNum = basePageIndex + (logicalIndex * 2) + 1;
+                    } else {
+                        pNum = basePageIndex + (logicalIndex * 2) + 2;
+                    }
                 }
             }
 

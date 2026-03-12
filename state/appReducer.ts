@@ -218,6 +218,11 @@ function determineSmartSettings(
   gutterVertical?: number;
   enableAutoRotate?: boolean;
   twoPageLayoutMode?: boolean;
+  nUpStackOrder?: boolean;
+  nUpReverseOrder?: boolean;
+  bleed?: number;
+  cropMarkOffset?: number;
+  numbering?: any; // [NEW] 상세 넘버링 설정 포함
   isLearned: boolean;
 } {
   const isShortValue = numPages <= 2;
@@ -241,6 +246,11 @@ function determineSmartSettings(
     gutterVertical: undefined as number | undefined,
     enableAutoRotate: undefined as boolean | undefined,
     twoPageLayoutMode: undefined as boolean | undefined,
+    nUpStackOrder: undefined as boolean | undefined,
+    nUpReverseOrder: undefined as boolean | undefined,
+    bleed: undefined as number | undefined,
+    cropMarkOffset: undefined as number | undefined,
+    numbering: undefined as any | undefined,
     isLearned: false
   };
 
@@ -292,6 +302,15 @@ function determineSmartSettings(
     if (baseSettings.gutterVertical !== undefined) settings.gutterVertical = baseSettings.gutterVertical;
     if (baseSettings.enableAutoRotate !== undefined) settings.enableAutoRotate = baseSettings.enableAutoRotate;
     if (baseSettings.twoPageLayoutMode !== undefined) settings.twoPageLayoutMode = baseSettings.twoPageLayoutMode;
+    if (baseSettings.nUpStackOrder !== undefined) settings.nUpStackOrder = baseSettings.nUpStackOrder;
+    if (baseSettings.nUpReverseOrder !== undefined) settings.nUpReverseOrder = baseSettings.nUpReverseOrder;
+    if (baseSettings.trimWidth !== undefined) settings.trimWidth = baseSettings.trimWidth;
+    if (baseSettings.trimHeight !== undefined) settings.trimHeight = baseSettings.trimHeight;
+    if (baseSettings.contentRotation !== undefined) settings.contentRotation = baseSettings.contentRotation;
+    if (baseSettings.doubleSided !== undefined) settings.doubleSided = baseSettings.doubleSided;
+    if (baseSettings.rotatePage1 !== undefined) settings.rotatePage1 = baseSettings.rotatePage1;
+    if (baseSettings.numbering !== undefined) settings.numbering = baseSettings.numbering;
+    settings.isLearned = true;
 
     // [New] 사이즈별 세부 설정 (subConfigs) 확인 - 명함 등
     if ((matchedKeyword as any).subConfigs) {
@@ -307,6 +326,8 @@ function determineSmartSettings(
         if (sub.trimWidth !== undefined) settings.trimWidth = sub.trimWidth;
         if (sub.trimHeight !== undefined) settings.trimHeight = sub.trimHeight;
         if (sub.contentRotation !== undefined) settings.contentRotation = sub.contentRotation;
+        if (sub.bleed !== undefined) settings.bleed = sub.bleed;
+        if (sub.cropMarkOffset !== undefined) settings.cropMarkOffset = sub.cropMarkOffset;
         if (sub.stepAndRepeatRotateBackside !== undefined) (settings as any).stepAndRepeatRotateBackside = sub.stepAndRepeatRotateBackside;
       }
     }
@@ -343,6 +364,19 @@ function determineSmartSettings(
           settings.paperWidth = parsed.width;
           settings.paperHeight = parsed.height;
         }
+        // [NEW] 확장된 학습 데이터 로드
+        if (parsed.trimWidth !== undefined) settings.trimWidth = parsed.trimWidth;
+        if (parsed.trimHeight !== undefined) settings.trimHeight = parsed.trimHeight;
+        if (parsed.gutterHorizontal !== undefined) settings.gutterHorizontal = parsed.gutterHorizontal;
+        if (parsed.gutterVertical !== undefined) settings.gutterVertical = parsed.gutterVertical;
+        if (parsed.contentRotation !== undefined) settings.contentRotation = parsed.contentRotation;
+        if (parsed.enableAutoRotate !== undefined) settings.enableAutoRotate = parsed.enableAutoRotate;
+        if (parsed.doubleSided !== undefined) settings.doubleSided = parsed.doubleSided;
+        if (parsed.rotatePage1 !== undefined) settings.rotatePage1 = parsed.rotatePage1;
+        if (parsed.nUpStackOrder !== undefined) settings.nUpStackOrder = parsed.nUpStackOrder;
+        if (parsed.nUpReverseOrder !== undefined) settings.nUpReverseOrder = parsed.nUpReverseOrder;
+        if (parsed.twoPageLayoutMode !== undefined) settings.twoPageLayoutMode = parsed.twoPageLayoutMode;
+        if (parsed.numbering !== undefined) settings.numbering = parsed.numbering;
         settings.isLearned = true;
       }
     }
@@ -706,6 +740,8 @@ function rawReducer(state: AppState, action: Action): AppState {
         gutterHorizontal: smartSettings.gutterHorizontal ?? state.job.gutterHorizontal,
         gutterVertical: smartSettings.gutterVertical ?? state.job.gutterVertical,
         twoPageLayoutMode: smartSettings.twoPageLayoutMode !== undefined ? smartSettings.twoPageLayoutMode : state.job.twoPageLayoutMode,
+        nUpStackOrder: smartSettings.nUpStackOrder !== undefined ? smartSettings.nUpStackOrder : state.job.nUpStackOrder,
+        nUpReverseOrder: smartSettings.nUpReverseOrder !== undefined ? smartSettings.nUpReverseOrder : state.job.nUpReverseOrder,
         stepAndRepeatRotateBackside: (smartSettings as any).stepAndRepeatRotateBackside !== undefined ? (smartSettings as any).stepAndRepeatRotateBackside : state.job.stepAndRepeatRotateBackside,
       };
 
@@ -732,6 +768,11 @@ function rawReducer(state: AppState, action: Action): AppState {
       if (smartSettings.trimWidth !== undefined && smartSettings.trimHeight !== undefined) {
         updatedJob.trimWidth = smartSettings.trimWidth;
         updatedJob.trimHeight = smartSettings.trimHeight;
+      }
+
+      // [NEW] 스마트 감지 엔진이 찾아낸 넘버링 설정이 있다면 덮어쓰기
+      if (smartSettings.numbering !== undefined) {
+        updatedJob.numbering = ensureNumberingValidity(smartSettings.numbering);
       }
 
       return {

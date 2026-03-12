@@ -378,18 +378,30 @@ export const usePdfExport = (
                                 mode: job.mode,
                                 rows: job.rows,
                                 cols: job.cols,
-                                paper: job.paperName
+                                paper: job.paperName,
+                                trimWidth: job.trimWidth,
+                                trimHeight: job.trimHeight,
+                                gutterHorizontal: job.gutterHorizontal,
+                                gutterVertical: job.gutterVertical,
+                                contentRotation: job.contentRotation,
+                                enableAutoRotate: job.enableAutoRotate,
+                                doubleSided: job.doubleSided,
+                                rotatePage1: job.rotatePage1,
+                                nUpStackOrder: job.nUpStackOrder,
+                                nUpReverseOrder: job.nUpReverseOrder,
+                                twoPageLayoutMode: job.twoPageLayoutMode,
+                                numbering: job.numbering // Save full numbering config
                             };
 
                             // 기존 오버라이드 데이터 로드
                             const existingJson = localStorage.getItem(overrideKey);
                             let overrideData = existingJson ? JSON.parse(existingJson) : { settings: currentSettings, consistencyCount: 0 };
 
-                            // 현재 설정이 저장된(혹은 기본) 설정과 일치하는지 확인
+                            // 현재 설정이 저장된(혹은 기본) 설정과 일치하는지 확인 (객체 비교를 위해 JSON.stringify 사용)
                             const isSameAsStored = JSON.stringify(overrideData.settings) === JSON.stringify(currentSettings);
 
                             if (isSameAsStored) {
-                                // 5회 이상 동일하게 사용하면 고착화 (최대값 제한은 두지 않음)
+                                // 5회 이상 동일하게 사용하면 고착화
                                 overrideData.consistencyCount += 1;
                             } else {
                                 // 설정이 바뀌면 카운트 초기화 및 새로운 설정으로 교체 준비
@@ -400,7 +412,7 @@ export const usePdfExport = (
                             console.log(`[Adaptive Learning] Updated consistency for "${matchedKeyword.keyword}": ${overrideData.consistencyCount}/5`, overrideData.settings);
                         }
 
-                        // 2. 일반 규격별 학습 (기존 로직 유지)
+                        // 2. 일반 규격별 학습 (기존 로직 확장)
                         const isA4Like = (w: number, h: number) => (Math.abs(w - 210) <= 15 && Math.abs(h - 297) <= 15) || (Math.abs(w - 297) <= 15 && Math.abs(h - 210) <= 15);
                         const isBizCardLike = (w: number, h: number) => (Math.abs(w - 90) <= 15 && Math.abs(h - 50) <= 15) || (Math.abs(w - 50) <= 15 && Math.abs(h - 90) <= 15);
 
@@ -417,6 +429,18 @@ export const usePdfExport = (
                             cols: job.cols,
                             width: job.paperWidth,
                             height: job.paperHeight,
+                            trimWidth: job.trimWidth,
+                            trimHeight: job.trimHeight,
+                            gutterHorizontal: job.gutterHorizontal,
+                            gutterVertical: job.gutterVertical,
+                            contentRotation: job.contentRotation,
+                            enableAutoRotate: job.enableAutoRotate,
+                            doubleSided: job.doubleSided,
+                            rotatePage1: job.rotatePage1,
+                            nUpStackOrder: job.nUpStackOrder,
+                            nUpReverseOrder: job.nUpReverseOrder,
+                            twoPageLayoutMode: job.twoPageLayoutMode,
+                            numbering: job.numbering,
                             timestamp: Date.now()
                         };
                         localStorage.setItem(learningKey, JSON.stringify(learnedData));

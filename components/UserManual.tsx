@@ -213,6 +213,22 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
     };
     reader.readAsText(file);
   };
+  
+  const handleResetAiData = () => {
+    if (!confirm('모든 지능형 학습 데이터(키워드 및 규격별 설정)를 초기화하시겠습니까? 이 작업은 되돌릴 수 없습니다.')) return;
+    
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && (key.startsWith('smart_v361_') || key.startsWith('keyword_override_'))) {
+        keysToRemove.push(key);
+      }
+    }
+    
+    keysToRemove.forEach(key => localStorage.removeItem(key));
+    alert('학습 데이터가 초기화되었습니다.');
+    window.location.reload();
+  };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
@@ -1343,84 +1359,149 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
     </div>
   );
 
-  const renderHistoryGuide = () => (
-    <div className="space-y-6 text-zinc-800 relative pb-12">
-      <h3 className="text-3xl font-bold border-b pb-3 text-zinc-900 flex items-center">
-        <RefreshCw className="mr-3 text-blue-500" size={32} /> 버전 별 주요 업데이트 내역
-      </h3>
+  const renderHistoryGuide = () => {
+    const historyData = [
+      {
+        version: 'v3.6.1',
+        date: '2026-03-11',
+        title: '지능형 스마트 세팅 & 자동 Creep 보정 업데이트',
+        highlights: [
+          { title: '✨ 스마트 세팅(학습형) 지능형 엔진 고도화', content: "파일명 키워드('전단', '티켓', '봉투' 등) 분석 강화 및 조판 패턴(모드, 배열) 전면 학습 기능 추가." },
+          { title: '프리플라이트 (Preflight) 사전 검사 기능 추가', content: "조판 전 원본 PDF의 색상 모드(CMYK/RGB), 폰트 포함 여부, 이미지 해상도 등 인쇄 적합성을 자동으로 검사." },
+          { title: '자동 밀림 보정 (Auto Creep Compensation) 강화', content: "용지 무게 기반 자동 계산 알고리즘 정교화 및 엔진 연동성 향상." },
+          { title: '용어 표준화 및 인터페이스 개선', content: "'낱장 복제' -> '단면 / 양면 (반복 배열)' 명칭 변경 및 스마트 세팅 가이드 탭 신설." }
+        ],
+        isLatest: true
+      },
+      {
+        version: 'v3.6.0',
+        title: '스마트 세팅 엔진 초기 탑재',
+        highlights: [
+          { title: '중철 복합 (Signature Duplicate) 정식 지원', content: "한 시트에 동일한 중철 제품을 여러 벌 배치하여 인쇄 효율 극대화." },
+          { title: '풀블리드 (Full Bleed) 레이아웃 추가', content: "무선제본 시 바깥쪽 도련 정렬을 최적화하여 제본 품질 향상." },
+          { title: '파일명 자동 인쇄 (Job Info)', content: "상단 여백 공간을 활용하여 원본 파일명을 자동으로 출력하는 기능 탑재." }
+        ]
+      },
+      {
+        version: 'v3.5.5',
+        title: '보안 및 최적화 패치',
+        highlights: [
+          { title: '시스템 코어 보안 업데이트', content: "라이선스 인가 연동 체계 전면 개편 및 보안 등급 상향." },
+          { title: '패키지 경량화', content: "불필요 더미 파일 제거 및 빌드 용량 획기적 감축." }
+        ]
+      },
+      {
+        version: 'v3.5.3',
+        title: '긴급 엔진 패치',
+        highlights: [
+          { title: '문자열 파싱 오류 수정', content: "페이지 병합 시 발생하던 특정 상황의 연산 크래시 해결." },
+          { title: '내보내기 결함 수정', content: "무선제본 마주보기 적용 시 출력 파일이 0kb로 저장되던 문제 해결." }
+        ]
+      },
+      {
+        version: 'v3.5.0',
+        title: 'PDF 병합 유틸리티 탑재',
+        highlights: [
+          { title: '인앱 PDF 병합 기능', content: "단순 병합, 교차 병합, 역순 병합 등 자체 병합 엔진 탑재." },
+          { title: '바이너리 무결성 동기화', content: "엔진 패치 시 라이브러리 충돌 방지를 위한 오토싱크 스크립트 적용." }
+        ]
+      },
+      {
+        version: 'v3.4.0',
+        title: '렌더링 최적화 엔진 분할',
+        highlights: [
+          { title: '다운샘플링 옵션 추가', content: "표준 인쇄(300DPI) 및 저용량 검토용(150DPI) 출력 모드 신설." },
+          { title: '프리뷰 성능 향상', content: "캔버스 드래그 및 휠 스크롤 반응 속도 최적화." }
+        ]
+      },
+      {
+        version: 'v3.3.7',
+        title: '면지 구성 기능 신설',
+        highlights: [
+          { title: '면지(Blank Page) 패널 이식', content: "문서 끝단에 원하는 매수만큼 빈 페이지를 추가하는 기능 추가." },
+          { title: '스케일 제어 보강', content: "크기 재지정 시 비율 고정 옵션 및 90도 회전 블록 개선." }
+        ]
+      },
+      {
+        version: 'v3.2.0',
+        title: 'Ultra Edition 런칭',
+        highlights: [
+          { title: '2P 모드(PPT 상하배치) 도입', content: "1개 슬롯에 상/하 2개의 원본 페이지를 압축 배치하는 기능." },
+          { title: '로스리스 래스터화 적용', content: "디자인 툴 호환성 개선 및 출력물 흰 줄 현상 영구 제거." }
+        ]
+      },
+      {
+        version: 'v3.0.0',
+        title: '네이티브 하이브리드 엔진 혁명',
+        highlights: [
+          { title: 'C# .NET 8 아키텍처 도입', content: "백엔드 코어 분리로 연산 속도 20배 이상 향상." },
+          { title: '가변 데이터 넘버링 구현', content: "쿠폰/티켓을 위한 좌표 기반 넘버링 엔진 탑재." }
+        ]
+      },
+      {
+        version: 'v2.0.0',
+        title: '설치형 Studio Edition 전환',
+        highlights: [
+          { title: 'Electron 프레임워크 기반 전환', content: "브라우저 웹앱에서 윈도우 네이티브 소프트웨어로 탈바꿈." },
+          { title: '시각적 프리뷰 진화', content: "pdf.js 연동으로 실제 문서 그래픽 표시 구현." }
+        ]
+      },
+      {
+        version: 'v1.0.0',
+        title: 'EzImpo 첫 웹 배포 (Beta)',
+        highlights: [
+          { title: '초기 모델 수립', content: "자바스크립트 기반 터잡기 웹 엔진 및 중철 좌표 연산 기초 수립." }
+        ]
+      }
+    ];
 
-      <div className="space-y-4">
-        {/* Latest Version */}
-        <div className="bg-white border-2 border-blue-100 rounded-3xl p-6 shadow-sm hover:shadow-md transition-shadow">
-          <div className="flex items-center space-x-3 mb-5 border-b border-blue-50 pb-4">
-            <span className="bg-blue-600 text-white font-black px-4 py-1.5 rounded-full text-sm tracking-wide">v3.6.1</span>
-            <span className="font-bold text-xl text-blue-900 tracking-tight">지능형 스마트 세팅 & 자동 Creep 보정 업데이트</span>
-          </div>
-          <ul className="space-y-4 text-zinc-700 font-medium">
-            <li className="flex gap-4">
-              <Check size={20} className="text-blue-500 mt-1 shrink-0 bg-blue-50 rounded-full p-0.5" />
-              <div className="flex-1">
-                <strong className="text-zinc-900 block text-lg mb-1 tracking-tight">✨ 스마트 세팅(학습형) 지능형 엔진 고도화</strong>
-                <p className="text-zinc-600 leading-relaxed text-base">파일명 키워드 분석 기능이 대폭 강화되었습니다. '전단', '티켓', '봉투' 등 실무 단어를 자동으로 인식하며, 사용자의 작업 패턴(모드, 배열)을 통째로 학습하여 다음 작업 시 완벽하게 복원합니다.</p>
-              </div>
-            </li>
-            <li className="flex gap-4">
-              <Check size={20} className="text-blue-500 mt-1 shrink-0 bg-blue-50 rounded-full p-0.5" />
-              <div className="flex-1">
-                <strong className="text-zinc-900 block text-lg mb-1 tracking-tight">자동 밀림 보정 (Auto Creep Compensation)</strong>
-                <p className="text-zinc-600 leading-relaxed text-base">중철 제본 시 용지 두께에 따른 밀림 현상을 자동으로 계산하여 보정합니다. (작업 설정의 '용지 무게' 입력 시 자동 활성화)</p>
-              </div>
-            </li>
-            <li className="flex gap-4">
-              <Check size={20} className="text-blue-500 mt-1 shrink-0 bg-blue-50 rounded-full p-0.5" />
-              <div className="flex-1">
-                <strong className="text-zinc-900 block text-lg mb-1 tracking-tight">용어 표준화 및 인터페이스 개선</strong>
-                <p className="text-zinc-600 leading-relaxed text-base">'낱장 복제' 용어를 '{MODE_NAME_REPEAT}'으로 명칭을 변경하고, 설명서 내에 스마트 세팅 전용 가이드 탭을 신설했습니다.</p>
-              </div>
-            </li>
-          </ul>
+    return (
+      <div className="space-y-6 text-zinc-800 relative pb-12">
+        <div className="flex items-center justify-between border-b pb-4">
+          <h3 className="text-2xl font-black text-zinc-900 flex items-center">
+            <RefreshCw className="mr-3 text-blue-500" size={28} /> 전체 업데이트 내역
+          </h3>
+          <span className="text-[10px] bg-zinc-100 text-zinc-500 px-3 py-1 rounded-full font-bold">Total History (v1.0.0 ~ v3.6.1)</span>
         </div>
 
-        {/* v3.6.0 (Previous Latest) */}
-        <div className="bg-white border border-zinc-200 rounded-3xl p-6 shadow-sm opacity-80">
-          <div className="flex items-center space-x-3 mb-5 border-b border-zinc-50 pb-4">
-            <span className="bg-zinc-600 text-white font-black px-4 py-1.5 rounded-full text-sm tracking-wide">v3.6.0</span>
-            <span className="font-bold text-xl text-zinc-900 tracking-tight">스마트 세팅 엔진 초기 탑재</span>
-          </div>
-
-          <ul className="space-y-4 text-zinc-700 font-medium">
-            <li className="flex gap-4">
-              <Check size={20} className="text-zinc-500 mt-1 shrink-0 bg-zinc-100 rounded-full p-0.5" />
-              <div className="flex-1">
-                <strong className="text-zinc-900 block text-lg mb-1 tracking-tight">중철 복합 (Signature Duplicate) 정식 지원</strong>
-                <p className="text-zinc-600 leading-relaxed text-base">한 시트에 동일한 중철 제품을 여러 벌 배치하여 인쇄 효율을 극대화했습니다.</p>
+        <div className="space-y-3">
+          {historyData.map((h, i) => (
+            <div key={i} className={`bg-white border ${h.isLatest ? 'border-blue-200 shadow-sm' : 'border-zinc-200'} rounded-2xl p-4 transition-all hover:border-zinc-300`}>
+              <div className="flex items-center gap-3 mb-3 border-b border-zinc-50 pb-2">
+                <span className={`${h.isLatest ? 'bg-blue-600' : 'bg-zinc-600'} text-white font-black px-2.5 py-0.5 rounded-lg text-[10px] tracking-wide`}>
+                  {h.version}
+                </span>
+                <span className={`font-bold ${h.isLatest ? 'text-blue-900 text-sm' : 'text-zinc-800 text-xs'} tracking-tight`}>
+                  {h.title}
+                </span>
+                {h.date && <span className="ml-auto text-[9px] text-zinc-400 font-medium">{h.date}</span>}
               </div>
-            </li>
-            <li className="flex gap-4">
-              <Check size={20} className="text-zinc-500 mt-1 shrink-0 bg-zinc-100 rounded-full p-0.5" />
-              <div className="flex-1">
-                <strong className="text-zinc-900 block text-lg mb-1 tracking-tight">풀블리드 (Full Bleed) 레이아웃 추가</strong>
-                <p className="text-zinc-600 leading-relaxed text-base">무선제본 시 바깥쪽 도련 정렬을 최적화하여 제본 품질을 획기적으로 향상시켰습니다.</p>
-              </div>
-            </li>
-            <li className="flex gap-4">
-              <Check size={20} className="text-zinc-500 mt-1 shrink-0 bg-zinc-100 rounded-full p-0.5" />
-              <div className="flex-1">
-                <strong className="text-zinc-900 block text-lg mb-1 tracking-tight">파일명 자동 인쇄 (Job Info)</strong>
-                <p className="text-zinc-600 leading-relaxed text-base">상단 여백 남는 공간을 활용하여 원본 파일명을 자동으로 출력하는 편의 기능을 탑재했습니다.</p>
-              </div>
-            </li>
-          </ul>
+              
+              <ul className="space-y-2">
+                {h.highlights.map((hl, j) => (
+                  <li key={j} className="flex gap-3">
+                    <div className={`${h.isLatest ? 'bg-blue-50 text-blue-500' : 'bg-zinc-50 text-zinc-400'} p-0.5 rounded-full shrink-0 h-4 w-4 mt-0.5 flex items-center justify-center`}>
+                      <Check size={10} strokeWidth={3} />
+                    </div>
+                    <div className="flex-1">
+                      <strong className={`block ${h.isLatest ? 'text-zinc-900 text-xs' : 'text-zinc-700 text-[11px]'} mb-0.5`}>{hl.title}</strong>
+                      <p className={`text-zinc-500 leading-tight ${h.isLatest ? 'text-[11px]' : 'text-[10px]'}`}>{hl.content}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
         </div>
 
-        {/* 이전 버전 정보 */}
-        <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-6 flex flex-col items-center justify-center shadow-inner mt-8">
-          <Info size={32} className="text-zinc-500 mb-3" />
-          <span className="text-base font-medium text-zinc-400 text-center">이전 메이저 업데이트 정보(v1.0.0 ~ v3.6.0)는<br />바탕화면에 자동 생성되는 PDF 버전 기록 문서를 직접 확인해주세요.</span>
+        <div className="text-center pt-8 border-t border-zinc-100">
+          <p className="text-[10px] text-zinc-400 font-medium italic">
+            "EzImpo는 사용자의 목소리를 경청하며 매일 더 완벽한 툴로 성장하고 있습니다."
+          </p>
         </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   const renderSmartSettingGuide = () => (
     <div className="space-y-8 text-zinc-800 pb-8">
@@ -1499,6 +1580,14 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
                 <span>데이터 불러오기</span>
                 <input type="file" accept=".json" onChange={handleImportAiData} className="hidden" />
               </label>
+              <button
+                onClick={handleResetAiData}
+                className="flex items-center space-x-2 px-4 py-2 bg-red-900/50 hover:bg-red-900 text-red-100 rounded-xl text-xs font-bold transition-colors"
+                title="모든 학습 데이터를 지우고 공장 초기 상태로 되돌립니다."
+              >
+                <Trash2 size={14} />
+                <span>학습 초기화</span>
+              </button>
             </div>
           </div>
           <p className="text-zinc-400 text-xs leading-relaxed">

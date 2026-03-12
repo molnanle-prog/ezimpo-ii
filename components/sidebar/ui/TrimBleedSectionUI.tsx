@@ -12,8 +12,23 @@ interface TrimBleedSectionUIProps {
 }
 
 export const TrimBleedSectionUI: React.FC<TrimBleedSectionUIProps> = ({ settings, onSettingChange, isBindingMode, isSaddleStitchWithCreepAndGutter }) => {
+// [NEW] 원본 사이즈와 재단 사이즈 차이 감지 로직
+  const [isEditing, setIsEditing] = React.useState(false); // [NEW] 입력 중일 때는 경고를 숨기기 위한 상태
+
   const isCreepActive = settings.mode === ImpositionMode.SaddleStitch && (settings.creepMargin || 0) > 0;
   const isPerfectBinding = settings.mode === ImpositionMode.PerfectBinding;
+
+  const originalW = settings.originalSize?.width || 0;
+  const originalH = settings.originalSize?.height || 0;
+  const trimW = settings.trimWidth || 0;
+  const trimH = settings.trimHeight || 0;
+
+  // 15mm 이상 차이가 나면 경고 (정방향/역방향 모두 고려)
+  // [MOD] 입력 중(isEditing)일 때는 경고를 표시하지 않음
+  const isDiffLarge = !isEditing && originalW > 0 && (
+    (Math.abs(originalW - trimW) > 15 || Math.abs(originalH - trimH) > 15) &&
+    (Math.abs(originalH - trimW) > 15 || Math.abs(originalW - trimH) > 15)
+  );
 
   const handleSwapDimensions = () => {
     const currentW = settings.trimWidth;
@@ -23,7 +38,7 @@ export const TrimBleedSectionUI: React.FC<TrimBleedSectionUIProps> = ({ settings
   };
 
   return (
-    <section className={`p-[clamp(3px,0.5vh,8px)] rounded-lg border transition-all duration-300 ${isCreepActive ? 'bg-amber-900/20 border-amber-500/50 shadow-[0_0_15px_rgba(245,158,11,0.1)]' : 'bg-blue-900/10 border-blue-800/30'}`}>
+    <section className={`p-[clamp(3px,0.5vh,8px)] rounded-lg border transition-all duration-300 ${isDiffLarge ? 'bg-red-900/10 border-red-500/50 shadow-[0_0_15px_rgba(239,68,68,0.1)]' : (isCreepActive ? 'bg-amber-900/20 border-amber-500/50 shadow-[0_0_15px_rgba(245,158,11,0.1)]' : 'bg-blue-900/10 border-blue-800/30')}`}>
       <div className="flex items-center justify-between mb-[clamp(1px,0.3vh,4px)] px-0.5">
         <div className="flex items-center space-x-1.5 text-sky-400">
           <Scissors size={14} className="scale-[clamp(0.8,1vh,1)]" />
@@ -31,7 +46,13 @@ export const TrimBleedSectionUI: React.FC<TrimBleedSectionUIProps> = ({ settings
         </div>
 
         <div className="flex items-center space-x-2">
-          {isCreepActive && (
+          {isDiffLarge && (
+            <div className="flex items-center text-red-500 animate-pulse">
+              <AlertTriangle size={10} className="mr-1" />
+              <span className="text-[9px] font-black uppercase">차이 큼</span>
+            </div>
+          )}
+          {isCreepActive && !isDiffLarge && (
             <div className="flex items-center text-amber-500 animate-pulse">
               <AlertTriangle size={10} className="mr-1" />
               <span className="text-[9px] font-black uppercase">보정 활성</span>
@@ -50,32 +71,45 @@ export const TrimBleedSectionUI: React.FC<TrimBleedSectionUIProps> = ({ settings
 
       <div className="grid grid-cols-2 gap-1.5 mb-[clamp(2px,0.4vh,6px)]">
         <div>
-          <label className={`block text-[clamp(8px,1vh,10px)] mb-0.5 uppercase font-black tracking-tighter ${isCreepActive ? 'text-amber-200/50' : 'text-blue-200/70'}`}>재단 너비 (W)</label>
-          <div className={`flex items-stretch bg-zinc-900 border rounded-md h-[clamp(20px,2.8vh,30px)] overflow-hidden ${isCreepActive ? 'border-amber-700/50' : 'border-blue-700/50'}`}>
+          <label className={`block text-[clamp(8px,1vh,10px)] mb-0.5 uppercase font-black tracking-tighter ${isDiffLarge ? 'text-red-400' : (isCreepActive ? 'text-amber-200/50' : 'text-blue-200/70')}`}>재단 너비 (W)</label>
+          <div className={`flex items-stretch bg-zinc-900 border rounded-md h-[clamp(20px,2.8vh,30px)] overflow-hidden transition-all ${isDiffLarge ? 'border-red-500/80 ring-1 ring-red-500/30 animate-pulse-warning' : (isCreepActive ? 'border-amber-700/50' : 'border-blue-700/50')}`}>
             <DebouncedNumberInput
               className="w-full px-1 py-0 text-[clamp(11px,1.3vh,15px)] bg-transparent text-white outline-none font-bold text-right"
               value={settings.trimWidth}
               onChange={(val) => onSettingChange('trimWidth', val)}
+              onFocus={() => setIsEditing(true)}
+              onBlur={() => setIsEditing(false)}
             />
-            <div className={`px-1.5 flex items-center border-l ${isCreepActive ? 'bg-amber-900/20 border-amber-800/50' : 'bg-blue-900/20 border-blue-800/50'}`}>
+            <div className={`px-1.5 flex items-center border-l ${isDiffLarge ? 'bg-red-900/30 border-red-800/50' : (isCreepActive ? 'bg-amber-900/20 border-amber-800/50' : 'bg-blue-900/20 border-blue-800/50')}`}>
               <span className="text-[9px] text-zinc-500 font-bold">mm</span>
             </div>
           </div>
         </div>
         <div>
-          <label className={`block text-[clamp(8px,1vh,10px)] mb-0.5 uppercase font-black tracking-tighter ${isCreepActive ? 'text-amber-200/50' : 'text-blue-200/70'}`}>재단 높이 (H)</label>
-          <div className={`flex items-stretch bg-zinc-900 border rounded-md h-[clamp(20px,2.8vh,30px)] overflow-hidden ${isCreepActive ? 'border-amber-700/50' : 'border-blue-700/50'}`}>
+          <label className={`block text-[clamp(8px,1vh,10px)] mb-0.5 uppercase font-black tracking-tighter ${isDiffLarge ? 'text-red-400' : (isCreepActive ? 'text-amber-200/50' : 'text-blue-200/70')}`}>재단 높이 (H)</label>
+          <div className={`flex items-stretch bg-zinc-900 border rounded-md h-[clamp(20px,2.8vh,30px)] overflow-hidden transition-all ${isDiffLarge ? 'border-red-500/80 ring-1 ring-red-500/30 animate-pulse-warning' : (isCreepActive ? 'border-amber-700/50' : 'border-blue-700/50')}`}>
             <DebouncedNumberInput
               className="w-full px-1 py-0 text-[clamp(11px,1.3vh,15px)] bg-transparent text-white outline-none font-bold text-right"
               value={settings.trimHeight}
               onChange={(val) => onSettingChange('trimHeight', val)}
+              onFocus={() => setIsEditing(true)}
+              onBlur={() => setIsEditing(false)}
             />
-            <div className={`px-1.5 flex items-center border-l ${isCreepActive ? 'bg-amber-900/20 border-amber-800/50' : 'bg-blue-900/20 border-blue-800/50'}`}>
+            <div className={`px-1.5 flex items-center border-l ${isDiffLarge ? 'bg-red-900/30 border-red-800/50' : (isCreepActive ? 'bg-amber-900/20 border-amber-800/50' : 'bg-blue-900/20 border-blue-800/50')}`}>
               <span className="text-[9px] text-zinc-500 font-bold">mm</span>
             </div>
           </div>
         </div>
       </div>
+
+      {isDiffLarge && (
+        <div className="mb-[clamp(2px,0.4vh,6px)] p-1.5 bg-red-950/40 border border-red-500/40 rounded-md text-[9.5px] flex items-center space-x-1.5 text-red-300 animate-in slide-in-from-top-1 duration-300">
+          <AlertTriangle size={12} className="shrink-0 text-red-500" />
+          <p className="font-medium leading-none">
+            원본({originalW}x{originalH})과 차이가 큽니다. 재단 사이즈를 확인하세요.
+          </p>
+        </div>
+      )}
 
       <div className="flex items-center justify-between px-0.5">
         {/* Bleed Group */}

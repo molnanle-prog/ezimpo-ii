@@ -19,17 +19,23 @@ const getAppVersion = () => {
         } catch (e) { }
     }
 
-    // 2. Try reading package.json from app root (Production/Dev fallback)
+    // 2. Try reading package.json from app root
     try {
         const appPath = app ? app.getAppPath() : process.cwd();
-        const pkgPath = path.join(appPath, 'package.json');
+        let pkgPath = path.join(appPath, 'package.json');
+        
+        // If not found in appPath, try one level up (common in some dev structures)
+        if (!fs.existsSync(pkgPath)) {
+            pkgPath = path.join(path.dirname(appPath), 'package.json');
+        }
+
         if (fs.existsSync(pkgPath)) {
             const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
             if (pkg.version) return pkg.version;
         }
     } catch (e) { }
 
-    return "0.0.0"; // Should not reach here in production
+    return "3.6.1"; // Default for this build
 };
 
 let machineIdCache = null; // [PERFORMANCE] In-memory cache for the machine ID
@@ -192,6 +198,7 @@ const activateLicense = async (inputKey, companyName, userName, pin, contact) =>
     params.append('machineId', currentHwid);
     params.append('progName', progName);
     params.append('progVer', progVer);
+    params.append('version', progVer); // [NEW] Alias to ensure server identifies version correctly
     params.append('token', "EzImpo_Secure_Handshake_Token_v3_X9Z");
     params.append('_t', Date.now().toString());
 
@@ -263,6 +270,7 @@ const checkStatusAndVersion = async (key) => {
     params.append('machineId', currentHwid);
     params.append('progName', progName);
     params.append('progVer', progVer);
+    params.append('version', progVer); // [NEW] Alias to ensure server updates License table version
     params.append('token', "EzImpo_Secure_Handshake_Token_v3_X9Z");
     params.append('_t', Date.now().toString());
 
@@ -311,6 +319,7 @@ const requestPurchase = async (company, depositor, contact) => {
     params.append('machineId', currentHwid);
     params.append('progName', progName);
     params.append('progVer', progVer);
+    params.append('version', progVer); // [NEW] Alias
     params.append('token', "EzImpo_Secure_Handshake_Token_v3_X9Z");
     params.append('_t', Date.now().toString());
 
@@ -362,7 +371,20 @@ const sendBeacon = async () => {
         params.append('contact', "");
         params.append('status', status);
         params.append('progVer', appVersion);
+        params.append('version', appVersion); // [NEW] Alias to ensure server updates License table
         params.append('progName', progName);
+
+        // [NEW] If licensed, try to include the key so 'log_startup' can update the License table too
+        if (isInstalled) {
+            try {
+                const fileContent = fs.readFileSync(filePath, 'utf8');
+                const fileObj = JSON.parse(fileContent);
+                const decryptedData = decrypt(fileObj.data);
+                if (decryptedData && decryptedData.key) {
+                    params.append('key', decryptedData.key);
+                }
+            } catch (ee) { }
+        }
         params.append('_t', Date.now().toString());
 
         if (process.env.NODE_ENV === 'development') {

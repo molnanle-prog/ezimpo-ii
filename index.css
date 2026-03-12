@@ -55,3 +55,14 @@ body {
         display: none !important;
     }
 }
+
+/* Pulsing Warning Animation for Trim Size */
+@keyframes pulse-warning {
+  0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.4); border-color: rgba(239, 68, 68, 0.5); }
+  70% { box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); border-color: rgba(239, 68, 68, 1); }
+  100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); border-color: rgba(239, 68, 68, 0.5); }
+}
+
+.animate-pulse-warning {
+  animation: pulse-warning 1.5s infinite;
+}
