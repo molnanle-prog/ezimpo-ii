@@ -247,15 +247,24 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             const logicalTotalPages = jobSettings.twoPageLayoutMode ? Math.ceil(jobSettings.sourcePageCount / 2) : jobSettings.sourcePageCount;
             const settings = { ...jobSettings, ...uiState, currentSheet: offsetSheet, totalPageCount: logicalTotalPages };
 
-            const layout = generateSheetLayout(settings, new Map());
+            // [Zero-Metadata Mixed Size Support]
+            // pageImageUrls에서 개별 페이지의 mm 단위 크기 정보를 추출하여 레이아웃 엔진에 전달합니다.
+            const pageDimensions: Record<number, { width: number; height: number }> = {};
+            const ptToMm = 25.4 / 72;
+            Object.entries(pageImageUrls).forEach(([pNum, info]) => {
+                pageDimensions[Number(pNum)] = {
+                    width: info.width * ptToMm,
+                    height: info.height * ptToMm
+                };
+            });
+
+            const layout = generateSheetLayout(settings, pageDimensions);
             if (!layout) return '';
             const { paperWidth, paperHeight, slots } = layout;
-            const { numbering, pageNumbering, showBleedMarks, showCropMarks, showJobInfo, bleed, cropMarkOffset, contentRotation } = settings;
-            const ptToMm = 25.4 / 72;
+            const { numbering, pageNumbering, showBleedMarks, showCropMarks, showJobInfo, bleed, cropMarkOffset } = settings;
             const excludedPages = parsePageRange(pageNumbering.excludePages);
 
             let s = ``;
-
             const paperFillColor = '#fff';
 
             s += `<rect x="3" y="3" width="${paperWidth}" height="${paperHeight}" fill="#000" opacity="0.2" />`;
@@ -280,29 +289,30 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             if (showJobInfo && uiState.currentSheet % 2 !== 0 && fileName) {
                 const textX = 40;
                 const textY = 6.5;
-
                 const hasCollision = slots.some(slot => {
                     const { x, y, width, height } = slot.trimBox;
                     return (textX >= x && textX <= x + width && textY >= y && textY <= y + height);
                 });
-
                 if (!hasCollision) {
                     const jobText = `작업명 : ${fileName.replace(/\.pdf$/i, '')}`;
                     s += `<text x="${textX}" y="${textY}" font-family="sans-serif" font-size="3.5" fill="#000">${jobText}</text>`;
                 }
             }
 
-            s += `<g text-rendering="geometricPrecision">`;
             slots.forEach((slot, idx) => {
-                const { trimBox, bleedClipBox, contentBox, isRotated, pageNumber, numberingValue, twoPageLayout, virtualPageNumber } = slot;
+                const { trimBox, bleedClipBox, contentBox, pageNumber, numberingValue, twoPageLayout, virtualPageNumber } = slot;
                 const clipId = `c-${idx}`;
                 s += `<clipPath id="${clipId}"><rect x="${bleedClipBox.x}" y="${bleedClipBox.y}" width="${bleedClipBox.width}" height="${bleedClipBox.height}" /></clipPath>`;
 
+                const finalRotation = (slot.rotation || 0) % 360;
                 const slotCenterX = trimBox.x + trimBox.width / 2;
                 const slotCenterY = trimBox.y + trimBox.height / 2;
-                const transform = isRotated ? `transform="rotate(180, ${slotCenterX}, ${slotCenterY})"` : '';
 
-                s += `<g clip-path="url(#${clipId})"><g ${transform}>`;
+                // [Zero-Metadata Single Source of Truth]
+                // 슬롯 전체를 그룹화하여 한꺼번에 회전시킵니다. (2P 및 단일 페이지 공용)
+                const groupTransform = finalRotation !== 0 ? `transform="rotate(${finalRotation}, ${slotCenterX}, ${slotCenterY})"` : '';
+
+                s += `<g clip-path="url(#${clipId})" ${groupTransform}>`;
 
                 if (pageNumber) {
                     if (twoPageLayout) {
@@ -325,174 +335,73 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                                 s += `<text x="${box.x + 10.5}" y="${box.y + 4.75}" font-size="3.5" fill="#000" text-anchor="middle" font-weight="bold">이미지변환</text>`;
                             }
                             s += `<text x="${box.x + box.width * 0.05}" y="${box.y + box.height * 0.05}" font-size="${Math.min(box.width, box.height) * 0.16}" fill="#fff" stroke="#000" stroke-width="0.3" font-weight="900" font-family="sans-serif" pointer-events="none" dominant-baseline="hanging">P${sourcePage}</text>`;
-                            if (settings.twoPageBorderEnabled) {
-                                let strokeColor = "#000";
-                                if (settings.twoPageBorderColor) {
-                                    const { c, m, y, k } = settings.twoPageBorderColor;
-                                    const r = Math.round(255 * (1 - c / 100) * (1 - k / 100));
-                                    const g = Math.round(255 * (1 - m / 100) * (1 - k / 100));
-                                    const b = Math.round(255 * (1 - y / 100) * (1 - k / 100));
-                                    strokeColor = `rgb(${r},${g},${b})`;
-                                }
-                                s += `<rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" fill="none" stroke="${strokeColor}" stroke-width="${Math.max(0.1, settings.twoPageBorderThickness)}" shape-rendering="geometricPrecision" />`;
-                            }
                         });
                     } else {
                         const pageInfo = pageImageUrls[pageNumber];
                         const imgUrl = pageInfo?.url;
-
-                        let wasAutoRotated = false;
-                        let finalRotation = (contentRotation || 0) % 360;
-
                         const baseW = pageInfo?.width ?? settings.originalSize?.width ?? 100;
                         const baseH = pageInfo?.height ?? settings.originalSize?.height ?? 100;
 
-                        const isImgLandscape = baseW > baseH;
-                        const isSlotLandscape = trimBox.width > trimBox.height;
-
-                        if (settings.enableAutoRotate && (isImgLandscape !== isSlotLandscape)) {
-                            // [FIX] C# 배포 엔진은 '단면 / 양면 (반복 배열)' 모드에서 기본적으로 90도 회전을 수행함.
-                            // 무선제본/중철제본에서는 시트 좌/우에 따라 헤드 방향을 동적으로 제어함.
-                            let addedRot = 90;
-                            // 무선제본/중철제본 등 스프레드 모드일 때의 회전 방향 보정 (기존 270도 유지)
-                            if (settings.mode === ImpositionMode.SaddleStitch || settings.mode === ImpositionMode.PerfectBinding) {
-                                addedRot = 270;
-                            }
-                            finalRotation = (finalRotation + addedRot) % 360;
-                            wasAutoRotated = true;
-                        }
-
                         if (imgUrl) {
-                            // [3대 조건 정책 체크] 내보내기와 동일하게 적용
-                            const isFacingPerfect = settings.mode === ImpositionMode.PerfectBinding && settings.twoPageLayoutMode;
-                            const meetPolicyActive = isFacingPerfect && isMixedOrientation && !settings.enableAutoRotate;
-
-                            const renderW = Math.max(0, (settings.contentScaleX && !isNaN(settings.contentScaleX) && settings.contentScaleX > 0) ? settings.contentScaleX : (baseW || 100));
-                            const renderH = Math.max(0, (settings.contentScaleY && !isNaN(settings.contentScaleY) && settings.contentScaleY > 0) ? settings.contentScaleY : (baseH || 100));
-
-                            const effectiveScale = (baseW > 0 && !isNaN(baseW)) ? (renderW / baseW) : 1;
-                            const safeScaleStr = isFinite(effectiveScale) ? effectiveScale.toFixed(3) : "1.000";
-
-                            const cx = (trimBox.x || 0) + (trimBox.width || 0) / 2;
-                            const cy = (trimBox.y || 0) + (trimBox.height || 0) / 2;
-
                             const isUserScale = settings.isContentScaleUserDefined === true;
+                            let imgW = isUserScale ? (settings.contentScaleX || baseW) : baseW;
+                            let imgH = isUserScale ? (settings.contentScaleY || baseH) : baseH;
 
-                            let imgW = baseW;
-                            let imgH = baseH;
-
-                            if (isUserScale) {
-                                imgW = renderW;
-                                imgH = renderH;
-                            } else {
-                                if (meetPolicyActive) {
-                                    // 정책 해당 시에만 "Meet" (자동 줄임) 작동
-                                    if (wasAutoRotated) {
-                                        const scale = Math.min(trimBox.width / baseH, trimBox.height / baseW);
-                                        imgW = baseW * scale;
-                                        imgH = baseH * scale;
-                                    } else {
-                                        const scale = Math.min(trimBox.width / baseW, trimBox.height / baseH);
-                                        imgW = baseW * scale;
-                                        imgH = baseH * scale;
-                                    }
-                                } else {
-                                    // 그 외 모든 경우(낱장반복 등)는 100% 크기 유지 (절대 줄이지 않음)
-                                    imgW = baseW;
-                                    imgH = baseH;
-                                }
+                            if (!isUserScale) {
+                                // 그룹 회전이 적용되므로 가로/세로 방향을 따로 바꿀 필요 없이 정점 기준 contain만 계산
+                                const scale = Math.min(trimBox.width / baseW, trimBox.height / baseH, 1.0);
+                                imgW = baseW * scale;
+                                imgH = baseH * scale;
                             }
 
-                            const x = cx - imgW / 2;
-                            const y = cy - imgH / 2;
-
-                            let transformAttr = '';
-                            if (finalRotation !== 0) {
-                                transformAttr = `rotate(${finalRotation}, ${cx}, ${cy})`;
-                            }
-
-                            const isRatioLocked = settings.keepRatio !== false;
-                            // [POLICY] 정책 미해당 시 100% 출력을 위해 meet 대신 none 사용 가능성 열어둠
-                            const preserveAspectRatioValue = meetPolicyActive ? (isRatioLocked ? 'xMidYMid meet' : 'none') : 'none';
-
-                            const safeX = isNaN(x) ? 0 : x;
-                            const safeY = isNaN(y) ? 0 : y;
-                            const safeW = isNaN(imgW) ? 0 : imgW;
-                            const safeH = isNaN(imgH) ? 0 : imgH;
+                            const x = slotCenterX - imgW / 2;
+                            const y = slotCenterY - imgH / 2;
 
                             s += `<image 
                                 class="preview-img" 
-                                data-scale="${safeScaleStr}"
                                 href="${imgUrl}" 
-                                x="${safeX}" 
-                                y="${safeY}" 
-                                width="${safeW}" 
-                                height="${safeH}" 
-                                transform="${transformAttr}" 
-                                preserveAspectRatio="${preserveAspectRatioValue}" 
+                                x="${x.toFixed(3)}" 
+                                y="${y.toFixed(3)}" 
+                                width="${imgW.toFixed(3)}" 
+                                height="${imgH.toFixed(3)}" 
+                                preserveAspectRatio="none" 
                               />`;
                         } else {
-                            s += `<rect x="${contentBox.x}" y="${contentBox.y}" width="${contentBox.width}" height="${contentBox.height}" fill="${isRotated ? '#4c0519' : '#18181b'}" opacity="0.6" />`;
+                            s += `<rect x="${contentBox.x}" y="${contentBox.y}" width="${contentBox.width}" height="${contentBox.height}" fill="#18181b" opacity="0.6" />`;
                             if (hasFile) s += `<circle cx="${contentBox.x + contentBox.width / 2}" cy="${contentBox.y + contentBox.height / 2}" r="5" fill="#3b82f6" class="animate-pulse"/>`;
                         }
 
-                        let indY = 1.5;
                         if (rasterizedPages.includes(pageNumber)) {
-                            s += `<rect x="${trimBox.x + 1.5}" y="${trimBox.y + indY}" width="22" height="7.5" rx="0.5" fill="#f59e0b" stroke="#000" stroke-width="0.2"/>`;
-                            s += `<text x="${trimBox.x + 12.5}" y="${trimBox.y + indY + 4}" font-size="4.5" fill="#000" text-anchor="middle" font-weight="bold">이미지변환</text>`;
-                            indY += 9;
-                        }
-                        if (wasAutoRotated) {
-                            const badgeColor = settings.enableAutoRotate ? "#4f46e5" : "#e11d48";
-                            const badgeText = settings.enableAutoRotate ? "자동회전" : "강제회전";
-                            s += `<rect x="${trimBox.x + 1.5}" y="${trimBox.y + indY}" width="22" height="7.5" rx="0.5" fill="${badgeColor}" stroke="#000" stroke-width="0.2"/>`;
-                            s += `<text x="${trimBox.x + 12.5}" y="${trimBox.y + indY + 4}" font-size="4.5" fill="#fff" text-anchor="middle" font-weight="bold">${badgeText}</text>`;
+                            s += `<rect x="${trimBox.x + 1.5}" y="${trimBox.y + 1.5}" width="22" height="7.5" rx="0.5" fill="#f59e0b" stroke="#000" stroke-width="0.2"/>`;
+                            s += `<text x="${trimBox.x + 12.5}" y="${trimBox.y + 5.5}" font-size="4.5" fill="#000" text-anchor="middle" font-weight="bold">이미지변환</text>`;
                         }
 
                         const label = (settings.mode === ImpositionMode.StepAndRepeat || settings.mode === ImpositionMode.PerfectBinding) ? `P${pageNumber} (#${idx + 1})` : `P${pageNumber}`;
                         s += `<text x="${trimBox.x + trimBox.width * 0.05}" y="${trimBox.y + trimBox.height * 0.05}" font-size="${Math.min(trimBox.width, trimBox.height) * 0.15}" fill="#fff" stroke="#000" stroke-width="0.3" font-weight="900" font-family="sans-serif" pointer-events="none" dominant-baseline="hanging">${label}</text>`;
                     }
-                } else {
-                    if (!hasFile) {
-                        s += `<rect x="${trimBox.x}" y="${trimBox.y}" width="${trimBox.width}" height="${trimBox.height}" fill="#e5e7eb" shape-rendering="crispEdges" />`;
-                    } else {
-                        const cx = trimBox.x + trimBox.width / 2;
-                        const cy = trimBox.y + trimBox.height / 2;
-                        const minDim = Math.min(trimBox.width, trimBox.height);
-
-                        s += `<rect x="${trimBox.x}" y="${trimBox.y}" width="${trimBox.width}" height="${trimBox.height}" fill="#fff1f2" stroke="#fda4af" stroke-width="1" />`;
-
-                        s += `<g stroke="#fecdd3" stroke-width="3">`;
-                        s += `<line x="${trimBox.x}" y1="${trimBox.y}" x2="${trimBox.x + trimBox.width}" y2="${trimBox.y + trimBox.height}" />`;
-                        s += `<line x="${trimBox.x + trimBox.width}" y1="${trimBox.y}" x2="${trimBox.x}" y2="${trimBox.y + trimBox.height}" />`;
-                        s += `</g>`;
-
-                        s += `<text x="${cx}" y="${cy}" text-anchor="middle" font-family="sans-serif">
-                            <tspan x="${cx}" dy="-0.2em" font-size="${minDim * 0.13}" font-weight="900" fill="#e11d48">빈 페이지</tspan>
-                            <tspan x="${cx}" dy="1.4em" font-size="${minDim * 0.09}" font-weight="bold" fill="#fb7185">(자동 삽입)</tspan>
-                          </text>`;
-
-                        if (virtualPageNumber) {
-                            s += `<text x="${trimBox.x + trimBox.width * 0.05}" y="${trimBox.y + trimBox.height * 0.05}" font-size="${Math.min(trimBox.width, trimBox.height) * 0.15}" fill="#fb7185" stroke="#fff" stroke-width="0.3" font-weight="900" font-family="sans-serif" pointer-events="none" dominant-baseline="hanging">P${virtualPageNumber}</text>`;
-                        }
+                } else if (hasFile) {
+                    const cx = trimBox.x + trimBox.width / 2;
+                    const cy = trimBox.y + trimBox.height / 2;
+                    const minDim = Math.min(trimBox.width, trimBox.height);
+                    s += `<rect x="${trimBox.x}" y="${trimBox.y}" width="${trimBox.width}" height="${trimBox.height}" fill="#fff1f2" stroke="#fda4af" stroke-width="1" />`;
+                    s += `<g stroke="#fecdd3" stroke-width="3"><line x1="${trimBox.x}" y1="${trimBox.y}" x2="${trimBox.x + trimBox.width}" y2="${trimBox.y + trimBox.height}" /><line x1="${trimBox.x + trimBox.width}" y1="${trimBox.y}" x2="${trimBox.x}" y2="${trimBox.y + trimBox.height}" /></g>`;
+                    s += `<text x="${cx}" y="${cy}" text-anchor="middle" font-family="sans-serif"><tspan x="${cx}" dy="-0.2em" font-size="${minDim * 0.13}" font-weight="900" fill="#e11d48">빈 페이지</tspan><tspan x="${cx}" dy="1.4em" font-size="${minDim * 0.09}" font-weight="bold" fill="#fb7185">(자동 삽입)</tspan></text>`;
+                    if (virtualPageNumber) {
+                        s += `<text x="${trimBox.x + trimBox.width * 0.05}" y="${trimBox.y + trimBox.height * 0.05}" font-size="${minDim * 0.15}" fill="#fb7185" stroke="#fff" stroke-width="0.3" font-weight="900" font-family="sans-serif" pointer-events="none" dominant-baseline="hanging">P${virtualPageNumber}</text>`;
                     }
+                } else {
+                    s += `<rect x="${trimBox.x}" y="${trimBox.y}" width="${trimBox.width}" height="${trimBox.height}" fill="#e5e7eb" shape-rendering="crispEdges" />`;
                 }
 
                 if (pageNumbering.enabled && pageNumber && !excludedPages.has(pageNumber)) {
                     const logicalIndex = (settings.mode === ImpositionMode.StepAndRepeat ? offsetSheet : pageNumber);
-                    const startAt = pageNumbering.startAtPage || 1;
-                    if (logicalIndex >= startAt) {
-                        const dispNum = (logicalIndex - startAt) + (pageNumbering.pageStartingNumber || 1);
-
-                        let formatToUse = pageNumbering.format;
-                        if (dispNum % 2 === 0 && pageNumbering.formatEven && pageNumbering.formatEven.trim() !== '') {
-                            formatToUse = pageNumbering.formatEven;
-                        }
-
+                    if (logicalIndex >= (pageNumbering.startAtPage || 1)) {
+                        const dispNum = (logicalIndex - (pageNumbering.startAtPage || 1)) + (pageNumbering.pageStartingNumber || 1);
+                        const formatToUse = (dispNum % 2 === 0 && pageNumbering.formatEven) ? pageNumbering.formatEven : pageNumbering.format;
                         const txt = formatToUse.replace(/{page}/g, String(dispNum)).replace(/{total}/g, String(settings.sourcePageCount));
                         const fs = pageNumbering.fontSize * ptToMm;
                         const pos = pageNumbering.position;
-                        let px = trimBox.x + trimBox.width / 2;
+                        let px = slotCenterX;
                         let py = pos.includes('top') ? trimBox.y + pageNumbering.offsetY : trimBox.y + trimBox.height - pageNumbering.offsetY;
                         let align = 'middle';
                         const isRight = pageNumber % 2 !== 0;
@@ -510,17 +419,14 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                         if (p.enabled) {
                             const tx = slotCenterX + p.x;
                             const ty = slotCenterY + p.y;
-                            const scaleX = (numbering.fontScale || 100) / 100;
                             const fs = (p.fontSize || numbering.fontSize) * ptToMm;
-                            const anc = p.align === 'L' ? 'start' : (p.align === 'R' ? 'end' : 'middle');
-                            const boldStyle = numbering.bold ? `stroke="rgb(${r},${g},${b})" stroke-width="${(fs * 0.02).toFixed(4)}"` : '';
-                            s += `<g transform="translate(${tx}, ${ty}) rotate(${p.rotation || 0}) scale(${scaleX}, 1)">
-                                <text x="0" y="0" font-family="'${numbering.fontFamily}'" font-size="${fs.toFixed(4)}" fill="rgb(${r},${g},${b})" font-weight="${numbering.bold ? 'bold' : 'normal'}" text-anchor="${anc}" dominant-baseline="central" pointer-events="none" ${boldStyle}>${nStr}</text>
+                            s += `<g transform="translate(${tx}, ${ty}) rotate(${p.rotation || 0}) scale(${(numbering.fontScale || 100) / 100}, 1)">
+                                <text x="0" y="0" font-family="'${numbering.fontFamily}'" font-size="${fs.toFixed(4)}" fill="rgb(${r},${g},${b})" font-weight="${numbering.bold ? 'bold' : 'normal'}" text-anchor="${p.align === 'L' ? 'start' : (p.align === 'R' ? 'end' : 'middle')}" dominant-baseline="central" pointer-events="none">${nStr}</text>
                               </g>`;
                         }
                     });
                 }
-                s += `</g></g>`;
+                s += `</g>`; // End of rotating group
 
                 if (uiState.currentSheet === 1 && idx === 0 && twoPageLayout) {
                     s += getTwoPageDimensionGuideSvg(jobSettings, slot);

@@ -470,7 +470,7 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                 outputPath: outputPath,
                 authToken: "EzImpo_Secure_Handshake_Token_v3_X9Z", // [SECURITY] 방어 토큰
                 contentRotation: 0, // [FIX] 개별 아이템에서 이미 계산됨 (중복 방지)
-                rotatePage1: settings ? (settings.rotatePage1 === true) : false,
+                rotatePage1: false, // [FIX] 프론트엔드(usePdfExport)에서 이미 180도 가산됨 (중복 방지)
                 autoRotate: false, // [FIX] 개별 아이템에서 이미 계산됨 (중복 방지)
                 impositionMode: settings ? settings.mode : 'STEP_AND_REPEAT',
                 fonts: fontAssetsPaths,

@@ -35,23 +35,26 @@ export const calculateCropMarkFlags = (
 
         if (mode === ImpositionMode.PerfectBinding && fullBleedMode) {
             // [NEW] 풀블리드 모드 전용 로직
-            // 외곽(종이 끝)은 재단선 숨김, 안쪽(책등)은 무조건 표시
+            // 기본 설계: 안쪽(Inside)은 재단선 표시(재단용), 바깥쪽(Outside)은 숨김(종이 끝)
+            // 하지만 페이지가 180도 회전(isRotated)되면 안쪽과 바깥쪽의 물리적 위치가 반전됩니다.
             if (isEvenCol) {
-                // 왼쪽 페이지: 왼쪽(외곽) 숨김, 오른쪽(책등) 표시
+                // 왼쪽 페이지 -> 기본: 왼쪽(Outside) 숨김, 오른쪽(Inside) 표시
                 sL = false;
                 sR = true;
             } else {
-                // 오른쪽 페이지: 왼쪽(책등) 표시, 오른쪽(외곽) 숨김
+                // 오른쪽 페이지 -> 기본: 왼쪽(Inside) 표시, 오른쪽(Outside) 숨김
                 sL = true;
                 sR = false;
             }
         } else {
-            // 기존 모드 (스프레드)
+            // 일반 스프레드 모드 (중앙 무재단 또는 제본 간격 존재)
             if (isEvenCol && c < cols - 1) { // 스프레드의 왼쪽 페이지인 경우
                 sL = (c === 0) || (gutterHorizontal > safeDist);
-                sR = false; // 안쪽(오른쪽) 재단선 표시 안함 (중앙 마크가 대신함)
+                // 책등 간격(bindingGutter)이 충분하면 표시, 아니면 숨김
+                sR = bindingGutter > safeDist;
             } else if (!isEvenCol) { // 스프레드의 오른쪽 페이지인 경우
-                sL = false; // 안쪽(왼쪽) 재단선 표시 안함
+                // 책등 간격(bindingGutter)이 충분하면 표시, 아니면 숨김
+                sL = bindingGutter > safeDist;
                 sR = (c === cols - 1) || (gutterHorizontal > safeDist);
             }
         }
@@ -62,5 +65,18 @@ export const calculateCropMarkFlags = (
         sR = c === cols - 1 || bindingGutter > safeDist;
     }
 
-    return { top: sT, bottom: sB, left: sL, right: sR };
+    const { top, bottom, left, right } = { top: sT, bottom: sB, left: sL, right: sR };
+
+    // [FIX] 만약 슬롯이 180도 회전(isRotated)된 상태라면, 재단선 플래그도 상하/좌우 반전되어야 합니다.
+    // 이는 '책등' 방향이 회전으로 인해 반대로 바뀌었을 때 재단선 숨김 로직을 정확하게 유지하기 위함입니다.
+    if (isRotated) {
+        return {
+            top: bottom,
+            bottom: top,
+            left: right,
+            right: left
+        };
+    }
+
+    return { top, bottom, left, right };
 };

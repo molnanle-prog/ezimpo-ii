@@ -3,6 +3,13 @@ import { PDFDocument, PDFName, PDFDict, PDFArray, PDFStream, rgb, degrees } from
 import type { PDFName as PDFNameClass } from 'pdf-lib';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 
+export interface SanitizeResult {
+    blob: Blob;
+    rasterizedPages: number[];
+    isProblematic: boolean;
+    rotationApplied: boolean;
+}
+
 // --- [Helper] Valid Content Check ---
 const hasValidContents = (pageNode: PDFDict, PDFNameRef: typeof PDFNameClass): boolean => {
     try {
@@ -25,7 +32,7 @@ const hasValidContents = (pageNode: PDFDict, PDFNameRef: typeof PDFNameClass): b
     } catch (e) { return false; }
 };
 
-// 이미지 래스터화 (손상된 페이지 복구용) - "Absolute Texture" 방식
+// 이미지 래스터화 (손상된 페이지 복구용) - "Zero-Metadata Baking" 방식
 const rasterizePageToDest = async (pdfJsDoc: PDFDocumentProxy, pageIdx: number, destDoc: PDFDocument, initialDpi: number, onStatusUpdate?: (msg: string) => void) => {
     let page;
     try {
@@ -33,24 +40,19 @@ const rasterizePageToDest = async (pdfJsDoc: PDFDocumentProxy, pageIdx: number, 
         let scale = initialDpi / 72.0;
         const CRASH_THRESHOLD_PIXELS = 120 * 1024 * 1024;
         
-        // 1. [절대적 원본 추출] 회전이 적용되지 않은 Raw Viewport를 가져옵니다.
-        // rotation: 0을 강제하여 PDF 내부의 회전 태그를 무시하고 실제 저장된 이미지 방향을 얻습니다.
-        const originalRotation = page.rotate; // 원본 회전값 백업 (예: 90)
+        const viewport = page.getViewport({ scale }); 
         
         try {
-            const baseViewport = page.getViewport({ scale: 1, rotation: 0 }); // rotation: 0 중요
-            const projectedPixels = (baseViewport.width * scale) * (baseViewport.height * scale);
+            const projectedPixels = (viewport.width) * (viewport.height);
             if (projectedPixels > CRASH_THRESHOLD_PIXELS) {
                 const ratio = Math.sqrt(CRASH_THRESHOLD_PIXELS / projectedPixels);
                 scale *= ratio;
-                onStatusUpdate?.(`초대형 페이지(${pageIdx + 1}p) 해상도 자동 조정.`);
             }
         } catch (e) {}
 
-        const viewport = page.getViewport({ scale, rotation: 0 }); // rotation: 0 강제
-        
-        const width = Math.floor(viewport.width);
-        const height = Math.floor(viewport.height);
+        const finalVp = page.getViewport({ scale });
+        const width = Math.floor(finalVp.width);
+        const height = Math.floor(finalVp.height);
 
         const canvas = document.createElement('canvas');
         canvas.width = width;
@@ -60,7 +62,7 @@ const rasterizePageToDest = async (pdfJsDoc: PDFDocumentProxy, pageIdx: number, 
 
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, width, height);
-        await page.render({ canvasContext: ctx, viewport }).promise;
+        await page.render({ canvasContext: ctx, viewport: finalVp }).promise;
         
         const blob = await new Promise<Blob|null>(res => canvas.toBlob(res, 'image/jpeg', 0.85));
         if(!blob) throw new Error("Blob failed");
@@ -68,19 +70,12 @@ const rasterizePageToDest = async (pdfJsDoc: PDFDocumentProxy, pageIdx: number, 
         const buffer = await blob.arrayBuffer();
         const jpgImage = await destDoc.embedJpg(buffer);
         
-        // 2. [페이지 생성] 원본(Raw) 크기로 페이지를 만듭니다.
-        const pdfPageWidth = viewport.width / scale;
-        const pdfPageHeight = viewport.height / scale;
+        const pdfPageWidth = finalVp.width / scale;
+        const pdfPageHeight = finalVp.height / scale;
         const newPage = destDoc.addPage([pdfPageWidth, pdfPageHeight]);
 
-        // 3. [텍스처 부착] 이미지를 그대로 그립니다. (회전 없음)
         newPage.drawImage(jpgImage, { x: 0, y: 0, width: pdfPageWidth, height: pdfPageHeight });
         
-        // 4. [회전 태그 복구] 원본에 있던 회전값을 메타데이터로 붙여줍니다.
-        // 이렇게 하면 뷰어는 회전된 상태로 보여주지만, 실제 데이터는 회전되지 않은 상태로 유지되어
-        // 나중에 "회전 끄기" 기능을 사용할 수 있게 됩니다.
-        newPage.setRotation(degrees(originalRotation));
-
         canvas.width = 0; canvas.height = 0;
     } catch (e) {
         console.error(`Rasterize failed on p${pageIdx + 1}:`, e);
@@ -94,8 +89,8 @@ export const sanitizePdf = async (
   originalBuffer: ArrayBuffer, 
   pdfjs: any,
   onStatusUpdate: (msg: string) => void,
-  pdfjsPaths: { cMapUrl: string; standardFontDataUrl: string }
-): Promise<{ blob: Blob; rasterizedPages: number[]; isProblematic: boolean }> => {
+  pdfjsPaths: { workerSrc: string; cMapUrl: string; cMapPacked: boolean; standardFontDataUrl: string }
+): Promise<SanitizeResult> => {
     
     onStatusUpdate('문서 로드 및 기본 구조 진단...');
     let uint8Original: Uint8Array | null = new Uint8Array(originalBuffer);
@@ -118,30 +113,28 @@ export const sanitizePdf = async (
         srcDoc = await PDFDocument.load(cleanBuffer, { ignoreEncryption: true });
     } catch (e) {
         console.warn("PDF-Lib load failed (Critical):", e);
-        return { blob: new Blob([cleanBuffer], { type: 'application/pdf' }), rasterizedPages: [], isProblematic: true };
+        return { blob: new Blob([cleanBuffer as any], { type: 'application/pdf' }), rasterizedPages: [], isProblematic: true, rotationApplied: false };
     }
 
     const pageCount = srcDoc.getPageCount();
     if (pageCount === 0) {
-        return { blob: new Blob([cleanBuffer], { type: 'application/pdf' }), rasterizedPages: [], isProblematic: true };
+        return { blob: new Blob([cleanBuffer as any], { type: 'application/pdf' }), rasterizedPages: [], isProblematic: true, rotationApplied: false };
     }
 
-    // ========================================================================
-    // [전략: 원본 보존 최우선]
-    // 1. copyPages를 사용하여 가능한 모든 페이지를 원본 그대로(회전값 포함) 가져옵니다.
-    // 2. 오류가 있는 페이지만 선별적으로 래스터화하되, 위에서 정의한 '비파괴적 방식'을 사용합니다.
-    // ========================================================================
-    
-    onStatusUpdate('PDF 페이지 구조 복제 및 무결성 확보...');
+    onStatusUpdate('PDF 벡터 정규화 및 회전 메타데이터 청소 중...');
     const docDest = await PDFDocument.create();
     const rasterizedPages: number[] = [];
     const badPages = new Set<number>();
+    let rotationApplied = false;
 
-    // 1. 컨텐츠 유효성 검사
-    const pages = srcDoc.getPages();
+    // 1. 컨텐츠 유효성 상세 검사 및 회전 여부 감지
+    const sourcePages = srcDoc.getPages();
     for(let i=0; i<pageCount; i++) {
+        const page = sourcePages[i];
+        if (page.getRotation().angle !== 0) rotationApplied = true;
+        
         try {
-            if (!hasValidContents(pages[i].node, PDFName)) {
+            if (!hasValidContents(page.node, PDFName)) {
                 badPages.add(i);
             }
         } catch (e) { 
@@ -149,69 +142,72 @@ export const sanitizePdf = async (
         }
     }
 
-    // 2. 정상 페이지 일괄 복제 (Bulk Copy)
+    // 2. 전수 정규화 루프 (Embedding & Normalization)
+    let pdfJsDoc: PDFDocumentProxy | null = null;
     try {
-        const allIndices = srcDoc.getPageIndices();
-        const validIndices = allIndices.filter(i => !badPages.has(i));
-        
-        if (validIndices.length > 0) {
-            const copiedPages = await docDest.copyPages(srcDoc, validIndices);
-            
-            let copyPtr = 0;
-            for (let i = 0; i < pageCount; i++) {
-                if (badPages.has(i)) {
-                    continue; // 불량 페이지는 건너뜀 (나중에 채움)
-                } else {
-                    docDest.addPage(copiedPages[copyPtr]);
-                    copyPtr++;
+        for (let i = 0; i < pageCount; i++) {
+            const srcPage = sourcePages[i];
+            const rotation = srcPage.getRotation().angle;
+            const size = srcPage.getSize();
+
+            if (badPages.has(i)) {
+                // [CASE A] 손상/오류 페이지 -> 300dpi 이미지 복구
+                if (!pdfJsDoc) {
+                    pdfJsDoc = await pdfjs.getDocument({ 
+                        data: cleanBuffer, 
+                        disableRange: true, disableStream: true,
+                        cMapUrl: pdfjsPaths.cMapUrl, cMapPacked: true, standardFontDataUrl: pdfjsPaths.standardFontDataUrl,
+                    }).promise;
                 }
-            }
-        }
-    } catch (copyError) {
-        console.warn("Bulk copy failed, falling back to manual embedding.", copyError);
-        return { blob: new Blob([cleanBuffer], { type: 'application/pdf' }), rasterizedPages: [], isProblematic: true };
-    }
-
-    // 3. 불량 페이지 복구 (이미지 변환)
-    if (badPages.size > 0) {
-        onStatusUpdate('손상된 페이지 이미지 복구 중...');
-        let pdfJsDoc: PDFDocumentProxy | null = null;
-        try {
-            pdfJsDoc = await pdfjs.getDocument({ 
-                data: cleanBuffer, 
-                disableRange: true, disableStream: true,
-                cMapUrl: pdfjsPaths.cMapUrl, cMapPacked: true, standardFontDataUrl: pdfjsPaths.standardFontDataUrl,
-            }).promise;
-
-            // 순서 재조합을 위해 새로운 문서 생성
-            const finalDoc = await PDFDocument.create();
-            const goodPages = await finalDoc.copyPages(docDest, docDest.getPageIndices());
-            let goodPtr = 0;
-
-            for (let i = 0; i < pageCount; i++) {
-                if (badPages.has(i)) {
-                    // [핵심] 래스터화 시에도 회전 정보를 분리하여 저장
-                    await rasterizePageToDest(pdfJsDoc, i, finalDoc, 300, onStatusUpdate);
+                if (pdfJsDoc) {
+                    await rasterizePageToDest(pdfJsDoc, i, docDest, 300, onStatusUpdate);
                     rasterizedPages.push(i + 1);
-                } else {
-                    if (goodPtr < goodPages.length) {
-                        finalDoc.addPage(goodPages[goodPtr]);
-                        goodPtr++;
-                    }
                 }
+            } else {
+                // [CASE B] 정상 페이지 -> 벡터 정규화 (품질 유지)
+                const [embedded] = await docDest.embedPages([srcPage]);
+                
+                // 시각적 크기 (회전이 이미 계산된 결과)
+                const visualSize = srcPage.getSize();
+                // 물리적 원본 크기 (MediaBox 기준)
+                const mediaBox = srcPage.getMediaBox();
+                const physWidth = mediaBox.width;
+                const physHeight = mediaBox.height;
+                
+                // 1. 새 페이지는 회전 없이 '보이는 크기' 그대로 물리적 대지를 생성 (Zero-Metadata Artboard)
+                const newPage = docDest.addPage([visualSize.width, visualSize.height]);
+                
+                // 2. 물리적 좌표계 재배치 (Baking)
+                // pdf-lib drawPage의 rotate는 '반시계'이며, PDF /Rotate는 '시계' 방향이므로 음수 처리.
+                const angle = (rotation % 360 + 360) % 360;
+                let x = 0, y = 0;
+
+                // [중요: 대지 정합성 계산식]
+                // 내용을 돌렸을 때 바운딩 박스가 음수 영역으로 나가는 것을 방지하기 위해 정교하게 이동시킵니다.
+                if (angle === 90) {
+                    x = 0; y = physWidth; // 시계방향 90도 시 원점은 y축으로 원본 너비만큼 이동
+                } else if (angle === 180) {
+                    x = physWidth; y = physHeight;
+                } else if (angle === 270) {
+                    x = physHeight; y = 0;
+                }
+
+                newPage.drawPage(embedded, {
+                    x, y,
+                    rotate: degrees(-rotation),
+                });
             }
-            const saved = await finalDoc.save({ useObjectStreams: false });
-            return { blob: new Blob([saved], { type: 'application/pdf' }), rasterizedPages, isProblematic: false };
-
-        } catch (e) {
-            console.error("Recovery failed", e);
         }
-    }
 
-    try {
+        if (pdfJsDoc) await pdfJsDoc.destroy();
+
+        onStatusUpdate('최종 데이터 무결성 검증 및 저장 중...');
         const finalBytes = await docDest.save({ useObjectStreams: false });
-        return { blob: new Blob([finalBytes], { type: 'application/pdf' }), rasterizedPages, isProblematic: false };
-    } catch (saveError) {
-        return { blob: new Blob([cleanBuffer], { type: 'application/pdf' }), rasterizedPages: [], isProblematic: true };
+        // [IMPORTANT] use as any for BlobPart compatibility with Uint8Array in some environments
+        return { blob: new Blob([finalBytes as any], { type: 'application/pdf' }), rasterizedPages, isProblematic: false, rotationApplied };
+
+    } catch (err: any) {
+        console.error("Critical Normalization Failed:", err);
+        return { blob: new Blob([cleanBuffer as any], { type: 'application/pdf' }), rasterizedPages, isProblematic: true, rotationApplied: false };
     }
 };

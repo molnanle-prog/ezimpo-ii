@@ -81,16 +81,29 @@ export const calculateSheetContext = (settings: JobSettings & UIState): SheetCon
 
     const isBackSide = finalDoubleSided && (currentSheet % 2 === 0);
 
-    const isRotated90or270 = contentRotation === 90 || contentRotation === 270;
+    const isRotated90or270_manual = contentRotation === 90 || contentRotation === 270;
+    
+    // [Zero-Metadata Single Source of Truth Alignment]
+    // 자동 회전(AutoRotate)이 활성화된 경우, 원본 페이지와 슬롯의 방향이 다르면 90도 회전이 추가로 발생합니다.
+    // 이 회전까지 고려하여 targetWidth/Height를 스왑해야 contentBox 가이드가 정확하게 보입니다.
+    let autoRotateSwap = false;
+    if (settings.enableAutoRotate && originalSize) {
+        const isPageLandscape = originalSize.width > originalSize.height;
+        const isSlotLandscape = trimWidth > trimHeight;
+        if (isPageLandscape !== isSlotLandscape) {
+            autoRotateSwap = true;
+        }
+    }
+
+    // 수동 회전과 자동 회전의 합계가 90/270도인지 확인 (배타적 논리합 개념)
+    const totalSwap = isRotated90or270_manual !== autoRotateSwap;
 
     // [REFINED] Calculate target dimensions based on keepRatio setting
     let safeScaleX = (contentScaleX && !isNaN(contentScaleX) && contentScaleX > 0) ? contentScaleX : (trimWidth || 210);
     let safeScaleY = (contentScaleY && !isNaN(contentScaleY) && contentScaleY > 0) ? contentScaleY : (trimHeight || 297);
 
-    // If keepRatio is true (default), we should ensure the target dimensions match the original aspect ratio
-    // but usually the UI handles this. Here we ensure the contentBox is exactly what's requested.
-    const targetWidth = isRotated90or270 ? safeScaleY : safeScaleX;
-    const targetHeight = isRotated90or270 ? safeScaleX : safeScaleY;
+    const targetWidth = totalSwap ? safeScaleY : safeScaleX;
+    const targetHeight = totalSwap ? safeScaleX : safeScaleY;
 
     const rawSrcW = originalSize?.width || 210;
     const rawSrcH = originalSize?.height || 297;
@@ -123,15 +136,26 @@ export const calculateSheetContext = (settings: JobSettings & UIState): SheetCon
 /**
  * 특정 슬롯(행 r, 열 c)의 지오메트리를 계산합니다.
  */
-export const getSlotGeometry = (settings: JobSettings & UIState, context: SheetContext, r: number, c: number) => {
+export const getSlotGeometry = (
+    settings: JobSettings & UIState, 
+    context: SheetContext, 
+    r: number, 
+    c: number,
+    specificPageSize?: { width: number; height: number }
+) => {
     const {
         trimWidth, trimHeight, bleed, gutterHorizontal, bindingGutter, rotatePage1, mode, fullBleedMode, paperWidth
     } = settings;
 
     const {
         startX, startY, gutterVertical, isBackSide,
-        targetWidth, targetHeight, currentCreep, rows, cols
+        targetWidth: baseTargetW, targetHeight: baseTargetH, currentCreep, rows, cols
     } = context;
+
+    // [Zero-Metadata Mixed Size Support]
+    // 인자로 넘어온 specificPageSize가 있으면 그것을 사용하고, 없으면 context의 기본 크기를 사용합니다.
+    const pageSize = specificPageSize || { width: context.rawSrcW, height: context.rawSrcH };
+
 
     const isSpreadMode = mode === ImpositionMode.SaddleStitch || mode === ImpositionMode.PerfectBinding;
 
@@ -181,9 +205,23 @@ export const getSlotGeometry = (settings: JobSettings & UIState, context: SheetC
 
     const isEvenCol = c % 2 === 0;
 
-    // [NEW] 풀블리드 모드 시 회전 로직 반전 (Swap)
-    // 기존: isBackSide ? !isEvenCol : isEvenCol
-    // 풀블리드: (isBackSide ? !isEvenCol : isEvenCol)의 반대 -> isBackSide ? isEvenCol : !isEvenCol
+    // [Zero-Metadata Single Source of Truth Alignment]
+    // 자동 회전(AutoRotate)이 활성화된 경우, '해당 페이지'와 슬롯의 방향이 다르면 90도 회전이 발생합니다.
+    let autoRotateSwap = false;
+    if (settings.enableAutoRotate) {
+        const isPageLandscape = pageSize.width > pageSize.height;
+        const isSlotLandscape = trimWidth > trimHeight;
+        if (isPageLandscape !== isSlotLandscape) {
+            autoRotateSwap = true;
+        }
+    }
+
+    const isRotated90or270_manual = settings.contentRotation === 90 || settings.contentRotation === 270;
+    const totalSwap = isRotated90or270_manual !== autoRotateSwap;
+
+    const actualTargetW = totalSwap ? baseTargetH : baseTargetW;
+    const actualTargetH = totalSwap ? baseTargetW : baseTargetH;
+
     let targetRotCol = isBackSide ? !isEvenCol : isEvenCol;
 
     if (mode === ImpositionMode.PerfectBinding && fullBleedMode) {
@@ -227,11 +265,46 @@ export const getSlotGeometry = (settings: JobSettings & UIState, context: SheetC
         distBottom = bottomTrim.y - (trimBox.y + trimBox.height);
     }
 
-    // 3. Bleed Clip Box 계산 (이웃과의 거리 반영)
+    // [Zero-Metadata logical rotation compensation]
+    // 내용물이 180도 회전(isRotated)된 경우, 제본되는 면(안쪽)과 바깥쪽의 물리적 위치가 반전됩니다.
+    // 따라서 클리핑 시 사용할 이웃 데이터를 스왑하여, 회전 후에도 의도한 면이 잘리도록 합니다.
+    let logicalNeighbors = isRotated ? {
+        distLeft: distRight,
+        distRight: distLeft,
+        distTop: distBottom,
+        distBottom: distTop
+    } : { distLeft, distRight, distTop, distBottom };
+
+    // [NEW] 제본 측(Spine Edge) 강제 도련 삭제 (Force Clipping at Spine)
+    // 무선/중철 제본 시 책등 쪽은 이웃 거리에 상관없이 도련을 제거하여 정합성을 높입니다.
+    if (isSpreadMode) {
+        const isLeftPage = c % 2 === 0;
+        if (isRotated) {
+            // 회전된 상태에서는 논리적 책등이 물리적 반대편
+            if (isLeftPage) logicalNeighbors.distLeft = 0;   // 원래 오른쪽에 있던 책등이 회전 후 왼쪽으로 옴
+            else logicalNeighbors.distRight = 0;             // 원래 왼쪽에 있던 책등이 회전 후 오른쪽으로 옴
+        } else {
+            if (isLeftPage) logicalNeighbors.distRight = 0;  // 책등이 오른쪽
+            else logicalNeighbors.distLeft = 0;              // 책등이 왼쪽
+        }
+    }
+
+    // [NEW] fullBleedMode 시 종이 끝 방향 도련 강제 제거
+    if (mode === ImpositionMode.PerfectBinding && fullBleedMode) {
+        const isLeftPage = c % 2 === 0;
+        if (isRotated) {
+            if (isLeftPage) logicalNeighbors.distRight = 0; // 회전된 왼쪽 페이지의 '원래 왼쪽(종이 끝)'은 이제 오른쪽
+            else logicalNeighbors.distLeft = 0; // 회전된 오른쪽 페이지의 '원래 오른쪽(종이 끝)'은 이제 왼쪽
+        } else {
+            if (isLeftPage) logicalNeighbors.distLeft = 0; // 종이 왼쪽 끝
+            else logicalNeighbors.distRight = 0; // 종이 오른쪽 끝
+        }
+    }
+
     const bleedClipBox = calculateBleedClipBox(
         trimBox,
         bleed,
-        { distLeft, distRight, distTop, distBottom }
+        logicalNeighbors
     );
 
     // [FIX] fullBleedMode를 Context에 포함하여 전달
@@ -252,10 +325,10 @@ export const getSlotGeometry = (settings: JobSettings & UIState, context: SheetC
     }
 
     const contentBox = {
-        x: trimBox.x + (trimWidth - targetWidth) / 2,
-        y: trimBox.y + (trimHeight - targetHeight) / 2,
-        width: targetWidth,
-        height: targetHeight
+        x: trimBox.x + (trimWidth - actualTargetW) / 2,
+        y: trimBox.y + (trimHeight - actualTargetH) / 2,
+        width: actualTargetW,
+        height: actualTargetH
     };
 
     return {
@@ -266,6 +339,6 @@ export const getSlotGeometry = (settings: JobSettings & UIState, context: SheetC
         cropMarkFlags,
         isRotated,
         centerMarkX,
-        originalSize: { width: context.rawSrcW, height: context.rawSrcH }
+        originalSize: pageSize
     };
 };

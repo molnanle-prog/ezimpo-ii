@@ -4,6 +4,7 @@ import { calculateSheetContext, getSlotGeometry } from './modules/layout';
 import { getSheetPageNumbers } from './modules/pageNumbering';
 import { getSheetNumberingValues } from './modules/numbering';
 import { calculate2pLayout } from './modules/2pLayout';
+import { calculateFinalRotation } from './modules/rotationLogic';
 
 export const parsePageRange = (input: string): Set<number> => {
     const pages = new Set<number>();
@@ -27,7 +28,10 @@ export const parsePageRange = (input: string): Set<number> => {
     return pages;
 };
 
-export function generateSheetLayout(settings: JobSettings & UIState, pageRotations: Map<number, number>): SheetLayout {
+export function generateSheetLayout(
+    settings: JobSettings & UIState,
+    pageDimensions?: Record<number, { width: number; height: number }>
+): SheetLayout {
     const { rotatePaper, currentSheet } = settings;
     const effectivePaperWidth = rotatePaper ? settings.paperHeight : settings.paperWidth;
     const effectivePaperHeight = rotatePaper ? settings.paperWidth : settings.paperHeight;
@@ -48,7 +52,7 @@ export function generateSheetLayout(settings: JobSettings & UIState, pageRotatio
 
     const slots: SlotLayout[] = [];
 
-    // [NEW] 논리적 총 페이지 수 계산 (유효 범위 판별용)
+    // [REFINED] 논리적 총 페이지 수 계산
     const logicalTotalPages = settings.twoPageLayoutMode
         ? Math.ceil(settings.sourcePageCount / 2)
         : settings.sourcePageCount;
@@ -57,35 +61,35 @@ export function generateSheetLayout(settings: JobSettings & UIState, pageRotatio
     for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
             const idx = (r * cols) + c;
-
-            const geometry = getSlotGeometry(effectiveSettings, context, r, c);
-            const { gridBox, trimBox, bleedClipBox, contentBox, cropMarkFlags, isRotated, centerMarkX } = geometry;
-
             const rawPageNumber = pageNumbers[idx];
 
-            // [FIX] 페이지 번호 유효성 검사 및 분기 처리
             let pageNumber: number | null = null;
             let virtualPageNumber: number | null = null;
 
             if (rawPageNumber !== null && rawPageNumber > 0) {
-                // '단면 / 양면 (반복 배열)'(StepAndRepeat) 모드이면서 넘버링이 없는 경우(배경반복)는 항상 유효한 것으로 간주
                 const isAlwaysValidSR = settings.mode === ImpositionMode.StepAndRepeat && !settings.numbering?.enabled;
 
                 if (isAlwaysValidSR) {
-                    // [FIX] 문서가 1페이지짜리인데 양면(배경반복)으로 인해 2페이지를 요구하는 경우, 1페이지를 백업으로 사용
                     pageNumber = (settings.sourcePageCount === 1) ? 1 : rawPageNumber;
                 } else if (rawPageNumber <= logicalTotalPages) {
                     pageNumber = rawPageNumber;
                 } else {
-                    // 범위를 초과한 페이지 -> 가상 페이지 (빈 페이지)
                     virtualPageNumber = rawPageNumber;
                 }
             }
 
+            // [Zero-Metadata Mixed Size Support]
+            // 해당 슬롯에 들어갈 실제 페이지의 크기를 가져옵니다.
+            const specificPageSize = (pageNumber && pageDimensions?.[pageNumber]) 
+                ? pageDimensions[pageNumber] 
+                : undefined;
+
+            const geometry = getSlotGeometry(effectiveSettings, context, r, c, specificPageSize);
+            const { gridBox, trimBox, bleedClipBox, contentBox, cropMarkFlags, isRotated, centerMarkX } = geometry;
+
             let twoPageLayout: SlotLayout['twoPageLayout'];
             if (settings.twoPageLayoutMode && pageNumber) {
                 twoPageLayout = calculate2pLayout(settings, pageNumber, trimBox, currentSheet, c);
-                // 만약 2P 레이아웃 계산 결과 유효한 슬라이드가 하나도 없다면, 이것도 빈 페이지로 취급
                 if (!twoPageLayout || !twoPageLayout.slides || twoPageLayout.slides.length === 0) {
                     pageNumber = null;
                     virtualPageNumber = rawPageNumber;
@@ -93,11 +97,26 @@ export function generateSheetLayout(settings: JobSettings & UIState, pageRotatio
                 }
             }
 
+            // [Zero-Metadata Single Source of Truth]
+            // 모든 회전(제본 파리티 + 자동 + 수동)을 하나로 통합 계산합니다.
+            const finalRotation = calculateFinalRotation({
+                settings,
+                pageNumber,
+                currentSheet,
+                colIndex: c,
+                isBackSide: context.isBackSide,
+                pageWidth: geometry.originalSize.width,
+                pageHeight: geometry.originalSize.height,
+                slotWidth: trimBox.width,
+                slotHeight: trimBox.height,
+                isRotatedByMode: isRotated
+            });
+
             slots.push({
                 pageNumber,
                 virtualPageNumber,
                 numberingValue: numberingValues[idx],
-                rotation: isRotated ? 180 : 0,
+                rotation: finalRotation,
                 isRotated,
                 gridBox,
                 trimBox,

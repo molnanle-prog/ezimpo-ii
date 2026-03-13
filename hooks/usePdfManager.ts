@@ -275,13 +275,15 @@ export const usePdfManager = () => {
             let finalBlob: Blob;
             let recoveredPages: number[] = [];
             let problemFlag = false;
+            let wasNormalized = false;
 
             if (shouldFix) {
                 try {
-                    const result = await sanitizePdf(initialBuffer, pdfjs, (msg) => setStatusMessage(msg), pdfjsPaths);
+                    const result = await sanitizePdf(initialBuffer, pdfjs, (msg) => setStatusMessage(msg), { ...pdfjsPaths, cMapPacked: true });
                     finalBlob = result.blob;
                     recoveredPages = result.rasterizedPages;
                     problemFlag = result.isProblematic;
+                    wasNormalized = result.rotationApplied;
                 } catch (sanitizationError) {
                     finalBlob = new Blob([initialBuffer], { type: 'application/pdf' });
                     recoveredPages = [];
@@ -340,28 +342,28 @@ export const usePdfManager = () => {
             const w = Math.round(vp.width * 25.4 / 72);
             const h = Math.round(vp.height * 25.4 / 72);
 
-            // [NEW] 회전 상태 정밀 분석
+            // [NEW] 회전 상태 정밀 분석 (정규화 결과 반영)
             let hasPortrait = false;
             let hasLandscape = false;
-            let rotatedPageCount = 0;
 
             for (let i = 1; i <= pdf.numPages; i++) {
                 const page = await pdf.getPage(i);
-
-                // 1. 시각적 방향 체크 (가로/세로 혼합 여부)
                 const pageVp = page.getViewport({ scale: 1 });
                 if (pageVp.width > pageVp.height) hasLandscape = true;
                 else hasPortrait = true;
-
-                // 2. 메타데이터 회전 체크 (rotate 값이 0이 아니면 회전된 것)
-                if (page.rotate !== 0) {
-                    rotatedPageCount++;
-                }
             }
 
             setIsMixedOrientation(hasPortrait && hasLandscape);
-            setIsAllRotated(rotatedPageCount === pdf.numPages && pdf.numPages > 0);
-            setIsPartiallyRotated(rotatedPageCount > 0 && rotatedPageCount < pdf.numPages);
+            
+            // [Zero-Metadata] 정규화가 수행되었다면 UI에 '정정됨' 상태를 전달합니다.
+            if (recoveredPages.length === pdf.numPages && pdf.numPages > 0) {
+                setIsAllRotated(true);
+            } else if (recoveredPages.length > 0 || wasNormalized) {
+                setIsPartiallyRotated(true);
+            } else {
+                setIsAllRotated(false);
+                setIsPartiallyRotated(false);
+            }
 
             if (isReplacement) {
                 dispatch({ type: 'REPLACE_FILE_SUCCESS', payload: { numPages: pdf.numPages, width: w, height: h, filePath: (uploadedFile as any).path || uploadedFile.name } });

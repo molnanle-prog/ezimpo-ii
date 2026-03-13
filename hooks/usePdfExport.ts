@@ -55,47 +55,29 @@ export const usePdfExport = (
                 }
             }
 
-            // [NEW] 1단계: 모든 페이지의 회전 정보를 미리 추출
-            setExportStatus('원본 파일 분석: 페이지별 회전 및 크기 정보 추출 중...');
-            const pageRotations = new Map<number, number>();
+            // [Zero-Metadata] 정규화된 데이터를 기반으로 시각적 크기 정보만 추출합니다.
+            setExportStatus('원본 파일 분석: 정규화된 크기 정보 추출 중...');
             const pageDimensions = new Map<number, { width: number; height: number }>();
 
             let pdfDataSource: any;
-            let objectUrlToRevoke = null;
-
             if (isElectron && workingSourcePath) {
                 pdfDataSource = { url: `file:///${workingSourcePath.replace(/\\/g, '/')}` };
             } else {
-                objectUrlToRevoke = URL.createObjectURL(originalFile);
-                pdfDataSource = { url: objectUrlToRevoke };
+                pdfDataSource = { data: await originalFile.arrayBuffer() };
             }
 
             const pdfDocjs = await pdfjsLib.getDocument(pdfDataSource).promise;
-
-            let hasPortrait = false;
-            let hasLandscape = false;
-
             for (let i = 1; i <= pdfDocjs.numPages; i++) {
                 const page = await pdfDocjs.getPage(i);
-                pageRotations.set(i, page.rotate);
-
+                // [IMP] 정규화 결과로 page.rotate는 무조건 0이어야 함 (보장됨)
                 const vp = page.getViewport({ scale: 1 });
-                const pw = Math.round(vp.width * 25.4 / 72);
-                const ph = Math.round(vp.height * 25.4 / 72);
-                pageDimensions.set(i, { width: pw, height: ph });
-
-                if (vp.width > vp.height) hasLandscape = true;
-                else hasPortrait = true;
-
+                pageDimensions.set(i, { 
+                    width: Math.round(vp.width * 25.4 / 72), 
+                    height: Math.round(vp.height * 25.4 / 72) 
+                });
                 page.cleanup();
             }
             pdfDocjs.destroy();
-
-            const isMixed = hasPortrait && hasLandscape;
-
-            if (objectUrlToRevoke) {
-                URL.revokeObjectURL(objectUrlToRevoke);
-            }
 
             const logicalTotalPages = job.twoPageLayoutMode ? Math.ceil(job.sourcePageCount / 2) : job.sourcePageCount;
             const calculatedTotalSheets = calculateTotalSheets({ ...job, blankPageConfig: { enabled: false, frontCount: 0, backCount: 0 } }, job.sourcePageCount);
@@ -126,7 +108,14 @@ export const usePdfExport = (
 
             for (let i = 0; i < exportSheetCount; i++) {
                 const currentSheetIndex = startSheet + i;
-                allLayouts.push(generateSheetLayout({ ...job, ...ui, currentSheet: currentSheetIndex, totalPageCount: logicalTotalPages }, pageRotations));
+                // pageDimensions(mm 단위)를 전달하여 혼합 크기 문서의 자동 회전이 정확하게 계산되도록 함
+                const mmPageDimensions: Record<number, { width: number; height: number }> = {};
+                pageDimensions.forEach((dim, pNum) => { mmPageDimensions[pNum] = dim; });
+
+                allLayouts.push(generateSheetLayout(
+                    { ...job, ...ui, currentSheet: currentSheetIndex, totalPageCount: logicalTotalPages },
+                    mmPageDimensions
+                ));
             }
 
             for (let i = 0; i < blankBack; i++) allLayouts.push({ sheetNum: 0, paperWidth: effectivePaperWidth, paperHeight: effectivePaperHeight, slots: [], rows: 0, cols: 0 });
@@ -162,11 +151,11 @@ export const usePdfExport = (
                 }
                 // 3. 'original' 선택 시 -> 원본 유지
                 else {
-                    // [FIX] 수동 평탄화(flattenPdf) 및 정규화(normalizePdfRotation)가 
-                    // 원본의 회전값을 가진 문서의 좌표계를 망가뜨려 화면 밖으로 이탈시키는 치명적인 버그가 있었습니다.
-                    // 해당 로직을 완전히 삭제하여 C# 엔진이 순수한 메타데이터 회전 정보를 온전히 전달받아 처리하도록 위임합니다.
-                    setExportStatus('원본 벡터 데이터를 추출하여 네이티브 엔진으로 전달 중...');
-                    await new Promise(r => setTimeout(r, 600));
+                    // [IMPORTANT] 이미 입구(usePdfManager)에서 sanitizePdf를 통해 
+                    // 벡터 정규화(회전 메타데이터 0화)가 완료된 상태입니다.
+                    // 따라서 추가 보정 없이 정규화된 sourcePath를 그대로 엔진에 전달합니다.
+                    setExportStatus('정규화된 벡터 데이터를 엔진으로 전달 중...');
+                    await new Promise(r => setTimeout(r, 300));
                 }
 
                 const fontAssets: Record<string, string> = {};
@@ -175,7 +164,7 @@ export const usePdfExport = (
 
                 const finalExportSettings = {
                     ...job,
-                    autoRotate: job.enableAutoRotate,
+                    autoRotate: false, // [FIX] 개별 슬롯(Slot)에서 이미 계산됨 (중복 방지)
                     contentScaleX: state.job.contentScaleX,
                     contentScaleY: state.job.contentScaleY,
                     // [KEEP] originalSize는 절대 수정하지 않음 (재단선 유지)
@@ -203,12 +192,15 @@ export const usePdfExport = (
                         slots: layout.slots.map(slot => {
                             let sX = 1;
                             let sY = 1;
-                            let finalRotation = ((slot.rotation || 0) + (job.contentRotation || 0)) % 360;
+                            
+                            // [Zero-Metadata Single Source of Truth]
+                            // 조판 단계(impositionCalc)에서 이미 계산된 최종 각도(제본+자동+수동)를 그대로 사용합니다.
+                            const finalRotation = (slot.rotation || 0) % 360;
 
                             const tw = slot.trimBox?.width || job.trimWidth || 210;
                             const th = slot.trimBox?.height || job.trimHeight || 297;
 
-                            // [FIX] 각 슬롯의 실제 페이지 번호에 맞는 원본 사이즈를 가져옴
+                            // [FIX] 각 슬롯의 실제 페이지 번호에 맞는 정규화된 사이즈를 가져옴
                             const actualPageSize = (slot.pageNumber && pageDimensions.has(slot.pageNumber))
                                 ? pageDimensions.get(slot.pageNumber)!
                                 : (job.originalSize || { width: 210, height: 297 });
@@ -216,103 +208,48 @@ export const usePdfExport = (
                             const ow = actualPageSize.width;
                             const oh = actualPageSize.height;
 
-                            const isImgLandscape = ow > oh;
-                            const isSlotLandscape = tw > th;
-                            const autoRotateActive = job.enableAutoRotate && (isImgLandscape !== isSlotLandscape);
-
-                            // [3대 조건 정책 체크]
-                            // 1. 무선제본 + 마주보기 && 2. 가로세로 혼합 && 3. 자동회전 OFF
-                            const isFacingPerfect = job.mode === ImpositionMode.PerfectBinding && job.twoPageLayoutMode;
-                            const meetPolicyActive = isFacingPerfect && isMixed && !job.enableAutoRotate;
-
-                            let finalW = ow;
-                            let finalH = oh;
-
                             if (state.job.isContentScaleUserDefined) {
-                                // 유저가 수동으로 크기를 늘리거나 줄였을 때 
-                                finalW = state.job.contentScaleX || ow;
-                                finalH = state.job.contentScaleY || oh;
-                                sX = (ow > 0) ? (finalW / ow) : 1;
-                                sY = (oh > 0) ? (finalH / oh) : 1;
+                                sX = (ow > 0) ? ((state.job.contentScaleX || ow) / ow) : 1;
+                                sY = (oh > 0) ? ((state.job.contentScaleY || oh) / oh) : 1;
                             } else {
-                                if (autoRotateActive) {
-                                    // [자동회전 ON] -> 90도 회전 후 1:1 배치 (Meet 아님)
-                                    let addedRot = 90;
-                                    if (job.mode === ImpositionMode.SaddleStitch || job.mode === ImpositionMode.PerfectBinding) {
-                                        addedRot = 270;
-                                    }
-                                    finalRotation = (finalRotation + addedRot) % 360;
+                                // [Smart Auto-Shrink] 프리뷰와 동일한 로직으로 스케일링 (90/270도 반전 고려)
+                                const isRotated90or270 = (finalRotation % 180 === 90);
+                                const targetW = isRotated90or270 ? oh : ow;
+                                const targetH = isRotated90or270 ? ow : oh;
 
-                                    if (meetPolicyActive) {
-                                        const scale = Math.min(tw / oh, th / ow);
-                                        finalW = ow * scale;
-                                        finalH = oh * scale;
-                                        sX = scale;
-                                        sY = scale;
-                                    } else {
-                                        // 정책 미해당 시 100% 크기 유지
-                                        finalW = ow;
-                                        finalH = oh;
-                                        sX = 1;
-                                        sY = 1;
-                                    }
-                                } else {
-                                    // [자동회전 OFF]
-                                    if (meetPolicyActive) {
-                                        const scale = Math.min(tw / ow, th / oh);
-                                        finalW = ow * scale;
-                                        finalH = oh * scale;
-                                        sX = scale;
-                                        sY = scale;
-                                    } else {
-                                        // 정책 미해당 시 100% 크기 유지 (낱장반복 등 90% 이상은 여기임)
-                                        finalW = ow;
-                                        finalH = oh;
-                                        sX = 1;
-                                        sY = 1;
-                                    }
-                                }
+                                const scale = Math.min(tw / targetW, th / targetH, 1.0);
+                                sX = sY = scale;
                             }
 
-                            // [ULTIMATE FIX: THE ENGINE BOUNDING BOX PARADIGM]
-                            // 웹 브라우저의 SVG는 <image>를 원래 크기(w, h)로 그리고 중심축을 기준으로 전체를 회전(CSS Transform)시킵니다.
-                            // 하지만 대부분의 C# PDF 합성 엔진(iText, PdfSharp 등)은
-                            // x, y, width, height를 "출력될 최종 페이지의 물리적 대상 위치(Destination Rect)"로 간주합니다.
-                            // 즉, 가로 명함(90x50)을 90도 회전시켜 세로(50x90)로 찍어내려 할 때, 
-                            // 엔진에게 width=90, height=50을 전달하면, 엔진은 "회전된 세로(50x90) 형태를 가로상자(90x50) 안에 억지로 우겨넣어야 한다"고 판단해버립니다.
-                            // (이때 높이 90이 상자의 50 높이에 막혀 약 40% 크기로 쪼그라드는 현상이 발생)
-                            //
-                            // 따라서 회전이 90/270도일 때는 최종 대상 영역(Bounding Box)의 너비와 높이를 스왑(Swap)해서 전달해야만
-                            // 엔진이 축소 없이 1:1 (50x90 영역에 50x90 이미지 배치) 크기로 렌더링합니다.
-
-                            let targetW = finalW;
-                            let targetH = finalH;
+                            // [ENGINE BOUNDING BOX]
+                            // 90/270도 회전 시 엔진에 전달할 Bounding Box 크기를 스왑합니다.
+                            let finalW = ow * sX;
+                            let finalH = oh * sY;
+                            let bboxWidth = finalW;
+                            let bboxHeight = finalH;
 
                             if (Math.abs(finalRotation) % 180 === 90) {
-                                targetW = finalH;
-                                targetH = finalW;
+                                bboxWidth = finalH;
+                                bboxHeight = finalW;
                             }
 
                             const cx = (slot.trimBox?.x || 0) + (tw / 2);
                             const cy = (slot.trimBox?.y || 0) + (th / 2);
-                            const finalX = cx - targetW / 2;
-                            const finalY = cy - targetH / 2;
+                            const finalX = cx - bboxWidth / 2;
+                            const finalY = cy - bboxHeight / 2;
 
                             return {
                                 ...slot,
                                 rotation: finalRotation,
                                 Rotation: finalRotation,
                                 originalSize: actualPageSize,
-                                trimBox: slot.trimBox, // [REVERT] 재단선은 원래대로 유지 (재단 마크 정상화)
-                                contentBox: { x: finalX, y: finalY, width: targetW, height: targetH },
-                                width: targetW,
-                                height: targetH,
+                                trimBox: slot.trimBox,
+                                contentBox: { x: finalX, y: finalY, width: bboxWidth, height: bboxHeight },
+                                width: bboxWidth,
+                                height: bboxHeight,
                                 scaleX: sX,
                                 scaleY: sY,
-                                aspectRatioMode: meetPolicyActive ? 'Meet' : 'None',
-                                keepRatio: true,
-                                stretch: false,
-                                forceStretch: false
+                                keepRatio: true
                             };
                         })
                     }));
