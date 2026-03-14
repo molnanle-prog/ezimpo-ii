@@ -62,6 +62,7 @@ export const TemplateSection: React.FC<TemplateSectionProps> = React.memo(({ onR
       contentScaleY: job.contentScaleY,
       keepRatio: job.keepRatio,
       contentRotation: job.contentRotation,
+      isContentScaleUserDefined: job.isContentScaleUserDefined,
       mode: job.mode,
       autoFlow: job.autoFlow,
       rows: job.rows,
@@ -85,6 +86,7 @@ export const TemplateSection: React.FC<TemplateSectionProps> = React.memo(({ onR
       bindingGutter: job.bindingGutter,
       fullBleedMode: job.fullBleedMode, // [NEW] Save Full Bleed Mode
       creepMargin: job.creepMargin,
+      creepPaperWeight: job.creepPaperWeight,
       rotatePage1: job.rotatePage1,
       doubleSided: job.doubleSided,
       showCropMarks: job.showCropMarks,

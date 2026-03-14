@@ -45,15 +45,15 @@ export const calculateFinalRotation = (params: RotationParams): number => {
       const isEvenCol = colIndex % 2 === 0;
       const isSpreadMode = settings.mode === ImpositionMode.SaddleStitch || settings.mode === ImpositionMode.PerfectBinding;
       
-      let baseAutoAngle = 90;
+      let baseAutoAngle = 270; // [DEFAULT] 낱장 및 일반 모드는 머리 왼쪽(270도)이 기준
       
       if (isSpreadMode) {
-        // 스프레드 모드에서는 1#(Even)과 2#(Odd)이 서로 다른 방향으로 회전하여 대칭을 이룰 수 있음
-        // (필요 시 더 정교한 규칙 적용 가능)
+        // [Spine-Relative] 무선/중철 등 책자 모드에서는 스프레드 중앙(Spine)을 향해 정렬
+        // 1#(Even)은 오른쪽(90), 2#(Odd)은 왼쪽(270)을 향하게 하여 좌우 대칭 유지
         baseAutoAngle = isEvenCol ? 90 : 270;
-      } else {
-        // 일반 반복 배열(Step&Repeat, N-Up) 등
-        baseAutoAngle = 90;
+      } else if (settings.mode === ImpositionMode.CutAndStack) {
+        // [Stack-Consistent] 한권재단(Cut & Stack) 모드는 모든 슬롯의 방향이 일관되어야 함
+        baseAutoAngle = 270;
       }
 
       autoRotation = baseAutoAngle * multiplier;

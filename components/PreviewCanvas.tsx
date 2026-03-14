@@ -1,6 +1,7 @@
 
 import { JobSettings, ImpositionMode, UIState } from '../types';
 import { generateSheetLayout, parsePageRange } from '../utils/impositionCalc';
+import { calculateContentScale } from '../utils/modules/scalingLogic';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { getTwoPageDimensionGuideSvg } from '../utils/preview/dimensionGuides';
 import { AlertTriangle, Unlock } from 'lucide-react';
@@ -48,7 +49,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     const effectiveWidth = rawW > 0 ? rawW : 100;
     const effectiveHeight = rawH > 0 ? rawH : 100;
 
-    const calculateFitTransform = () => {
+    const calculateFitTransform = React.useCallback(() => {
         if (containerRef.current) {
             const { clientWidth, clientHeight } = containerRef.current;
             // [SAFETY] 컨테이너 크기가 0이면 계산 중단 (초기 로드 시 발생 가능)
@@ -74,7 +75,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             return { k, x, y };
         }
         return { k: 1, x: 0, y: 0 };
-    };
+    }, [effectiveWidth, effectiveHeight]);
 
     useEffect(() => {
         setHasInitialized(false);
@@ -87,38 +88,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         }
     }, [hasInitialized, effectiveWidth, effectiveHeight]);
 
-    // [USER REQUEST] 프로그램 시작 시(초기 로드) 레이아웃 안정화 후 강제 맞춤(FIT) 실행
-    // 컨테이너 크기가 늦게 잡히는 경우를 대비해 500ms 후에 한 번 더 FIT을 수행합니다.
-    // [RESIZE FIX] 창 크기나 사이드바 크기가 변할 때 미리보기를 자동으로 맞춥니다.
-    useEffect(() => {
-        const handleResize = () => {
-            setTransform(calculateFitTransform());
-        };
-
-        // Window 레벨 리사이즈 감지 (가장 확실함)
-        window.addEventListener('resize', handleResize);
-
-        // 컨테이너 레벨 리사이즈 감지 (사이드바 등 내부 변화 대응)
-        const observer = new ResizeObserver(() => {
-            handleResize();
-        });
-
-        if (containerRef.current) {
-            observer.observe(containerRef.current);
-        }
-
-        return () => {
-            window.removeEventListener('resize', handleResize);
-            observer.disconnect();
-        };
-    }, [calculateFitTransform]); // calculateFitTransform은 내부 로직이므로 의존성을 맞춤
-
-    useEffect(() => {
-        const timer = setTimeout(() => {
-            setTransform(calculateFitTransform());
-        }, 300); // 500ms -> 300ms로 단축
-        return () => clearTimeout(timer);
-    }, [calculateFitTransform]);
+    // [RESIZE FIX] 사용자가 명시적으로 'FIT' 버튼을 누르거나 용지 사이즈가 변할 때만 FIT 실행
+    // ResizeObserver와 window resize 리스너를 제거하여 수동 줌 상태가 갑자기 초기화되는 현상을 수정했습니다.
 
     const handleMouseDown = (e: React.MouseEvent) => {
         isDraggingRef.current = true;
@@ -247,14 +218,13 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             const logicalTotalPages = jobSettings.twoPageLayoutMode ? Math.ceil(jobSettings.sourcePageCount / 2) : jobSettings.sourcePageCount;
             const settings = { ...jobSettings, ...uiState, currentSheet: offsetSheet, totalPageCount: logicalTotalPages };
 
-            // [Zero-Metadata Mixed Size Support]
-            // pageImageUrls에서 개별 페이지의 mm 단위 크기 정보를 추출하여 레이아웃 엔진에 전달합니다.
             const pageDimensions: Record<number, { width: number; height: number }> = {};
-            const ptToMm = 25.4 / 72;
+            // [FIX] Double Conversion Bug: 
+            // pageImageUrls 이미 mm 단위로 크기를 가지고 있으므로, 다시 변환할 필요가 없습니다.
             Object.entries(pageImageUrls).forEach(([pNum, info]) => {
                 pageDimensions[Number(pNum)] = {
-                    width: info.width * ptToMm,
-                    height: info.height * ptToMm
+                    width: info.width,
+                    height: info.height
                 };
             });
 
@@ -309,10 +279,14 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                 const slotCenterY = trimBox.y + trimBox.height / 2;
 
                 // [Zero-Metadata Single Source of Truth]
-                // 슬롯 전체를 그룹화하여 한꺼번에 회전시킵니다. (2P 및 단일 페이지 공용)
+                // [PRINCIPLE] Paper-Locked Clipping: Clipping handles Sheet Space, Rotation handles Content Space.
                 const groupTransform = finalRotation !== 0 ? `transform="rotate(${finalRotation}, ${slotCenterX}, ${slotCenterY})"` : '';
 
-                s += `<g clip-path="url(#${clipId})" ${groupTransform}>`;
+                // 1. Outer Group: Sheet-Locked Clipping
+                s += `<g clip-path="url(#${clipId})">`;
+                
+                // 2. Inner Group: Content Rotation
+                s += `<g ${groupTransform}>`;
 
                 if (pageNumber) {
                     if (twoPageLayout) {
@@ -323,7 +297,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                             const slideClipId = `2p-${idx}-${sIdx}`;
                             s += `<clipPath id="${slideClipId}"><rect x="${clipBox?.x || box.x}" y="${clipBox?.y || box.y}" width="${clipBox?.width || box.width}" height="${clipBox?.height || box.height}" /></clipPath>`;
                             s += `<g clip-path="url(#${slideClipId})">`;
-                            if (imgUrl) s += `<image class="preview-img" preserveAspectRatio="xMidYMid meet" href="${imgUrl}" x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" />`;
+                            if (imgUrl) s += `<image class="preview-img" preserveAspectRatio="none" href="${imgUrl}" x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" />`;
                             else {
                                 s += `<rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" fill="#18181b" opacity="0.6" />`;
                                 if (hasFile) s += `<circle cx="${box.x + box.width / 2}" cy="${box.y + box.height / 2}" r="3" fill="#3b82f6" class="animate-pulse"/>`;
@@ -339,23 +313,9 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                     } else {
                         const pageInfo = pageImageUrls[pageNumber];
                         const imgUrl = pageInfo?.url;
-                        const baseW = pageInfo?.width ?? settings.originalSize?.width ?? 100;
-                        const baseH = pageInfo?.height ?? settings.originalSize?.height ?? 100;
 
                         if (imgUrl) {
-                            const isUserScale = settings.isContentScaleUserDefined === true;
-                            let imgW = isUserScale ? (settings.contentScaleX || baseW) : baseW;
-                            let imgH = isUserScale ? (settings.contentScaleY || baseH) : baseH;
-
-                            if (!isUserScale) {
-                                // 그룹 회전이 적용되므로 가로/세로 방향을 따로 바꿀 필요 없이 정점 기준 contain만 계산
-                                const scale = Math.min(trimBox.width / baseW, trimBox.height / baseH, 1.0);
-                                imgW = baseW * scale;
-                                imgH = baseH * scale;
-                            }
-
-                            const x = slotCenterX - imgW / 2;
-                            const y = slotCenterY - imgH / 2;
+                            const { x, y, width: imgW, height: imgH } = slot.contentBox;
 
                             s += `<image 
                                 class="preview-img" 
@@ -393,40 +353,56 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                     s += `<rect x="${trimBox.x}" y="${trimBox.y}" width="${trimBox.width}" height="${trimBox.height}" fill="#e5e7eb" shape-rendering="crispEdges" />`;
                 }
 
-                if (pageNumbering.enabled && pageNumber && !excludedPages.has(pageNumber)) {
-                    const logicalIndex = (settings.mode === ImpositionMode.StepAndRepeat ? offsetSheet : pageNumber);
-                    if (logicalIndex >= (pageNumbering.startAtPage || 1)) {
-                        const dispNum = (logicalIndex - (pageNumbering.startAtPage || 1)) + (pageNumbering.pageStartingNumber || 1);
-                        const formatToUse = (dispNum % 2 === 0 && pageNumbering.formatEven) ? pageNumbering.formatEven : pageNumbering.format;
-                        const txt = formatToUse.replace(/{page}/g, String(dispNum)).replace(/{total}/g, String(settings.sourcePageCount));
-                        const fs = pageNumbering.fontSize * ptToMm;
-                        const pos = pageNumbering.position;
-                        let px = slotCenterX;
-                        let py = pos.includes('top') ? trimBox.y + pageNumbering.offsetY : trimBox.y + trimBox.height - pageNumbering.offsetY;
-                        let align = 'middle';
-                        const isRight = pageNumber % 2 !== 0;
-                        if (pos.includes('outside')) { px = isRight ? trimBox.x + trimBox.width - pageNumbering.offsetX : trimBox.x + pageNumbering.offsetX; align = isRight ? 'end' : 'start'; }
-                        else if (pos.includes('inside')) { px = isRight ? trimBox.x + pageNumbering.offsetX : trimBox.x + trimBox.width - pageNumbering.offsetX; align = isRight ? 'start' : 'end'; }
-                        s += `<text x="${px}" y="${py}" font-family="'${pageNumbering.fontFamily}'" font-size="${fs.toFixed(4)}" fill="${pageNumbering.color}" font-weight="${pageNumbering.bold ? 'bold' : 'normal'}" text-anchor="${align}" dominant-baseline="central" pointer-events="none">${txt}</text>`;
-                    }
-                }
+                // [REFINED] High-precision ptToMm (72pt = 1inch = 25.4mm)
+                const precisePtToMm = 25.4 / 72;
 
-                if (settings.mode === ImpositionMode.StepAndRepeat && numberingValue !== null && numbering.enabled) {
-                    const nStr = (numbering.prefix || '') + String(numberingValue).padStart(numbering.digits, '0') + (numbering.suffix || '');
-                    const { c, m, y, k } = numbering.color;
-                    const r = Math.round(255 * (1 - c / 100) * (1 - k / 100)), g = Math.round(255 * (1 - m / 100) * (1 - k / 100)), b = Math.round(255 * (1 - y / 100) * (1 - k / 100));
-                    numbering.positions.forEach(p => {
-                        if (p.enabled) {
-                            const tx = slotCenterX + p.x;
-                            const ty = slotCenterY + p.y;
-                            const fs = (p.fontSize || numbering.fontSize) * ptToMm;
-                            s += `<g transform="translate(${tx}, ${ty}) rotate(${p.rotation || 0}) scale(${(numbering.fontScale || 100) / 100}, 1)">
-                                <text x="0" y="0" font-family="'${numbering.fontFamily}'" font-size="${fs.toFixed(4)}" fill="rgb(${r},${g},${b})" font-weight="${numbering.bold ? 'bold' : 'normal'}" text-anchor="${p.align === 'L' ? 'start' : (p.align === 'R' ? 'end' : 'middle')}" dominant-baseline="central" pointer-events="none">${nStr}</text>
-                              </g>`;
+                // [NEW] Unified Stamp Rendering (Folios, Serial Numbers)
+                // 1. Content-Fixed Stamps (Inside Rotate Group)
+                if (slot.stampItems) {
+                    slot.stampItems.filter(st => !st.isSheetFixed).forEach(st => {
+                        const { text, dx, dy, fontSize, fontFamily, color, bold, align, rotation, fontScale } = st;
+                        const fs = fontSize * precisePtToMm;
+                        const fScale = (fontScale || 100) / 100;
+                        let fill = color;
+                        if (color.startsWith('cmyk')) {
+                            const match = color.match(/cmyk\((\d+),(\d+),(\d+),(\d+)\)/);
+                            if (match) {
+                                const [_, c, m, y, k] = match.map(Number);
+                                const rr = Math.round(255 * (1 - c / 100) * (1 - k / 100));
+                                const gg = Math.round(255 * (1 - m / 100) * (1 - k / 100));
+                                const bb = Math.round(255 * (1 - y / 100) * (1 - k / 100));
+                                fill = `rgb(${rr},${gg},${bb})`;
+                            }
                         }
+                        // Apply fontScale if present (common for ticket numbering)
+                        const transform = `translate(${slotCenterX + dx}, ${slotCenterY + dy}) rotate(${rotation}) scale(${fScale}, 1)`;
+                        s += `<g transform="${transform}">
+                            <text x="0" y="0" font-family="'${fontFamily}'" font-size="${fs.toFixed(6)}" fill="${fill}" font-weight="${bold ? 'bold' : 'normal'}" text-anchor="${align}" dominant-baseline="central" pointer-events="none">${text}</text>
+                          </g>`;
                     });
                 }
-                s += `</g>`; // End of rotating group
+
+                s += `</g>`; // End of inner rotating group
+
+                // 2. Sheet-Fixed Stamps (Outside Rotate Group, locked to Sheet/Slot)
+                if (slot.stampItems) {
+                    slot.stampItems.filter(st => st.isSheetFixed).forEach(st => {
+                        const { text, dx, dy, fontSize, fontFamily, color, bold, align, rotation } = st;
+                        const fs = fontSize * precisePtToMm;
+                        
+                        let fill = color;
+                        // Map named colors for folios if necessary
+                        if (color === 'black') fill = '#000000';
+                        else if (color === 'white') fill = '#ffffff';
+                        else if (color === 'gray') fill = '#71717a';
+
+                        s += `<g transform="translate(${slotCenterX + dx}, ${slotCenterY + dy}) rotate(${rotation})">
+                            <text x="0" y="0" font-family="'${fontFamily}'" font-size="${fs.toFixed(6)}" fill="${fill}" font-weight="${bold ? 'bold' : 'normal'}" text-anchor="${align}" dominant-baseline="central" pointer-events="none">${text}</text>
+                          </g>`;
+                    });
+                }
+
+                s += `</g>`; // End of outer clipping group (Paper-Locked)
 
                 if (uiState.currentSheet === 1 && idx === 0 && twoPageLayout) {
                     s += getTwoPageDimensionGuideSvg(jobSettings, slot);

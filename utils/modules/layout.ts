@@ -1,20 +1,27 @@
 
-import { JobSettings, ImpositionMode, UIState } from '../../types';
+import { JobSettings, ImpositionMode, UIState, SlotLayout } from '../../types';
 import { calculateTrimBox } from './trimLogic';
 import { calculateBleedClipBox } from './bleedLogic';
 import { calculateCropMarkFlags } from './marksLogic';
+import { calculateContentScale } from './scalingLogic';
+import { parsePageRange } from '../rangeHelper';
 
 /**
  * 판형에 들어갈 수 있는 최대 행/열을 계산합니다.
  */
 export const calculateBaseLayout = (settings: JobSettings) => {
     const { paperWidth, paperHeight, trimWidth, trimHeight, gutterHorizontal, gutterVertical } = settings;
+    // [NEW] Printable Area Margin (5mm on all sides)
+    // 인쇄 불가능 영역(Gripper/Margin) 5mm를 고려하여 가용 범위를 계산합니다.
+    const margin = 5;
+    const availW = Math.max(0, (paperWidth || 0) - (margin * 2));
+    const availH = Math.max(0, (paperHeight || 0) - (margin * 2));
 
     const stepX = Math.max(0.1, (trimWidth || 0) + (gutterHorizontal || 0));
     const stepY = Math.max(0.1, (trimHeight || 0) + (gutterVertical || 0));
 
-    const maxCols = Math.max(1, Math.floor(((paperWidth || 0) + (gutterHorizontal || 0)) / stepX));
-    const maxRows = Math.max(1, Math.floor(((paperHeight || 0) + (gutterVertical || 0)) / stepY));
+    const maxCols = Math.max(1, Math.floor((availW + (gutterHorizontal || 0)) / stepX));
+    const maxRows = Math.max(1, Math.floor((availH + (gutterVertical || 0)) / stepY));
 
     return { rows: maxRows, cols: maxCols };
 };
@@ -105,6 +112,24 @@ export const calculateSheetContext = (settings: JobSettings & UIState): SheetCon
     const targetWidth = totalSwap ? safeScaleY : safeScaleX;
     const targetHeight = totalSwap ? safeScaleX : safeScaleY;
 
+    // [Zero-Metadata Isolated Scaling]
+    // 레이아웃 엔진에서도 이미지와 동일한 스케일 로직을 사용하여 가이드(Artboard) 선을 정확히 그립니다.
+    // ※ 믹스드 오리엔테이션 여부는 상위 impositionCalc 혹은 state에서 판단하지만, 
+    // 여기서는 안전하게 false를 기본값으로 넘기거나(단순 가이드), 
+    // 필요시 settings에 이 플래그를 추가하여 전달받아야 합니다. 
+    // 현재는 '항시 축소'를 방지하는 것이 주 목적이므로 1.0이 반환되도록 유도합니다.
+    const guideScale = calculateContentScale({
+        settings,
+        pageWidth: targetWidth,
+        pageHeight: targetHeight,
+        slotWidth: trimWidth,
+        slotHeight: trimHeight,
+        isMixedOrientation: false // 가이드 선은 기본적으로 1:1로 표시
+    });
+
+    const finalTargetW = targetWidth * guideScale;
+    const finalTargetH = targetHeight * guideScale;
+
     const rawSrcW = originalSize?.width || 210;
     const rawSrcH = originalSize?.height || 297;
 
@@ -128,7 +153,7 @@ export const calculateSheetContext = (settings: JobSettings & UIState): SheetCon
 
     return {
         startX, startY, gutterVertical, rows, cols, isBackSide,
-        targetWidth, targetHeight, rawSrcW, rawSrcH, safeDist,
+        targetWidth: finalTargetW, targetHeight: finalTargetH, rawSrcW, rawSrcH, safeDist,
         currentCreep
     };
 };
@@ -141,38 +166,26 @@ export const getSlotGeometry = (
     context: SheetContext, 
     r: number, 
     c: number,
-    specificPageSize?: { width: number; height: number }
+    specificPageSize?: { width: number; height: number },
+    pageInfo?: { pageNumber: number | null; numberingValue: number | null; offsetSheet: number }
 ) => {
     const {
-        trimWidth, trimHeight, bleed, gutterHorizontal, bindingGutter, rotatePage1, mode, fullBleedMode, paperWidth
+        trimWidth, trimHeight, bleed, gutterHorizontal, bindingGutter, rotatePage1, mode, fullBleedMode, paperWidth,
+        gutterVertical, enableAutoRotate, contentRotation, isMixedOrientation, stepAndRepeatRotateBackside
     } = settings;
 
     const {
-        startX, startY, gutterVertical, isBackSide,
-        targetWidth: baseTargetW, targetHeight: baseTargetH, currentCreep, rows, cols
+        startX, startY, isBackSide, currentCreep, rows, cols
     } = context;
 
-    // [Zero-Metadata Mixed Size Support]
-    // 인자로 넘어온 specificPageSize가 있으면 그것을 사용하고, 없으면 context의 기본 크기를 사용합니다.
     const pageSize = specificPageSize || { width: context.rawSrcW, height: context.rawSrcH };
-
-
     const isSpreadMode = mode === ImpositionMode.SaddleStitch || mode === ImpositionMode.PerfectBinding;
+    const isEvenCol = c % 2 === 0;
 
     const calcGridBoxX = (col: number) => {
-        // [NEW] 풀블리드 모드 (무선제본 + FullBleed 옵션)
-        // 변경 요청: 도련이 아니라 재단선(TrimBox)을 기준으로 종이 끝(0 또는 Width)에 맞춥니다.
         if (mode === ImpositionMode.PerfectBinding && fullBleedMode) {
-            const isLeftPage = col % 2 === 0;
-            if (isLeftPage) {
-                // 왼쪽 페이지 -> 종이 왼쪽 끝 (0)
-                return 0;
-            } else {
-                // 오른쪽 페이지 -> 종이 오른쪽 끝 - 재단폭
-                return paperWidth - trimWidth;
-            }
+            return (col % 2 === 0) ? 0 : (paperWidth - trimWidth);
         }
-
         if (isSpreadMode) {
             const spineOffset = Math.floor((col + 1) / 2) * bindingGutter;
             const outerOffset = Math.floor(col / 2) * gutterHorizontal;
@@ -183,7 +196,6 @@ export const getSlotGeometry = (
         return startX + (col * (trimWidth + gutterHorizontal));
     };
 
-    // Helper: 이웃 슬롯의 TrimBox 계산 (좌표 확인용)
     const calcSlotTrim = (row: number, col: number) => {
         const gBox = {
             x: calcGridBoxX(col),
@@ -191,11 +203,9 @@ export const getSlotGeometry = (
             width: trimWidth,
             height: trimHeight
         };
-        const evenCol = col % 2 === 0;
-        return calculateTrimBox(gBox, currentCreep, evenCol);
+        return calculateTrimBox(gBox, currentCreep, col % 2 === 0);
     };
 
-    // 1. 현재 슬롯의 위치 계산
     const gridBox = {
         x: calcGridBoxX(c),
         y: startY + (r * (trimHeight + gutterVertical)),
@@ -203,142 +213,161 @@ export const getSlotGeometry = (
         height: trimHeight
     };
 
-    const isEvenCol = c % 2 === 0;
-
-    // [Zero-Metadata Single Source of Truth Alignment]
-    // 자동 회전(AutoRotate)이 활성화된 경우, '해당 페이지'와 슬롯의 방향이 다르면 90도 회전이 발생합니다.
-    let autoRotateSwap = false;
-    if (settings.enableAutoRotate) {
-        const isPageLandscape = pageSize.width > pageSize.height;
-        const isSlotLandscape = trimWidth > trimHeight;
-        if (isPageLandscape !== isSlotLandscape) {
-            autoRotateSwap = true;
-        }
-    }
-
-    const isRotated90or270_manual = settings.contentRotation === 90 || settings.contentRotation === 270;
-    const totalSwap = isRotated90or270_manual !== autoRotateSwap;
-
-    const actualTargetW = totalSwap ? baseTargetH : baseTargetW;
-    const actualTargetH = totalSwap ? baseTargetW : baseTargetH;
-
-    let targetRotCol = isBackSide ? !isEvenCol : isEvenCol;
-
-    if (mode === ImpositionMode.PerfectBinding && fullBleedMode) {
-        targetRotCol = !targetRotCol;
-    }
-
-    // [FIX] 백엔드(C# 엔진)에서 지원하는 flattenPdf가 이미 원본 PDF 메타데이터의 회전을 
-    // 물리적으로 정방향(0도) 평탄화(Bake) 해두기 때문에 더 이상 메타데이터 회전을 추출해서 더하면 안 됩니다.
-    // 기존에 있던 metadataRotation 추출 로직은 오히려 이중 회전을 발생시키므로 삭제했습니다.
-    let isRotated = rotatePage1 && (mode === ImpositionMode.PerfectBinding || mode === ImpositionMode.CutAndStack) && targetRotCol;
-
-    // [NEW] 뒷면 180도 회전 기능 (단면/양면(반복 배열) 모드 전용)
-    if (mode === ImpositionMode.StepAndRepeat && settings.stepAndRepeatRotateBackside && isBackSide) {
-        isRotated = true;
-    }
-
     const trimBox = calculateTrimBox(gridBox, currentCreep, isEvenCol);
 
-    // 2. 이웃과의 거리 계산 (Distance)
-    let distLeft: number | null = null;
-    let distRight: number | null = null;
-    let distTop: number | null = null;
-    let distBottom: number | null = null;
+    // 1. Clipping Distances (Physical Model)
+    let distLeft: number | null = (c > 0) ? (trimBox.x - (calcSlotTrim(r, c - 1).x + calcSlotTrim(r, c - 1).width)) : null;
+    let distRight: number | null = (c < cols - 1) ? (calcSlotTrim(r, c + 1).x - (trimBox.x + trimBox.width)) : null;
+    let distTop: number | null = (r > 0) ? (trimBox.y - (calcSlotTrim(r - 1, c).y + calcSlotTrim(r - 1, c).height)) : null;
+    let distBottom: number | null = (r < rows - 1) ? (calcSlotTrim(r + 1, c).y - (trimBox.y + trimBox.height)) : null;
 
-    if (c > 0) {
-        const leftTrim = calcSlotTrim(r, c - 1);
-        distLeft = trimBox.x - (leftTrim.x + leftTrim.width);
-    }
+    const finalNeighbors = { distLeft, distRight, distTop, distBottom };
+    if (finalNeighbors.distLeft !== null && finalNeighbors.distLeft < 0.1) finalNeighbors.distLeft = 0;
+    if (finalNeighbors.distRight !== null && finalNeighbors.distRight < 0.1) finalNeighbors.distRight = 0;
+    if (finalNeighbors.distTop !== null && finalNeighbors.distTop < 0.1) finalNeighbors.distTop = 0;
+    if (finalNeighbors.distBottom !== null && finalNeighbors.distBottom < 0.1) finalNeighbors.distBottom = 0;
 
-    if (c < cols - 1) {
-        const rightTrim = calcSlotTrim(r, c + 1);
-        distRight = rightTrim.x - (trimBox.x + trimBox.width);
-    }
-
-    if (r > 0) {
-        const topTrim = calcSlotTrim(r - 1, c);
-        distTop = trimBox.y - (topTrim.y + topTrim.height);
-    }
-    if (r < rows - 1) {
-        const bottomTrim = calcSlotTrim(r + 1, c);
-        distBottom = bottomTrim.y - (trimBox.y + trimBox.height);
-    }
-
-    // [Zero-Metadata logical rotation compensation]
-    // 내용물이 180도 회전(isRotated)된 경우, 제본되는 면(안쪽)과 바깥쪽의 물리적 위치가 반전됩니다.
-    // 따라서 클리핑 시 사용할 이웃 데이터를 스왑하여, 회전 후에도 의도한 면이 잘리도록 합니다.
-    let logicalNeighbors = isRotated ? {
-        distLeft: distRight,
-        distRight: distLeft,
-        distTop: distBottom,
-        distBottom: distTop
-    } : { distLeft, distRight, distTop, distBottom };
-
-    // [NEW] 제본 측(Spine Edge) 강제 도련 삭제 (Force Clipping at Spine)
-    // 무선/중철 제본 시 책등 쪽은 이웃 거리에 상관없이 도련을 제거하여 정합성을 높입니다.
     if (isSpreadMode) {
-        const isLeftPage = c % 2 === 0;
-        if (isRotated) {
-            // 회전된 상태에서는 논리적 책등이 물리적 반대편
-            if (isLeftPage) logicalNeighbors.distLeft = 0;   // 원래 오른쪽에 있던 책등이 회전 후 왼쪽으로 옴
-            else logicalNeighbors.distRight = 0;             // 원래 왼쪽에 있던 책등이 회전 후 오른쪽으로 옴
-        } else {
-            if (isLeftPage) logicalNeighbors.distRight = 0;  // 책등이 오른쪽
-            else logicalNeighbors.distLeft = 0;              // 책등이 왼쪽
-        }
+        if (isEvenCol && finalNeighbors.distRight === null && bindingGutter > 0) finalNeighbors.distRight = bindingGutter;
+        if (!isEvenCol && finalNeighbors.distLeft === null && bindingGutter > 0) finalNeighbors.distLeft = bindingGutter;
     }
 
-    // [NEW] fullBleedMode 시 종이 끝 방향 도련 강제 제거
-    if (mode === ImpositionMode.PerfectBinding && fullBleedMode) {
-        const isLeftPage = c % 2 === 0;
-        if (isRotated) {
-            if (isLeftPage) logicalNeighbors.distRight = 0; // 회전된 왼쪽 페이지의 '원래 왼쪽(종이 끝)'은 이제 오른쪽
-            else logicalNeighbors.distLeft = 0; // 회전된 오른쪽 페이지의 '원래 오른쪽(종이 끝)'은 이제 왼쪽
+    const bleedClipBox = calculateBleedClipBox(trimBox, bleed, finalNeighbors);
+
+    // 2. Rotation & Scaling (Unified Single Source of Truth)
+    let autoRotateSwap = false;
+    if (enableAutoRotate) {
+        if ((pageSize.width > pageSize.height) !== (trimWidth > trimHeight)) autoRotateSwap = true;
+    }
+    const isRotated90or270_manual = (contentRotation === 90 || contentRotation === 270);
+    const totalSwap = isRotated90or270_manual !== autoRotateSwap;
+
+    const visW = totalSwap ? pageSize.height : pageSize.width;
+    const visH = totalSwap ? pageSize.width : pageSize.height;
+
+    let sX = 1, sY = 1;
+    if (settings.isContentScaleUserDefined) {
+        // [FIX] Rotation-Aware Manual Scaling: 
+        // If rotated 90deg (totalSwap), the sheet-width matches the source height, and sheet-height matches source width.
+        const targetW = settings.contentScaleX || pageSize.width;
+        const targetH = settings.contentScaleY || pageSize.height;
+        
+        if (totalSwap) {
+            sX = (pageSize.width > 0) ? (targetH / pageSize.width) : 1;
+            sY = (pageSize.height > 0) ? (targetW / pageSize.height) : 1;
         } else {
-            if (isLeftPage) logicalNeighbors.distLeft = 0; // 종이 왼쪽 끝
-            else logicalNeighbors.distRight = 0; // 종이 오른쪽 끝
+            sX = (pageSize.width > 0) ? (targetW / pageSize.width) : 1;
+            sY = (pageSize.height > 0) ? (targetH / pageSize.height) : 1;
         }
+    } else {
+        const scale = calculateContentScale({
+            settings,
+            pageWidth: visW,
+            pageHeight: visH,
+            slotWidth: trimWidth,
+            slotHeight: trimHeight,
+            isMixedOrientation: isMixedOrientation
+        });
+        sX = sY = scale;
     }
 
-    const bleedClipBox = calculateBleedClipBox(
-        trimBox,
-        bleed,
-        logicalNeighbors
-    );
+    // [FIX] Anti-Squeeze Logic: 
+    // contentBox의 너비와 높이는 소스의 로컬 좌표계(0도 기준)를 유지해야 합니다.
+    // 렌더러(PreviewCanvas/Engine)에서 transform="rotate(90)"을 적용할 때 
+    // 이 소스 비율이 유지된 상태로 회전되어야 찌그러짐이 발생하지 않습니다.
+    const bboxWidth = (pageSize.width * sX);
+    const bboxHeight = (pageSize.height * sY);
 
-    // [FIX] fullBleedMode를 Context에 포함하여 전달
+    const contentBox = {
+        x: trimBox.x + (trimWidth - bboxWidth) / 2,
+        y: trimBox.y + (trimHeight - bboxHeight) / 2,
+        width: bboxWidth,
+        height: bboxHeight
+    };
+
+    // 3. Imposition Rotation Logic (Logic used for page rotation)
+    let targetRotCol = isBackSide ? !isEvenCol : isEvenCol;
+    if (mode === ImpositionMode.PerfectBinding && fullBleedMode) targetRotCol = !targetRotCol;
+    
+    let isRotated = rotatePage1 && (mode === ImpositionMode.PerfectBinding || mode === ImpositionMode.CutAndStack) && targetRotCol;
+    if (mode === ImpositionMode.StepAndRepeat && stepAndRepeatRotateBackside && isBackSide) isRotated = true;
+
+    // 4. Marks & Center Marks
     const cropMarkContext = { ...context, mode, bindingGutter, gutterHorizontal, fullBleedMode };
     const cropMarkFlags = calculateCropMarkFlags(r, c, cropMarkContext, isRotated);
 
     let centerMarkX: number | null = null;
-    const shouldAddCenterMark =
-        (isSpreadMode && isEvenCol && c < cols - 1) || // For Saddle/Perfect, between pairs
-        (mode === ImpositionMode.CutAndStack && c < cols - 1); // For Cut & Stack, between all columns
-
-    // [MODIFIED] 풀블리드 모드에서도 중앙 마크(centerMarkX)를 표시하도록 수정 (원컷 재단용)
+    const shouldAddCenterMark = (isSpreadMode && isEvenCol && c < cols - 1) || (mode === ImpositionMode.CutAndStack && c < cols - 1);
     if (shouldAddCenterMark) {
-        // This slot is to the left of a gutter that needs a center mark.
-        const rightNeighborTrimBox = calcSlotTrim(r, c + 1);
-        const gap = rightNeighborTrimBox.x - (trimBox.x + trimBox.width);
+        const gap = calcSlotTrim(r, c + 1).x - (trimBox.x + trimBox.width);
         centerMarkX = (trimBox.x + trimBox.width) + (gap / 2);
     }
 
-    const contentBox = {
-        x: trimBox.x + (trimWidth - actualTargetW) / 2,
-        y: trimBox.y + (trimHeight - actualTargetH) / 2,
-        width: actualTargetW,
-        height: actualTargetH
-    };
+    // 5. [NEW] Unified Stamp calculation (Page Numbering & Serial Numbering)
+    const stampItems: SlotLayout['stampItems'] = [];
+    const pNum = pageInfo?.pageNumber;
+    const nVal = pageInfo?.numberingValue;
+    const offsetSheet = pageInfo?.offsetSheet || settings.currentSheet;
 
-    return {
-        gridBox,
-        trimBox,
-        bleedClipBox,
-        contentBox,
-        cropMarkFlags,
-        isRotated,
-        centerMarkX,
-        originalSize: pageSize
+    // Page Numbering (Folios) - Sheet-Fixed
+    if (settings.pageNumbering.enabled && pNum) {
+        const { pageNumbering } = settings;
+        const excludedPages = parsePageRange(pageNumbering.excludePages);
+        if (!excludedPages.has(pNum)) {
+            const logicalIndex = (mode === ImpositionMode.StepAndRepeat ? offsetSheet : pNum);
+            if (logicalIndex >= (pageNumbering.startAtPage || 1)) {
+                const dispNum = (logicalIndex - (pageNumbering.startAtPage || 1)) + (pageNumbering.pageStartingNumber || 1);
+                const formatToUse = (dispNum % 2 === 0 && pageNumbering.formatEven) ? pageNumbering.formatEven : pageNumbering.format;
+                const txt = formatToUse.replace(/{page}/g, String(dispNum)).replace(/{total}/g, String(settings.sourcePageCount));
+                
+                const pos = pageNumbering.position;
+                let rx = 0; // Relative to center
+                let ry = pos.includes('top') ? (pageNumbering.offsetY - trimHeight / 2) : (trimHeight / 2 - pageNumbering.offsetY);
+                let align: 'start' | 'middle' | 'end' = 'middle';
+                
+                const isRight = pNum % 2 !== 0;
+                if (pos.includes('outside')) {
+                    rx = isRight ? (trimWidth / 2 - pageNumbering.offsetX) : (-trimWidth / 2 + pageNumbering.offsetX);
+                    align = isRight ? 'end' : 'start';
+                } else if (pos.includes('inside')) {
+                    rx = isRight ? (-trimWidth / 2 + pageNumbering.offsetX) : (trimWidth / 2 - pageNumbering.offsetX);
+                    align = isRight ? 'start' : 'end';
+                }
+
+                stampItems.push({
+                    text: txt, dx: Number(rx.toFixed(4)), dy: Number(ry.toFixed(4)), 
+                    fontSize: pageNumbering.fontSize, fontFamily: pageNumbering.fontFamily,
+                    color: pageNumbering.color, bold: pageNumbering.bold, align,
+                    rotation: 0, isSheetFixed: false // [REFINE] Follow imposition rotation
+                } as any);
+            }
+        }
+    }
+
+    // Serial Numbering (Step & Repeat) - Content-Fixed
+    if (mode === ImpositionMode.StepAndRepeat && nVal !== null && settings.numbering.enabled) {
+        const { numbering } = settings;
+        const nStr = (numbering.prefix || '') + String(nVal).padStart(numbering.digits, '0') + (numbering.suffix || '');
+        const { c, m, y, k } = numbering.color;
+        const colorStr = `cmyk(${c},${m},${y},${k})`; // Logic handles conversion in preview
+
+        numbering.positions.forEach(p => {
+            if (p.enabled) {
+                stampItems.push({
+                    text: nStr, dx: Number(p.x.toFixed(4)), dy: Number(p.y.toFixed(4)),
+                    fontSize: p.fontSize || numbering.fontSize, fontFamily: numbering.fontFamily,
+                    color: colorStr, bold: numbering.bold,
+                    align: p.align === 'L' ? 'start' : (p.align === 'R' ? 'end' : 'middle'),
+                    rotation: p.rotation || 0, 
+                    isSheetFixed: false,
+                    fontScale: numbering.fontScale || 100 // [NEW] Essential for parity
+                } as any);
+            }
+        });
+    }
+
+    return { 
+        gridBox, trimBox, bleedClipBox, contentBox, cropMarkFlags, isRotated, centerMarkX, 
+        originalSize: pageSize, scaleX: sX, scaleY: sY, stampItems
     };
 };

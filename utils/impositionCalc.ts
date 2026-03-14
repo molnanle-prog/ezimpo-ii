@@ -32,6 +32,7 @@ export function generateSheetLayout(
     settings: JobSettings & UIState,
     pageDimensions?: Record<number, { width: number; height: number }>
 ): SheetLayout {
+    const isMixedOrientation = settings.isMixedOrientation || false; // 우선 settings에서 가져옴
     const { rotatePaper, currentSheet } = settings;
     const effectivePaperWidth = rotatePaper ? settings.paperHeight : settings.paperWidth;
     const effectivePaperHeight = rotatePaper ? settings.paperWidth : settings.paperHeight;
@@ -57,76 +58,98 @@ export function generateSheetLayout(
         ? Math.ceil(settings.sourcePageCount / 2)
         : settings.sourcePageCount;
 
-    // 1. 기본 슬롯 생성
-    for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-            const idx = (r * cols) + c;
-            const rawPageNumber = pageNumbers[idx];
+    // [NEW] Calculate logical offsetSheet for pagination logic
+    const { mode } = settings;
+    let offsetSheet = settings.currentSheet;
+    if (settings.blankPageConfig?.enabled) {
+        const isDoubleSidedJob = settings.doubleSided || mode === ImpositionMode.SaddleStitch ||
+            (mode === ImpositionMode.StepAndRepeat && settings.numbering?.enabled && settings.numbering?.doubleSided);
+        const multiplier = isDoubleSidedJob ? 2 : 1;
+        const frontSheetsUI = (settings.blankPageConfig.frontCount || 0) * multiplier;
+        offsetSheet = currentSheet - frontSheetsUI;
+    }
 
-            let pageNumber: number | null = null;
-            let virtualPageNumber: number | null = null;
+    const itemsPerSheet = rows * cols;
+    for (let idx = 0; idx < itemsPerSheet; idx++) {
+        const r = Math.floor(idx / cols);
+        const c = idx % cols;
 
-            if (rawPageNumber !== null && rawPageNumber > 0) {
-                const isAlwaysValidSR = settings.mode === ImpositionMode.StepAndRepeat && !settings.numbering?.enabled;
+        const rawPageNumber = pageNumbers[idx];
 
-                if (isAlwaysValidSR) {
-                    pageNumber = (settings.sourcePageCount === 1) ? 1 : rawPageNumber;
-                } else if (rawPageNumber <= logicalTotalPages) {
-                    pageNumber = rawPageNumber;
-                } else {
-                    virtualPageNumber = rawPageNumber;
-                }
+        let pageNumber: number | null = null;
+        let virtualPageNumber: number | null = null;
+
+        if (rawPageNumber !== null && rawPageNumber > 0) {
+            const isAlwaysValidSR = settings.mode === ImpositionMode.StepAndRepeat && !settings.numbering?.enabled;
+
+            if (isAlwaysValidSR) {
+                pageNumber = (settings.sourcePageCount === 1) ? 1 : rawPageNumber;
+            } else if (rawPageNumber <= logicalTotalPages) {
+                pageNumber = rawPageNumber;
+            } else {
+                virtualPageNumber = rawPageNumber;
             }
-
-            // [Zero-Metadata Mixed Size Support]
-            // 해당 슬롯에 들어갈 실제 페이지의 크기를 가져옵니다.
-            const specificPageSize = (pageNumber && pageDimensions?.[pageNumber]) 
-                ? pageDimensions[pageNumber] 
-                : undefined;
-
-            const geometry = getSlotGeometry(effectiveSettings, context, r, c, specificPageSize);
-            const { gridBox, trimBox, bleedClipBox, contentBox, cropMarkFlags, isRotated, centerMarkX } = geometry;
-
-            let twoPageLayout: SlotLayout['twoPageLayout'];
-            if (settings.twoPageLayoutMode && pageNumber) {
-                twoPageLayout = calculate2pLayout(settings, pageNumber, trimBox, currentSheet, c);
-                if (!twoPageLayout || !twoPageLayout.slides || twoPageLayout.slides.length === 0) {
-                    pageNumber = null;
-                    virtualPageNumber = rawPageNumber;
-                    twoPageLayout = undefined;
-                }
-            }
-
-            // [Zero-Metadata Single Source of Truth]
-            // 모든 회전(제본 파리티 + 자동 + 수동)을 하나로 통합 계산합니다.
-            const finalRotation = calculateFinalRotation({
-                settings,
-                pageNumber,
-                currentSheet,
-                colIndex: c,
-                isBackSide: context.isBackSide,
-                pageWidth: geometry.originalSize.width,
-                pageHeight: geometry.originalSize.height,
-                slotWidth: trimBox.width,
-                slotHeight: trimBox.height,
-                isRotatedByMode: isRotated
-            });
-
-            slots.push({
-                pageNumber,
-                virtualPageNumber,
-                numberingValue: numberingValues[idx],
-                rotation: finalRotation,
-                isRotated,
-                gridBox,
-                trimBox,
-                bleedClipBox,
-                contentBox,
-                twoPageLayout,
-                cropMarkFlags,
-                centerMarkX
-            });
         }
+
+        // [Zero-Metadata Mixed Size Support]
+        // 해당 슬롯에 들어갈 실제 페이지의 크기를 가져옵니다.
+        const specificPageSize = (pageNumber && pageDimensions?.[pageNumber]) 
+            ? pageDimensions[pageNumber] 
+            : undefined;
+
+        const geometry = getSlotGeometry(effectiveSettings, context, r, c, specificPageSize, {
+            pageNumber,
+            numberingValue: numberingValues[idx],
+            offsetSheet
+        });
+        const { 
+            gridBox, trimBox, bleedClipBox, contentBox, cropMarkFlags, isRotated, 
+            centerMarkX, scaleX, scaleY, originalSize, stampItems 
+        } = geometry;
+
+        let twoPageLayout: SlotLayout['twoPageLayout'];
+        if (settings.twoPageLayoutMode && pageNumber) {
+            twoPageLayout = calculate2pLayout(effectiveSettings, pageNumber, trimBox, currentSheet, c, isMixedOrientation);
+            if (!twoPageLayout || !twoPageLayout.slides || twoPageLayout.slides.length === 0) {
+                pageNumber = null;
+                virtualPageNumber = rawPageNumber;
+                twoPageLayout = undefined;
+            }
+        }
+
+        // [Zero-Metadata Single Source of Truth]
+        // 모든 회전(제본 파리티 + 자동 + 수동)을 하나로 통합 계산합니다.
+        const finalRotation = calculateFinalRotation({
+            settings,
+            pageNumber,
+            currentSheet,
+            colIndex: c,
+            isBackSide: context.isBackSide,
+            pageWidth: geometry.originalSize.width,
+            pageHeight: geometry.originalSize.height,
+            slotWidth: trimBox.width,
+            slotHeight: trimBox.height,
+            isRotatedByMode: isRotated
+        });
+
+        slots.push({
+            pageNumber,
+            virtualPageNumber,
+            numberingValue: numberingValues[idx],
+            rotation: finalRotation,
+            isRotated,
+            gridBox,
+            trimBox,
+            bleedClipBox,
+            contentBox,
+            twoPageLayout,
+            cropMarkFlags,
+            centerMarkX,
+            scaleX,
+            scaleY,
+            originalSize,
+            stampItems
+        });
     }
 
     // 2. [강력한 보정] 충돌 감지 및 자동 절단 (Overlap Correction)

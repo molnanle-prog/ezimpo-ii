@@ -5,6 +5,7 @@ import { PDFDocument, degrees } from 'pdf-lib';
 import { useSettings } from '../state/AppContext';
 import { LicenseInfo, ImpositionMode, ExportSettings, SheetLayout } from '../types';
 import { generateSheetLayout } from '../utils/impositionCalc';
+import { calculateContentScale } from '../utils/modules/scalingLogic';
 import { calculateTotalSheets } from '../utils/sheetCalc';
 import { SMART_KEYWORDS } from '../constants';
 
@@ -190,66 +191,25 @@ export const usePdfExport = (
                     const batchLayouts = allLayouts.map(layout => ({
                         ...layout,
                         slots: layout.slots.map(slot => {
-                            let sX = 1;
-                            let sY = 1;
-                            
-                            // [Zero-Metadata Single Source of Truth]
-                            // 조판 단계(impositionCalc)에서 이미 계산된 최종 각도(제본+자동+수동)를 그대로 사용합니다.
+                            // [Zero-Metadata PERFECT PARITY]
+                            // All geometric calculations (scale, bbox, center-alignment) are now 
+                            // unified in layout.ts. We simply pass those pre-calculated values 
+                            // to the engine to guarantee 100% parity with the preview.
                             const finalRotation = (slot.rotation || 0) % 360;
-
-                            const tw = slot.trimBox?.width || job.trimWidth || 210;
-                            const th = slot.trimBox?.height || job.trimHeight || 297;
-
-                            // [FIX] 각 슬롯의 실제 페이지 번호에 맞는 정규화된 사이즈를 가져옴
-                            const actualPageSize = (slot.pageNumber && pageDimensions.has(slot.pageNumber))
-                                ? pageDimensions.get(slot.pageNumber)!
-                                : (job.originalSize || { width: 210, height: 297 });
-
-                            const ow = actualPageSize.width;
-                            const oh = actualPageSize.height;
-
-                            if (state.job.isContentScaleUserDefined) {
-                                sX = (ow > 0) ? ((state.job.contentScaleX || ow) / ow) : 1;
-                                sY = (oh > 0) ? ((state.job.contentScaleY || oh) / oh) : 1;
-                            } else {
-                                // [Smart Auto-Shrink] 프리뷰와 동일한 로직으로 스케일링 (90/270도 반전 고려)
-                                const isRotated90or270 = (finalRotation % 180 === 90);
-                                const targetW = isRotated90or270 ? oh : ow;
-                                const targetH = isRotated90or270 ? ow : oh;
-
-                                const scale = Math.min(tw / targetW, th / targetH, 1.0);
-                                sX = sY = scale;
-                            }
-
-                            // [ENGINE BOUNDING BOX]
-                            // 90/270도 회전 시 엔진에 전달할 Bounding Box 크기를 스왑합니다.
-                            let finalW = ow * sX;
-                            let finalH = oh * sY;
-                            let bboxWidth = finalW;
-                            let bboxHeight = finalH;
-
-                            if (Math.abs(finalRotation) % 180 === 90) {
-                                bboxWidth = finalH;
-                                bboxHeight = finalW;
-                            }
-
-                            const cx = (slot.trimBox?.x || 0) + (tw / 2);
-                            const cy = (slot.trimBox?.y || 0) + (th / 2);
-                            const finalX = cx - bboxWidth / 2;
-                            const finalY = cy - bboxHeight / 2;
 
                             return {
                                 ...slot,
                                 rotation: finalRotation,
-                                Rotation: finalRotation,
-                                originalSize: actualPageSize,
+                                Rotation: finalRotation, // Duplicate for engine compatibility
+                                originalSize: slot.originalSize,
                                 trimBox: slot.trimBox,
-                                contentBox: { x: finalX, y: finalY, width: bboxWidth, height: bboxHeight },
-                                width: bboxWidth,
-                                height: bboxHeight,
-                                scaleX: sX,
-                                scaleY: sY,
-                                keepRatio: true
+                                contentBox: slot.contentBox,
+                                width: slot.contentBox.width,
+                                height: slot.contentBox.height,
+                                scaleX: slot.scaleX,
+                                scaleY: slot.scaleY,
+                                keepRatio: true,
+                                stampItems: slot.stampItems // [NEW] Unified stamps for engine
                             };
                         })
                     }));

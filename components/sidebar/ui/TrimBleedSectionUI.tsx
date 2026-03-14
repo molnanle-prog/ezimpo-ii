@@ -7,11 +7,12 @@ import { DebouncedNumberInput } from '../../ui/DebouncedNumberInput';
 interface TrimBleedSectionUIProps {
   settings: JobSettings;
   onSettingChange: (field: JobSettingField, value: any) => void;
+  onResetToOriginal: () => void;
   isBindingMode: boolean;
   isSaddleStitchWithCreepAndGutter: boolean;
 }
 
-export const TrimBleedSectionUI: React.FC<TrimBleedSectionUIProps> = ({ settings, onSettingChange, isBindingMode, isSaddleStitchWithCreepAndGutter }) => {
+export const TrimBleedSectionUI: React.FC<TrimBleedSectionUIProps> = ({ settings, onSettingChange, onResetToOriginal, isBindingMode, isSaddleStitchWithCreepAndGutter }) => {
 // [NEW] 원본 사이즈와 재단 사이즈 차이 감지 로직
   const [isEditing, setIsEditing] = React.useState(false); // [NEW] 입력 중일 때는 경고를 숨기기 위한 상태
 
@@ -58,6 +59,14 @@ export const TrimBleedSectionUI: React.FC<TrimBleedSectionUIProps> = ({ settings
               <span className="text-[9px] font-black uppercase">보정 활성</span>
             </div>
           )}
+          <button
+            onClick={onResetToOriginal}
+            className="flex items-center space-x-1 px-1.5 py-0.5 bg-zinc-800/50 hover:bg-green-500/20 border border-zinc-700/50 hover:border-green-500/50 rounded-md text-zinc-400 hover:text-green-400 transition-all group h-[clamp(18px,2.2vh,22px)]"
+            title="재단 사이즈를 원본 파일 크기로 되돌립니다"
+          >
+            <Maximize size={10} strokeWidth={2.5} className="group-hover:scale-110 transition-transform scale-[clamp(0.7,1vh,1)]" />
+            <span className="text-[clamp(8px,1vh,10px)] font-bold">원본크기</span>
+          </button>
           <button
             onClick={handleSwapDimensions}
             className="flex items-center space-x-1 px-1.5 py-0.5 bg-zinc-800/50 hover:bg-sky-500/20 border border-zinc-700/50 hover:border-sky-500/50 rounded-md text-zinc-400 hover:text-sky-400 transition-all group h-[clamp(18px,2.2vh,22px)]"

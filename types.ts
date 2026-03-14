@@ -81,6 +81,7 @@ export interface UIState {
   showPageNumberingInspector?: boolean; // 페이지 번호 패널
   showTwoPageInspector?: boolean; // 2P 상하배치 패널
   showBlankPageInspector?: boolean; // [New] 빈페이지 삽입 패널
+  isMixedOrientation: boolean; // [NEW] Added for conditional scaling logic
 }
 
 export type JobSettingField = keyof Omit<JobSettings, 'numbering' | 'pageNumbering' | 'blankPageConfig'>;
@@ -165,7 +166,7 @@ export interface JobTemplate {
 export type StorableJobSettings = Pick<JobSettings,
   'paperWidth' | 'paperHeight' | 'paperName' | 'rotatePaper' |
   'trimWidth' | 'trimHeight' |
-  'contentScaleX' | 'contentScaleY' | 'keepRatio' | 'contentRotation' |
+  'contentScaleX' | 'contentScaleY' | 'keepRatio' | 'contentRotation' | 'isContentScaleUserDefined' |
   'mode' | 'autoFlow' | 'rows' | 'cols' |
   'nUpStackOrder' | 'nUpReverseOrder' | // [NEW]
   'twoPageLayoutMode' | 'twoPageSlideWidth' | 'twoPageGap' | 'twoPageVerticalOffset' | 'twoPageHorizontalOffset' | 'twoPageBorderEnabled' | 'twoPageBorderThickness' | 'twoPageBorderColor' |
@@ -186,6 +187,22 @@ export interface SlotLayout {
   trimBox: { x: number; y: number; width: number; height: number };
   bleedClipBox: { x: number; y: number; width: number; height: number };
   contentBox: { x: number; y: number; width: number; height: number };
+  scaleX: number; // [NEW] Unified scale from geometry
+  scaleY: number; // [NEW] Unified scale from geometry
+  originalSize: { width: number; height: number }; // [NEW] Per-slot source size
+  stampItems?: {
+    text: string;
+    dx: number; // relative to slot center
+    dy: number;
+    fontSize: number;
+    fontFamily: string;
+    color: string;
+    bold: boolean;
+    align: 'start' | 'middle' | 'end';
+    rotation: number;
+    isSheetFixed: boolean; // Whether it stays fixed on sheet or rotates with content
+    fontScale?: number; // [NEW] Scaling purely for the font itself
+  }[];
   twoPageLayout?: {
     slides: {
       sourcePage: number;

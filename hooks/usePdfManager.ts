@@ -366,9 +366,9 @@ export const usePdfManager = () => {
             }
 
             if (isReplacement) {
-                dispatch({ type: 'REPLACE_FILE_SUCCESS', payload: { numPages: pdf.numPages, width: w, height: h, filePath: (uploadedFile as any).path || uploadedFile.name } });
+                dispatch({ type: 'REPLACE_FILE_SUCCESS', payload: { numPages: pdf.numPages, width: w, height: h, filePath: (uploadedFile as any).path || uploadedFile.name, isMixedOrientation: hasPortrait && hasLandscape } });
             } else {
-                dispatch({ type: 'LOAD_FILE_SUCCESS', payload: { numPages: pdf.numPages, width: w, height: h, filePath: (uploadedFile as any).path || uploadedFile.name } });
+                dispatch({ type: 'LOAD_FILE_SUCCESS', payload: { numPages: pdf.numPages, width: w, height: h, filePath: (uploadedFile as any).path || uploadedFile.name, isMixedOrientation: hasPortrait && hasLandscape } });
             }
 
             setFile(finalBlob);

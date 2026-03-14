@@ -67,16 +67,5 @@ export const calculateCropMarkFlags = (
 
     const { top, bottom, left, right } = { top: sT, bottom: sB, left: sL, right: sR };
 
-    // [FIX] 만약 슬롯이 180도 회전(isRotated)된 상태라면, 재단선 플래그도 상하/좌우 반전되어야 합니다.
-    // 이는 '책등' 방향이 회전으로 인해 반대로 바뀌었을 때 재단선 숨김 로직을 정확하게 유지하기 위함입니다.
-    if (isRotated) {
-        return {
-            top: bottom,
-            bottom: top,
-            left: right,
-            right: left
-        };
-    }
-
     return { top, bottom, left, right };
 };

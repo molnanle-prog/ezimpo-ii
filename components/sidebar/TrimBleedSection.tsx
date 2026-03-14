@@ -29,6 +29,7 @@ export const TrimBleedSection: React.FC = React.memo(() => {
     <TrimBleedSectionUI
         settings={job}
         onSettingChange={handleChange}
+        onResetToOriginal={() => dispatch({ type: 'RESET_TO_ORIGINAL_SIZE' })}
         isBindingMode={isBindingMode}
         isSaddleStitchWithCreepAndGutter={isSaddleStitchWithCreepAndGutter}
     />

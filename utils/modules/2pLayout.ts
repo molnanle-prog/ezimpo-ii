@@ -1,11 +1,13 @@
 import { JobSettings, SlotLayout, ImpositionMode } from '../../types';
+import { calculateContentScale } from './scalingLogic';
 
 export const calculate2pLayout = (
     settings: JobSettings, 
     pageNumber: number,
     trimBox: { x: number; y: number; width: number; height: number },
     currentSheet: number,
-    columnIndex: number
+    columnIndex: number,
+    isMixedOrientation: boolean = false
 ): SlotLayout['twoPageLayout'] => {
     const { 
         twoPageSlideWidth, 
@@ -23,11 +25,25 @@ export const calculate2pLayout = (
     const baseH = contentScaleY > 0 ? contentScaleY : 297;
     const shapeRatio = baseH / baseW;
 
-    // 2. 최종 크기 결정: 2P 슬라이드 너비를 기준으로 비율 유지 확대/축소
-    const targetW = twoPageSlideWidth || 180;
-    const targetH = targetW * shapeRatio;
-    const gapVal = twoPageGap || 10;
+    // 2. 최종 크기 결정: 2P 슬라이드 기본값은 '원본 크기'를 유지합니다. (기존 180mm 강제 축소 제거)
+    const baseTargetW = twoPageSlideWidth || baseW;
+    const baseTargetH = baseTargetW * shapeRatio;
 
+    // [Zero-Metadata Isolated Scaling]
+    // 2P 모드에서도 특정 조건(혼합/자동회전OFF 등)일 때만 축소되도록 스케일을 계산합니다.
+    const scale = calculateContentScale({
+        settings,
+        pageWidth: baseTargetW,
+        pageHeight: baseTargetH,
+        slotWidth: trimBox.width, // 2P는 슬롯 폭에 맞추는 것이 목적
+        slotHeight: trimBox.height / 2, // 상하 분할이므로 절반 기준
+        isMixedOrientation
+    });
+
+    const targetW = baseTargetW * scale;
+    const targetH = baseTargetH * scale;
+
+    const gapVal = twoPageGap || 10;
     const totalGroupH = (targetH * 2) + gapVal;
     
     // [LOGIC] 상하 이동은 공통 적용 (Y축)

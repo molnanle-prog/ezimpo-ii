@@ -25,7 +25,8 @@ export type Action =
   | { type: 'LOAD_FILE_SUCCESS'; payload: { numPages: number; width: number; height: number; filePath?: string } }
   | { type: 'REPLACE_FILE_SUCCESS'; payload: { numPages: number; width: number; height: number; filePath?: string } }
   | { type: 'TOGGLE_TWO_PAGE_LAYOUT'; payload: { enabled: boolean } }
-  | { type: 'RESET_SETTINGS' };
+  | { type: 'RESET_SETTINGS' }
+  | { type: 'RESET_TO_ORIGINAL_SIZE' };
 
 const STICKY_SETTINGS_KEY = 'ezimpo_sticky_settings_v361';
 const FIX_GEOMETRY_KEY = 'ezimpo_pref_fix_geometry';
@@ -151,6 +152,9 @@ export const initialState: AppState = {
     selectedTemplateId: '',
     showNumberingInspector: false,
     showBlankPageInspector: false,
+    showPageNumberingInspector: false,
+    showTwoPageInspector: false,
+    isMixedOrientation: false
   }
 };
 
@@ -196,68 +200,57 @@ function calculateAutoCreep(gsm: number, totalPages: number): number {
 
 // 스마트 감지 엔진 (Smart Detect Engine) 헬퍼 함수
 function determineSmartSettings(
-  fileName: string,
-  width: number,
-  height: number,
-  numPages: number,
-  currentPresets: PaperPreset[]
-): {
-  mode: ImpositionMode;
-  rotatePage1: boolean;
-  doubleSided: boolean;
-  saddleStitchCopy: boolean;
-  rows?: number;
-  cols?: number;
-  paperWidth?: number;
-  paperHeight?: number;
-  trimWidth?: number;
-  trimHeight?: number;
-  contentRotation?: 0 | 90 | 180 | 270;
-  autoFlow?: boolean;
-  gutterHorizontal?: number;
-  gutterVertical?: number;
-  enableAutoRotate?: boolean;
-  twoPageLayoutMode?: boolean;
-  nUpStackOrder?: boolean;
-  nUpReverseOrder?: boolean;
-  bleed?: number;
-  cropMarkOffset?: number;
-  numbering?: any; // [NEW] 상세 넘버링 설정 포함
-  isLearned: boolean;
-} {
+  currentJob: JobSettings, // Changed to take current JobSettings
+  filePath: string, // Changed to take filePath directly
+): JobSettings { // Changed to return JobSettings
+  const fileName = filePath ? filePath.split(/[\\/]/).pop() || '' : '';
+  const { originalSize, sourcePageCount } = currentJob;
+  const width = originalSize?.width || 0;
+  const height = originalSize?.height || 0;
+  const numPages = sourcePageCount;
+
   const isShortValue = numPages <= 2;
   const lowerName = fileName.toLowerCase();
 
-  // 기본 반환 객체 구조 (v3.6.1 기반 초기값)
-  let settings = {
-    mode: isShortValue ? ImpositionMode.StepAndRepeat : ImpositionMode.PerfectBinding,
-    rotatePage1: !isShortValue,
-    doubleSided: !isShortValue,
+  // Default settings based on initial state and current job
+  let settings: JobSettings = {
+    ...initialState.job, // Start with initial state defaults
+    ...currentJob, // Overlay current job settings
+    // Override specific fields that smart settings should manage
+    mode: ImpositionMode.StepAndRepeat, // [FIX] 모든 불러오기 시 기본 모드를 '반복 배열'로 통일하여 의도치 않은 축소 방지
+    rotatePage1: false,
+    doubleSided: false,
+    twoPageLayoutMode: false, // [FIX] 이전 작업의 2P 설정이 남아서 로직이 꼬이는 것 방지
     saddleStitchCopy: false,
-    rows: undefined as number | undefined,
-    cols: undefined as number | undefined,
-    paperWidth: undefined as number | undefined,
-    paperHeight: undefined as number | undefined,
-    trimWidth: undefined as number | undefined,
-    trimHeight: undefined as number | undefined,
-    contentRotation: undefined as 0 | 90 | 180 | 270 | undefined,
-    autoFlow: undefined as boolean | undefined,
-    gutterHorizontal: undefined as number | undefined,
-    gutterVertical: undefined as number | undefined,
-    enableAutoRotate: undefined as boolean | undefined,
-    twoPageLayoutMode: undefined as boolean | undefined,
-    nUpStackOrder: undefined as boolean | undefined,
-    nUpReverseOrder: undefined as boolean | undefined,
-    bleed: undefined as number | undefined,
-    cropMarkOffset: undefined as number | undefined,
-    numbering: undefined as any | undefined,
-    isLearned: false
+    rows: currentJob.rows, // Preserve current rows/cols unless overridden
+    cols: currentJob.cols,
+    paperWidth: currentJob.paperWidth,
+    paperHeight: currentJob.paperHeight,
+    trimWidth: currentJob.trimWidth,
+    trimHeight: currentJob.trimHeight,
+    contentRotation: currentJob.contentRotation,
+    autoFlow: currentJob.autoFlow,
+    gutterHorizontal: currentJob.gutterHorizontal,
+    gutterVertical: currentJob.gutterVertical,
+    enableAutoRotate: currentJob.enableAutoRotate,
+    nUpStackOrder: currentJob.nUpStackOrder,
+    nUpReverseOrder: currentJob.nUpReverseOrder,
+    bleed: currentJob.bleed,
+    cropMarkOffset: currentJob.cropMarkOffset,
+    numbering: currentJob.numbering,
+    isContentScaleUserDefined: false, // Reset on new file load
+    keepRatio: true, // Reset on new file load
+    originalSize: originalSize,
+    sourcePageCount: numPages,
+    contentScaleX: width,
+    contentScaleY: height,
+    fileName: fileName,
   };
 
   // 1순위: [중앙 집중식] 파일명 키워드 감지 (가장 강력한 의도 파악)
   const matchedKeyword = SMART_KEYWORDS.find(sk => lowerName.includes(sk.keyword));
   if (matchedKeyword) {
-    // [Adaptive Logic] 키워드별 커스텀 기본값(학습된 결과)이 있는지 먼저 확인
+    /* [DISABLED] Adaptive Logic: 사용자 요청으로 개별 키워드 학습 일시 중단
     const overrideKey = `keyword_override_${matchedKeyword.keyword}`;
     let baseSettings: any = matchedKeyword;
 
@@ -265,7 +258,6 @@ function determineSmartSettings(
       const overrideJson = localStorage.getItem(overrideKey);
       if (overrideJson) {
         const override = JSON.parse(overrideJson);
-        // 5회 이상 동일하게 수정되어 고착화된 경우 하드코딩된 값보다 우선함
         if (override && override.consistencyCount >= 5) {
           baseSettings = { ...matchedKeyword, ...override.settings };
           console.log(`[Adaptive Learning] Applied custom override for keyword "${matchedKeyword.keyword}" (Consistency: ${override.consistencyCount}/5)`);
@@ -274,6 +266,8 @@ function determineSmartSettings(
     } catch (e) {
       console.warn("Error reading adaptive override:", e);
     }
+    */
+    let baseSettings: any = matchedKeyword;
 
     if (baseSettings.mode !== undefined) {
       settings.mode = baseSettings.mode;
@@ -286,14 +280,16 @@ function determineSmartSettings(
     if (baseSettings.paper) {
       const paperNames = baseSettings.paper.split('|');
       let p: PaperPreset | undefined;
+      const allPresets = [...PAPER_PRESETS, ...currentJob.userPresets];
       for (const name of paperNames) {
-        p = currentPresets.find(pr => pr.name.toLowerCase().includes(name.toLowerCase()));
+        p = allPresets.find(pr => pr.name.toLowerCase().includes(name.toLowerCase()));
         if (p) break;
       }
 
       if (p) {
         settings.paperWidth = p.width;
         settings.paperHeight = p.height;
+        settings.paperName = p.name;
       }
     }
 
@@ -309,8 +305,8 @@ function determineSmartSettings(
     if (baseSettings.contentRotation !== undefined) settings.contentRotation = baseSettings.contentRotation;
     if (baseSettings.doubleSided !== undefined) settings.doubleSided = baseSettings.doubleSided;
     if (baseSettings.rotatePage1 !== undefined) settings.rotatePage1 = baseSettings.rotatePage1;
-    if (baseSettings.numbering !== undefined) settings.numbering = baseSettings.numbering;
-    settings.isLearned = true;
+    if (baseSettings.numbering !== undefined) settings.numbering = ensureNumberingValidity(baseSettings.numbering);
+    // settings.isLearned = true; // This flag is not part of JobSettings
 
     // [New] 사이즈별 세부 설정 (subConfigs) 확인 - 명함 등
     if ((matchedKeyword as any).subConfigs) {
@@ -328,13 +324,28 @@ function determineSmartSettings(
         if (sub.contentRotation !== undefined) settings.contentRotation = sub.contentRotation;
         if (sub.bleed !== undefined) settings.bleed = sub.bleed;
         if (sub.cropMarkOffset !== undefined) settings.cropMarkOffset = sub.cropMarkOffset;
-        if (sub.stepAndRepeatRotateBackside !== undefined) (settings as any).stepAndRepeatRotateBackside = sub.stepAndRepeatRotateBackside;
+        if (sub.stepAndRepeatRotateBackside !== undefined) settings.stepAndRepeatRotateBackside = sub.stepAndRepeatRotateBackside;
       }
     }
 
     // [New] 명함 키워드이면서 2페이지면 자동 양면 체크
     if (matchedKeyword.keyword === '명함' && numPages === 2) {
       settings.doubleSided = true;
+    }
+
+    // [New] '티켓'이나 '쿠폰' 키워드가 포함된 경우 페이지 수와 관계없이 반복 배열(StepAndRepeat) 모드 강제
+    if (matchedKeyword.description && (matchedKeyword.description.includes('티켓') || matchedKeyword.description.includes('쿠폰'))) {
+      settings.mode = ImpositionMode.StepAndRepeat;
+    }
+
+    // [FIX] Keyword Defaulting: If keyword doesn't specify trim, default to ORIGINAL size
+    // This prevents 'leaking' settings from a previous job (e.g. A4 -> Ticket)
+    const hasTrimOverride = (matchedKeyword as any).trimWidth !== undefined || (matchedKeyword as any).subConfigs;
+    if (!hasTrimOverride) {
+      settings.trimWidth = width;
+      settings.trimHeight = height;
+      settings.contentScaleX = width;
+      settings.contentScaleY = height;
     }
   }
 
@@ -351,7 +362,7 @@ function determineSmartSettings(
   const categoryKey = isShortValue ? 'Short' : 'Long';
   const learningKey = `smart_v361_${fuzzySizeKey}_${categoryKey}`; // v3.6.1 전용 키로 확장
 
-  // 2순위: 사용자 이전 내보내기 학습 이력 적용 (모드, 배열, 용지 포함)
+  /* [DISABLED] 2순위: 사용자 이전 내보내기 학습 이력 적용 (사용자 요청으로 잠시 중단)
   try {
     const learnedJson = localStorage.getItem(learningKey);
     if (learnedJson) {
@@ -363,8 +374,8 @@ function determineSmartSettings(
         if (parsed.width !== undefined && parsed.height !== undefined) {
           settings.paperWidth = parsed.width;
           settings.paperHeight = parsed.height;
+          settings.paperName = (currentJob.userPresets.find(p => p.width === parsed.width && p.height === parsed.height)?.name || PAPER_PRESETS.find(p => p.width === parsed.width && p.height === parsed.height)?.name || 'Custom');
         }
-        // [NEW] 확장된 학습 데이터 로드
         if (parsed.trimWidth !== undefined) settings.trimWidth = parsed.trimWidth;
         if (parsed.trimHeight !== undefined) settings.trimHeight = parsed.trimHeight;
         if (parsed.gutterHorizontal !== undefined) settings.gutterHorizontal = parsed.gutterHorizontal;
@@ -376,26 +387,47 @@ function determineSmartSettings(
         if (parsed.nUpStackOrder !== undefined) settings.nUpStackOrder = parsed.nUpStackOrder;
         if (parsed.nUpReverseOrder !== undefined) settings.nUpReverseOrder = parsed.nUpReverseOrder;
         if (parsed.twoPageLayoutMode !== undefined) settings.twoPageLayoutMode = parsed.twoPageLayoutMode;
-        if (parsed.numbering !== undefined) settings.numbering = parsed.numbering;
-        settings.isLearned = true;
+        if (parsed.numbering !== undefined) settings.numbering = ensureNumberingValidity(parsed.numbering);
       }
     }
   } catch (e) {
     console.warn("Failed to read learned smart settings:", e);
   }
+  */
 
   // 3순위: 휴리스틱 알고리즘 (학습 데이터가 없을 때의 기본 최적 사이즈 추론)
   if (!settings.paperWidth) {
+    const allPresets = [...PAPER_PRESETS, ...currentJob.userPresets];
     if (isA4Like(width, height) && !isShortValue) {
-      const indigoA3 = currentPresets.find(p => p.width === 430 && p.height === 305);
-      if (indigoA3) { settings.paperWidth = indigoA3.width; settings.paperHeight = indigoA3.height; }
+      const indigoA3 = allPresets.find(p => p.width === 430 && p.height === 305);
+      if (indigoA3) { settings.paperWidth = indigoA3.width; settings.paperHeight = indigoA3.height; settings.paperName = indigoA3.name; }
     } else if (isA4Like(width, height) && isShortValue) {
-      const p464 = currentPresets.find(p => p.width === 468 && p.height === 318);
-      if (p464) { settings.paperWidth = p464.width; settings.paperHeight = p464.height; }
+      const p464 = allPresets.find(p => p.width === 468 && p.height === 318);
+      if (p464) { settings.paperWidth = p464.width; settings.paperHeight = p464.height; settings.paperName = p464.name; }
     } else if (isBizCardLike(width, height)) {
-      const p464 = currentPresets.find(p => p.width === 468 && p.height === 318);
-      if (p464) { settings.paperWidth = p464.width; settings.paperHeight = p464.height; }
+      const p464 = allPresets.find(p => p.width === 468 && p.height === 318);
+      if (p464) { settings.paperWidth = p464.width; settings.paperHeight = p464.height; settings.paperName = p464.name; }
     }
+  }
+
+  // 4순위: 자동 회전 및 기본 사이즈 결정 (키워드에서 정의되지 않은 경우에만)
+  const isTrimDefinedBySmart = (matchedKeyword && ((matchedKeyword as any).trimWidth !== undefined || (matchedKeyword as any).subConfigs)) || false;
+
+  if (settings.enableAutoRotate && width > height && !isTrimDefinedBySmart) {
+    settings.trimWidth = height;
+    settings.trimHeight = width;
+    settings.contentScaleX = height;
+    settings.contentScaleY = width;
+  } else if (!isTrimDefinedBySmart) {
+    settings.trimWidth = width;
+    settings.trimHeight = height;
+    settings.contentScaleX = width;
+    settings.contentScaleY = height;
+  }
+
+  // [NEW] 파일 로드 시 용지 무게가 설정되어 있다면 밀림 보정값 자동 업데이트
+  if (settings.creepPaperWeight > 0) {
+    settings.creepMargin = calculateAutoCreep(settings.creepPaperWeight, numPages);
   }
 
   return settings;
@@ -419,7 +451,8 @@ function saveStickySettings(job: JobSettings) {
     twoPageBorderEnabled: job.twoPageBorderEnabled,
     twoPageBorderThickness: job.twoPageBorderThickness,
     twoPageBorderColor: job.twoPageBorderColor,
-    stepAndRepeatRotateBackside: job.stepAndRepeatRotateBackside
+    stepAndRepeatRotateBackside: job.stepAndRepeatRotateBackside,
+    isContentScaleUserDefined: job.isContentScaleUserDefined
   };
   localStorage.setItem(STICKY_SETTINGS_KEY, JSON.stringify(stickyData));
 }
@@ -472,26 +505,18 @@ function rawReducer(state: AppState, action: Action): AppState {
         nextJob.trimHeight = nextJob.contentScaleY;
       }
 
-      if (field === 'enableAutoRotate' && state.job.originalSize) {
-        // [RESTORE conditionally] '단면 / 양면 (반복 배열)'(StepAndRepeat) 또는 순차배열(NUp) 모드일 때만
-        // Auto Rotate 토글 시 전역 재단 사이즈(trimWidth/Height)를 스왑하여 판 방향(가로/세로)을 제어할 수 있게 함.
-        // 무선제본 등 책자 모드일 때는 판형이 휘둘리지 않도록 스왑을 방지하고 내부에서 Auto-Shrink 처리함.
-        if (state.job.mode === ImpositionMode.StepAndRepeat || state.job.mode === ImpositionMode.NUp) {
-          const { width, height } = state.job.originalSize;
-          if (width > height) { // 가로 문서일 때만 의미 있음
-            if (value === true) {
-              nextJob.trimWidth = height;
-              nextJob.trimHeight = width;
-              nextJob.contentScaleX = height;
-              nextJob.contentScaleY = width;
-            } else {
-              nextJob.trimWidth = width;
-              nextJob.trimHeight = height;
-              nextJob.contentScaleX = width;
-              nextJob.contentScaleY = height;
-            }
-          }
-        }
+      if (field === 'enableAutoRotate') {
+        // [FIX] Preserve Manual Inputs: Auto Rotate 토글 시 '원본'으로 초기화하는 대신, 
+        // 사용자가 입력해둔 '현재' 재단/스케일 값을 그대로 스왑하여 방향만 바꿉니다.
+        const currentW = state.job.trimWidth;
+        const currentH = state.job.trimHeight;
+        const currentSX = state.job.contentScaleX;
+        const currentSY = state.job.contentScaleY;
+
+        nextJob.trimWidth = currentH;
+        nextJob.trimHeight = currentW;
+        nextJob.contentScaleX = currentSY;
+        nextJob.contentScaleY = currentSX;
       }
 
       if (field === 'mode') {
@@ -567,6 +592,21 @@ function rawReducer(state: AppState, action: Action): AppState {
           ...state.job,
           doubleSided: checked,
           numbering: { ...state.job.numbering, doubleSided: checked }
+        }
+      };
+    }
+    case 'RESET_TO_ORIGINAL_SIZE': {
+      if (!state.job.originalSize) return state;
+      const { width, height } = state.job.originalSize;
+      return {
+        ...state,
+        job: {
+          ...state.job,
+          trimWidth: width,
+          trimHeight: height,
+          contentScaleX: width,
+          contentScaleY: height,
+          isContentScaleUserDefined: false
         }
       };
     }
@@ -689,173 +729,46 @@ function rawReducer(state: AppState, action: Action): AppState {
       };
     }
     case 'LOAD_FILE_SUCCESS': {
-      const { numPages, width, height, filePath } = action.payload;
-      const fileName = filePath ? filePath.split(/[\\/]/).pop() || '' : '';
-      const shouldUpdateTrim = !state.job.twoPageLayoutMode;
-
-      const isScaleUntouched = state.job.originalSize && state.job.contentScaleX === state.job.originalSize.width && state.job.contentScaleY === state.job.originalSize.height;
-      const shouldUpdateScale = !state.job.originalSize || isScaleUntouched;
-
-      const enableAutoRotate = state.job.enableAutoRotate; // Preserve current setting
-
-      let initTrimWidth = width;
-      let initTrimHeight = height;
-
-      if (enableAutoRotate && width > height) {
-        initTrimWidth = height;
-        initTrimHeight = width;
-      }
-
-      const contentScaleXRaw = shouldUpdateScale ? width : state.job.contentScaleX;
-
-      // ✨ EzImpo 스마트 감지 엔진 로직 적용 (파일 로드 시에만 적용)
-      const allPresets = [...PAPER_PRESETS, ...state.job.userPresets];
-      const smartSettings = determineSmartSettings(fileName, width, height, numPages, allPresets);
-
+      const { numPages, width, height, filePath, isMixedOrientation } = action.payload as any;
       const updatedJob = {
-        ...initialState.job,
-        fixPageGeometry: state.job.fixPageGeometry,
-        enableAutoRotate: smartSettings.enableAutoRotate !== undefined ? smartSettings.enableAutoRotate : enableAutoRotate,
-        creepPaperWeight: state.job.creepPaperWeight, // [NEW] 무게 정보 유지
-
-        userPresets: state.job.userPresets,
-        jobTemplates: state.job.jobTemplates,
-        originalSize: { width, height },
+        ...state.job,
         sourcePageCount: numPages,
-        contentScaleX: shouldUpdateScale ? width : state.job.contentScaleX,
-        contentScaleY: shouldUpdateScale ? height : state.job.contentScaleY,
-        isContentScaleUserDefined: false,
-        keepRatio: true,
-        contentRotation: smartSettings.contentRotation !== undefined ? smartSettings.contentRotation : state.job.contentRotation,
-        mode: smartSettings.mode,
-        rotatePage1: smartSettings.rotatePage1,
-        doubleSided: smartSettings.doubleSided,
-        saddleStitchCopy: smartSettings.saddleStitchCopy,
-        rows: smartSettings.rows ?? state.job.rows,
-        cols: smartSettings.cols ?? state.job.cols,
-        paperWidth: smartSettings.paperWidth ?? state.job.paperWidth,
-        paperHeight: smartSettings.paperHeight ?? state.job.paperHeight,
-        paperName: smartSettings.paperWidth ? (PAPER_PRESETS.find(p => p.width === smartSettings.paperWidth && p.height === smartSettings.paperHeight)?.name || 'Custom') : state.job.paperName,
-        autoFlow: smartSettings.autoFlow ?? state.job.autoFlow,
-        gutterHorizontal: smartSettings.gutterHorizontal ?? state.job.gutterHorizontal,
-        gutterVertical: smartSettings.gutterVertical ?? state.job.gutterVertical,
-        twoPageLayoutMode: smartSettings.twoPageLayoutMode !== undefined ? smartSettings.twoPageLayoutMode : state.job.twoPageLayoutMode,
-        nUpStackOrder: smartSettings.nUpStackOrder !== undefined ? smartSettings.nUpStackOrder : state.job.nUpStackOrder,
-        nUpReverseOrder: smartSettings.nUpReverseOrder !== undefined ? smartSettings.nUpReverseOrder : state.job.nUpReverseOrder,
-        stepAndRepeatRotateBackside: (smartSettings as any).stepAndRepeatRotateBackside !== undefined ? (smartSettings as any).stepAndRepeatRotateBackside : state.job.stepAndRepeatRotateBackside,
+        originalSize: { width, height },
+        fileName: filePath ? filePath.split(/[\\/]/).pop() || '' : ''
       };
-
-      // [NEW] 파일 로드 시 용지 무게가 설정되어 있다면 밀림 보정값 자동 업데이트
-      if (updatedJob.creepPaperWeight > 0) {
-        updatedJob.creepMargin = calculateAutoCreep(updatedJob.creepPaperWeight, numPages);
-      }
-
-      // 스마트 감지 엔진이 찾아낸 추천 용지가 있다면 덮어쓰기
-      if (smartSettings.paperWidth !== undefined && smartSettings.paperHeight !== undefined) {
-        updatedJob.paperWidth = smartSettings.paperWidth;
-        updatedJob.paperHeight = smartSettings.paperHeight;
-      }
-
-      if (shouldUpdateTrim) {
-        updatedJob.trimWidth = initTrimWidth;
-        updatedJob.trimHeight = initTrimHeight;
-      } else {
-        updatedJob.trimWidth = state.job.trimWidth;
-        updatedJob.trimHeight = state.job.trimHeight;
-      }
-
-      // [NEW] 스마트 감지 엔진이 찾아낸 재단 사이즈가 있다면 덮어쓰기
-      if (smartSettings.trimWidth !== undefined && smartSettings.trimHeight !== undefined) {
-        updatedJob.trimWidth = smartSettings.trimWidth;
-        updatedJob.trimHeight = smartSettings.trimHeight;
-      }
-
-      // [NEW] 스마트 감지 엔진이 찾아낸 넘버링 설정이 있다면 덮어쓰기
-      if (smartSettings.numbering !== undefined) {
-        updatedJob.numbering = ensureNumberingValidity(smartSettings.numbering);
-      }
-
+      
+      const smartSettings = determineSmartSettings(updatedJob, filePath || '');
+      
       return {
         ...state,
-        job: updatedJob,
-        ui: { ...state.ui, currentSheet: 1, selectedTemplateId: '' }
+        job: smartSettings,
+        ui: { 
+          ...state.ui, 
+          currentSheet: 1, 
+          totalPageCount: numPages,
+          isMixedOrientation: isMixedOrientation || false // [FIX] Ensure UI state is reset per load
+        }
       };
     }
     case 'REPLACE_FILE_SUCCESS': {
-      const { numPages, width, height } = action.payload;
-
-      const isScaleUntouched = state.job.originalSize && state.job.contentScaleX === state.job.originalSize.width && state.job.contentScaleY === state.job.originalSize.height;
-      const shouldUpdateScale = !state.job.originalSize || isScaleUntouched;
-
-      const contentScaleXRaw = shouldUpdateScale ? width : state.job.contentScaleX;
-      const contentScaleYRaw = shouldUpdateScale ? height : state.job.contentScaleY;
-      const enableAutoRotate = state.job.enableAutoRotate;
-
-      const updatedJobWithFile = {
+      const { numPages, width, height, filePath, isMixedOrientation } = action.payload as any;
+      const updatedJob = {
         ...state.job,
-        originalSize: { width, height },
         sourcePageCount: numPages,
-        contentScaleY: shouldUpdateScale ? height : state.job.contentScaleY,
-        isContentScaleUserDefined: false,
+        originalSize: { width, height },
+        fileName: filePath ? filePath.split(/[\\/]/).pop() || '' : ''
       };
-
-      // [NEW] 파일 교체 시에도 용지 무게가 있다면 밀림 보정값 자동 업데이트
-      if (updatedJobWithFile.creepPaperWeight > 0) {
-        updatedJobWithFile.creepMargin = calculateAutoCreep(updatedJobWithFile.creepPaperWeight, numPages);
-      }
-
-      if (state.ui.selectedTemplateId) {
-        const template = state.job.jobTemplates.find(t => String(t.createdAt) === state.ui.selectedTemplateId);
-        if (template) {
-          const templateSettings = template.settings;
-          const allPresets = [...PAPER_PRESETS, ...state.job.userPresets];
-          const matchedPreset = allPresets.find(p => p.width === templateSettings.paperWidth && p.height === templateSettings.paperHeight);
-          const newSelectedPaperId = matchedPreset ? (matchedPreset.isCustom ? String(matchedPreset.id) : matchedPreset.name) : 'custom';
-
-          const fixedNumbering = ensureNumberingValidity(templateSettings.numbering);
-          const fixedBlankPage = templateSettings.blankPageConfig || initialState.job.blankPageConfig;
-          const fixedPageNumbering = templateSettings.pageNumbering || initialState.job.pageNumbering;
-
-          if (templateSettings.mode !== ImpositionMode.PerfectBinding) {
-            fixedBlankPage.enabled = false;
-          }
-
-          const finalJobState = {
-            ...initialState.job,
-            userPresets: state.job.userPresets,
-            jobTemplates: state.job.jobTemplates,
-            ...templateSettings,
-            numbering: fixedNumbering,
-            blankPageConfig: fixedBlankPage,
-            pageNumbering: fixedPageNumbering,
-            sourcePageCount: numPages,
-            originalSize: { width, height },
-          };
-
-          // [NEW] 템플릿 적용 시에도 용지 무게가 있다면 밀림 보정값 자동 업데이트
-          if (finalJobState.creepPaperWeight > 0) {
-            finalJobState.creepMargin = calculateAutoCreep(finalJobState.creepPaperWeight, numPages);
-          }
-
-          return {
-            ...state,
-            job: finalJobState,
-            ui: {
-              ...state.ui,
-              currentSheet: 1,
-              selectedPaperId: newSelectedPaperId,
-              showBlankPageInspector: false,
-            }
-          };
-        }
-      }
+      
+      const smartSettings = determineSmartSettings(updatedJob, filePath || '');
 
       return {
         ...state,
-        job: updatedJobWithFile,
+        job: smartSettings,
         ui: {
           ...state.ui,
           currentSheet: 1,
+          totalPageCount: numPages,
+          isMixedOrientation: isMixedOrientation || false
         },
       };
     }
