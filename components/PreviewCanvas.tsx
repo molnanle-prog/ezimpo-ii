@@ -219,26 +219,18 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             const settings = { ...jobSettings, ...uiState, currentSheet: offsetSheet, totalPageCount: logicalTotalPages };
 
             const pageDimensions: Record<number, { width: number; height: number }> = {};
-            // [FIX] Double Conversion Bug: 
-            // pageImageUrls 이미 mm 단위로 크기를 가지고 있으므로, 다시 변환할 필요가 없습니다.
             Object.entries(pageImageUrls).forEach(([pNum, info]) => {
-                pageDimensions[Number(pNum)] = {
-                    width: info.width,
-                    height: info.height
-                };
+                pageDimensions[Number(pNum)] = { width: info.width, height: info.height };
             });
 
             const layout = generateSheetLayout(settings, pageDimensions);
             if (!layout) return '';
             const { paperWidth, paperHeight, slots } = layout;
-            const { numbering, pageNumbering, showBleedMarks, showCropMarks, showJobInfo, bleed, cropMarkOffset } = settings;
-            const excludedPages = parsePageRange(pageNumbering.excludePages);
+            const { pageNumbering, showBleedMarks, showCropMarks, showJobInfo, bleed, cropMarkOffset } = settings;
 
             let s = ``;
-            const paperFillColor = '#fff';
-
             s += `<rect x="3" y="3" width="${paperWidth}" height="${paperHeight}" fill="#000" opacity="0.2" />`;
-            s += `<rect x="0" y="0" width="${paperWidth}" height="${paperHeight}" fill="${paperFillColor}" shape-rendering="crispEdges" />`;
+            s += `<rect x="0" y="0" width="${paperWidth}" height="${paperHeight}" fill="#fff" shape-rendering="crispEdges" />`;
 
             const rulerOff = 15;
             s += `<g stroke="#71717a" stroke-width="0.3" shape-rendering="crispEdges">`;
@@ -257,35 +249,28 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             s += `</g>`;
 
             if (showJobInfo && uiState.currentSheet % 2 !== 0 && fileName) {
-                const textX = 40;
-                const textY = 6.5;
+                const textX = 40, textY = 6.5;
                 const hasCollision = slots.some(slot => {
                     const { x, y, width, height } = slot.trimBox;
                     return (textX >= x && textX <= x + width && textY >= y && textY <= y + height);
                 });
                 if (!hasCollision) {
-                    const jobText = `작업명 : ${fileName.replace(/\.pdf$/i, '')}`;
-                    s += `<text x="${textX}" y="${textY}" font-family="sans-serif" font-size="3.5" fill="#000">${jobText}</text>`;
+                    s += `<text x="${textX}" y="${textY}" font-family="sans-serif" font-size="3.5" fill="#000">작업명 : ${fileName.replace(/\.pdf$/i, '')}</text>`;
                 }
             }
 
+            let badgeLayer = '';
             slots.forEach((slot, idx) => {
-                const { trimBox, bleedClipBox, contentBox, pageNumber, numberingValue, twoPageLayout, virtualPageNumber } = slot;
+                const { trimBox, bleedClipBox, contentBox, pageNumber, twoPageLayout, virtualPageNumber } = slot;
                 const clipId = `c-${idx}`;
                 s += `<clipPath id="${clipId}"><rect x="${bleedClipBox.x}" y="${bleedClipBox.y}" width="${bleedClipBox.width}" height="${bleedClipBox.height}" /></clipPath>`;
 
                 const finalRotation = (slot.rotation || 0) % 360;
                 const slotCenterX = trimBox.x + trimBox.width / 2;
                 const slotCenterY = trimBox.y + trimBox.height / 2;
-
-                // [Zero-Metadata Single Source of Truth]
-                // [PRINCIPLE] Paper-Locked Clipping: Clipping handles Sheet Space, Rotation handles Content Space.
                 const groupTransform = finalRotation !== 0 ? `transform="rotate(${finalRotation}, ${slotCenterX}, ${slotCenterY})"` : '';
 
-                // 1. Outer Group: Sheet-Locked Clipping
                 s += `<g clip-path="url(#${clipId})">`;
-                
-                // 2. Inner Group: Content Rotation
                 s += `<g ${groupTransform}>`;
 
                 if (pageNumber) {
@@ -303,120 +288,123 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                                 if (hasFile) s += `<circle cx="${box.x + box.width / 2}" cy="${box.y + box.height / 2}" r="3" fill="#3b82f6" class="animate-pulse"/>`;
                             }
                             s += `</g>`;
-
-                            if (rasterizedPages.includes(sourcePage)) {
-                                s += `<rect x="${box.x + 1.5}" y="${box.y + 1.5}" width="18" height="6.5" rx="0.5" fill="#f59e0b" stroke="#000" stroke-width="0.2" />`;
-                                s += `<text x="${box.x + 10.5}" y="${box.y + 4.75}" font-size="3.5" fill="#000" text-anchor="middle" font-weight="bold">이미지변환</text>`;
-                            }
-                            s += `<text x="${box.x + box.width * 0.05}" y="${box.y + box.height * 0.05}" font-size="${Math.min(box.width, box.height) * 0.16}" fill="#fff" stroke="#000" stroke-width="0.3" font-weight="900" font-family="sans-serif" pointer-events="none" dominant-baseline="hanging">P${sourcePage}</text>`;
                         });
                     } else {
                         const pageInfo = pageImageUrls[pageNumber];
                         const imgUrl = pageInfo?.url;
-
                         if (imgUrl) {
-                            const { x, y, width: imgW, height: imgH } = slot.contentBox;
-
-                            s += `<image 
-                                class="preview-img" 
-                                href="${imgUrl}" 
-                                x="${x.toFixed(3)}" 
-                                y="${y.toFixed(3)}" 
-                                width="${imgW.toFixed(3)}" 
-                                height="${imgH.toFixed(3)}" 
-                                preserveAspectRatio="none" 
-                              />`;
+                            const { x, y, width: imgW, height: imgH } = contentBox;
+                            s += `<image class="preview-img" href="${imgUrl}" x="${x.toFixed(3)}" y="${y.toFixed(3)}" width="${imgW.toFixed(3)}" height="${imgH.toFixed(3)}" preserveAspectRatio="none" />`;
                         } else {
                             s += `<rect x="${contentBox.x}" y="${contentBox.y}" width="${contentBox.width}" height="${contentBox.height}" fill="#18181b" opacity="0.6" />`;
                             if (hasFile) s += `<circle cx="${contentBox.x + contentBox.width / 2}" cy="${contentBox.y + contentBox.height / 2}" r="5" fill="#3b82f6" class="animate-pulse"/>`;
                         }
-
-                        if (rasterizedPages.includes(pageNumber)) {
-                            s += `<rect x="${trimBox.x + 1.5}" y="${trimBox.y + 1.5}" width="22" height="7.5" rx="0.5" fill="#f59e0b" stroke="#000" stroke-width="0.2"/>`;
-                            s += `<text x="${trimBox.x + 12.5}" y="${trimBox.y + 5.5}" font-size="4.5" fill="#000" text-anchor="middle" font-weight="bold">이미지변환</text>`;
-                        }
-
-                        const label = (settings.mode === ImpositionMode.StepAndRepeat || settings.mode === ImpositionMode.PerfectBinding) ? `P${pageNumber} (#${idx + 1})` : `P${pageNumber}`;
-                        s += `<text x="${trimBox.x + trimBox.width * 0.05}" y="${trimBox.y + trimBox.height * 0.05}" font-size="${Math.min(trimBox.width, trimBox.height) * 0.15}" fill="#fff" stroke="#000" stroke-width="0.3" font-weight="900" font-family="sans-serif" pointer-events="none" dominant-baseline="hanging">${label}</text>`;
                     }
                 } else if (hasFile) {
-                    const cx = trimBox.x + trimBox.width / 2;
-                    const cy = trimBox.y + trimBox.height / 2;
-                    const minDim = Math.min(trimBox.width, trimBox.height);
+                    const cx = trimBox.x + trimBox.width / 2, cy = trimBox.y + trimBox.height / 2, minDim = Math.min(trimBox.width, trimBox.height);
                     s += `<rect x="${trimBox.x}" y="${trimBox.y}" width="${trimBox.width}" height="${trimBox.height}" fill="#fff1f2" stroke="#fda4af" stroke-width="1" />`;
                     s += `<g stroke="#fecdd3" stroke-width="3"><line x1="${trimBox.x}" y1="${trimBox.y}" x2="${trimBox.x + trimBox.width}" y2="${trimBox.y + trimBox.height}" /><line x1="${trimBox.x + trimBox.width}" y1="${trimBox.y}" x2="${trimBox.x}" y2="${trimBox.y + trimBox.height}" /></g>`;
                     s += `<text x="${cx}" y="${cy}" text-anchor="middle" font-family="sans-serif"><tspan x="${cx}" dy="-0.2em" font-size="${minDim * 0.13}" font-weight="900" fill="#e11d48">빈 페이지</tspan><tspan x="${cx}" dy="1.4em" font-size="${minDim * 0.09}" font-weight="bold" fill="#fb7185">(자동 삽입)</tspan></text>`;
-                    if (virtualPageNumber) {
-                        s += `<text x="${trimBox.x + trimBox.width * 0.05}" y="${trimBox.y + trimBox.height * 0.05}" font-size="${minDim * 0.15}" fill="#fb7185" stroke="#fff" stroke-width="0.3" font-weight="900" font-family="sans-serif" pointer-events="none" dominant-baseline="hanging">P${virtualPageNumber}</text>`;
-                    }
                 } else {
                     s += `<rect x="${trimBox.x}" y="${trimBox.y}" width="${trimBox.width}" height="${trimBox.height}" fill="#e5e7eb" shape-rendering="crispEdges" />`;
                 }
 
-                // [REFINED] High-precision ptToMm (72pt = 1inch = 25.4mm)
-                const precisePtToMm = 25.4 / 72;
-
-                // [NEW] Unified Stamp Rendering (Folios, Serial Numbers)
-                // 1. Content-Fixed Stamps (Inside Rotate Group)
+                s += `</g>`; // End groupTransform (Content rotation)
+                
+                // Numbering (stampItems): Rotate by LAYOUT rotation only
                 if (slot.stampItems) {
+                    const ptToMm = 25.4 / 72;
                     slot.stampItems.filter(st => !st.isSheetFixed).forEach(st => {
                         const { text, dx, dy, fontSize, fontFamily, color, bold, align, rotation, fontScale } = st;
-                        const fs = fontSize * precisePtToMm;
-                        const fScale = (fontScale || 100) / 100;
+                        const fs = fontSize * ptToMm, fScale = (fontScale || 100) / 100;
                         let fill = color;
                         if (color.startsWith('cmyk')) {
-                            const match = color.match(/cmyk\((\d+),(\d+),(\d+),(\d+)\)/);
-                            if (match) {
-                                const [_, c, m, y, k] = match.map(Number);
-                                const rr = Math.round(255 * (1 - c / 100) * (1 - k / 100));
-                                const gg = Math.round(255 * (1 - m / 100) * (1 - k / 100));
-                                const bb = Math.round(255 * (1 - y / 100) * (1 - k / 100));
-                                fill = `rgb(${rr},${gg},${bb})`;
+                            const m = color.match(/cmyk\((\d+),(\d+),(\d+),(\d+)\)/);
+                            if (m) {
+                                const [cv, mv, yv, kv] = m.slice(1).map(Number);
+                                fill = `rgb(${Math.round(255 * (1 - cv / 100) * (1 - kv / 100))},${Math.round(255 * (1 - mv / 100) * (1 - kv / 100))},${Math.round(255 * (1 - yv / 100) * (1 - kv / 100))})`;
                             }
                         }
-                        // Apply fontScale if present (common for ticket numbering)
-                        const transform = `translate(${slotCenterX + dx}, ${slotCenterY + dy}) rotate(${rotation}) scale(${fScale}, 1)`;
-                        s += `<g transform="${transform}">
-                            <text x="0" y="0" font-family="'${fontFamily}'" font-size="${fs.toFixed(6)}" fill="${fill}" font-weight="${bold ? 'bold' : 'normal'}" text-anchor="${align}" dominant-baseline="central" pointer-events="none">${text}</text>
-                          </g>`;
+                        // Absolute positioning relative to slot center, then apply layoutRotation
+                        const gTrans = `transform="rotate(${slot.layoutRotation}, ${slotCenterX}, ${slotCenterY}) translate(${slotCenterX + dx}, ${slotCenterY + dy}) rotate(${rotation}) scale(${fScale}, 1)"`;
+                        s += `<g ${gTrans}><text x="0" y="0" font-family="'${fontFamily}'" font-size="${fs.toFixed(6)}" fill="${fill}" font-weight="${bold ? 'bold' : 'normal'}" text-anchor="${align}" dominant-baseline="central" pointer-events="none">${text}</text></g>`;
                     });
                 }
+                s += `</g>`; // End clipPath
 
-                s += `</g>`; // End of inner rotating group
+                // Collect Badges/Labels for Top Layer Rendering (Z-index Top)
+                // 1. Helper: Render Badges (Auto-Rotate, Conversion)
+                const renderBadgesToLayer = (targetBox: {x: number, y: number, width: number, height: number}, pNum: number, isAuto: boolean) => {
+                    let res = "";
+                    let bY = 2; // Offset from top
+                    const bW = 26, bH = 8.5, bX = targetBox.x + 1.5;
 
-                // 2. Sheet-Fixed Stamps (Outside Rotate Group, locked to Sheet/Slot)
+                    let finalAuto = isAuto;
+                    if (settings.enableAutoRotate && pNum) {
+                        const pW = pageDimensions?.[pNum]?.width || settings.contentScaleX || 210;
+                        const pH = pageDimensions?.[pNum]?.height || settings.contentScaleY || 297;
+                        if ((pW > (pH + 0.1)) !== (settings.trimWidth > (settings.trimHeight + 0.1))) finalAuto = true;
+                    }
+
+                    if (rasterizedPages.includes(pNum)) {
+                        const by = targetBox.y + bY;
+                        res += `<rect x="${bX}" y="${by}" width="${bW}" height="${bH}" rx="1" fill="#f59e0b" stroke="#000" stroke-width="0.3"/><text x="${bX + bW/2}" y="${by + bH/2}" font-size="6.5" fill="#000" text-anchor="middle" font-weight="900" dominant-baseline="central">이미지변환</text>`;
+                        bY += (bH + 1.5);
+                    }
+                    if (finalAuto) {
+                        const by = targetBox.y + bY;
+                        res += `<rect x="${bX}" y="${by}" width="${bW}" height="${bH}" rx="1" fill="#2563eb" stroke="#fff" stroke-width="0.4" /><text x="${bX + bW/2}" y="${by + bH/2}" font-size="${bH * 0.65}" fill="#fff" text-anchor="middle" font-weight="900" dominant-baseline="central" style="letter-spacing: -0.1mm;">자동회전</text>`;
+                    }
+                    return res;
+                };
+
+                // 2. Page Labels & Badges: Grouped for physical rotation mapping
+                if (pageNumber || virtualPageNumber) {
+                    const numVal = (settings.mode === ImpositionMode.StepAndRepeat || settings.mode === ImpositionMode.PerfectBinding) ? (idx + 1) : null;
+                    const labelTxt = pageNumber ? `P${pageNumber}${numVal !== null ? ` (#${numVal})` : ''}` : `P${virtualPageNumber} (V)`;
+                    const flip180 = (slot.rotation % 360) === 180;
+
+                    if (twoPageLayout) {
+                        twoPageLayout.slides.forEach(slide => {
+                            const { sourcePage, box, isAutoRotated: slideAuto } = slide;
+                            const lx = box.x + box.width * 0.05, ly = box.y + box.height * 0.05;
+                            // Physical rotation around SLIDE center using LAYOUT rotation only
+                            const gTrans = `transform="rotate(${slot.layoutRotation}, ${box.x + box.width / 2}, ${box.y + box.height / 2})"`;
+                            badgeLayer += `<g ${gTrans}>`;
+                            badgeLayer += renderBadgesToLayer(box, sourcePage, !!slideAuto);
+                            badgeLayer += `<text x="${lx}" y="${ly}" text-anchor="start" dominant-baseline="hanging" font-size="${Math.min(box.width, box.height) * 0.16}" fill="#fff" stroke="#000" stroke-width="0.3" font-weight="900" font-family="sans-serif" pointer-events="none">P${sourcePage}</text></g>`;
+                        });
+                    } else if (pageNumber) {
+                        const lx = trimBox.x + trimBox.width * 0.05, ly = trimBox.y + trimBox.height * 0.05;
+                        // Physical rotation around SLOT center using LAYOUT rotation only
+                        const gTrans = `transform="rotate(${slot.layoutRotation}, ${slotCenterX}, ${slotCenterY})"`;
+                        badgeLayer += `<g ${gTrans}>`;
+                        badgeLayer += renderBadgesToLayer(trimBox, pageNumber, !!slot.isAutoRotated);
+                        badgeLayer += `<text x="${lx}" y="${ly}" text-anchor="start" dominant-baseline="hanging" font-size="${Math.min(trimBox.width, trimBox.height) * 0.15}" fill="#fff" stroke="#000" stroke-width="0.3" font-weight="900" font-family="sans-serif" pointer-events="none">${labelTxt}</text></g>`;
+                    } else {
+                        // Virtual Page
+                        badgeLayer += `<text x="${trimBox.x + trimBox.width * 0.05}" y="${trimBox.y + trimBox.height * 0.05}" font-size="${Math.min(trimBox.width, trimBox.height) * 0.15}" fill="#fb7185" stroke="#fff" stroke-width="0.3" font-weight="900" font-family="sans-serif" pointer-events="none" dominant-baseline="hanging">P${virtualPageNumber}</text>`;
+                    }
+                }
+
                 if (slot.stampItems) {
+                    const ptToMm = 25.4 / 72;
                     slot.stampItems.filter(st => st.isSheetFixed).forEach(st => {
                         const { text, dx, dy, fontSize, fontFamily, color, bold, align, rotation } = st;
-                        const fs = fontSize * precisePtToMm;
-                        
-                        let fill = color;
-                        // Map named colors for folios if necessary
-                        if (color === 'black') fill = '#000000';
-                        else if (color === 'white') fill = '#ffffff';
-                        else if (color === 'gray') fill = '#71717a';
-
-                        s += `<g transform="translate(${slotCenterX + dx}, ${slotCenterY + dy}) rotate(${rotation})">
-                            <text x="0" y="0" font-family="'${fontFamily}'" font-size="${fs.toFixed(6)}" fill="${fill}" font-weight="${bold ? 'bold' : 'normal'}" text-anchor="${align}" dominant-baseline="central" pointer-events="none">${text}</text>
-                          </g>`;
+                        const fs = fontSize * ptToMm;
+                        let fColor = color;
+                        if (color === 'black') fColor = '#000000'; else if (color === 'white') fColor = '#ffffff'; else if (color === 'gray') fColor = '#71717a';
+                        s += `<g transform="translate(${slotCenterX + dx}, ${slotCenterY + dy}) rotate(${rotation})"><text x="0" y="0" font-family="'${fontFamily}'" font-size="${fs.toFixed(6)}" fill="${fColor}" font-weight="${bold ? 'bold' : 'normal'}" text-anchor="${align}" dominant-baseline="central" pointer-events="none">${text}</text></g>`;
                     });
                 }
-
-                s += `</g>`; // End of outer clipping group (Paper-Locked)
-
-                if (uiState.currentSheet === 1 && idx === 0 && twoPageLayout) {
-                    s += getTwoPageDimensionGuideSvg(jobSettings, slot);
-                }
+                if (uiState.currentSheet === 1 && idx === 0 && twoPageLayout) s += getTwoPageDimensionGuideSvg(jobSettings, slot);
             });
-            s += `</g>`;
 
+            // 4. Append Badge Layer at the end (Top Layer - Rendered after all slots)
+            s += badgeLayer;
             if (isTrial) {
                 const cx = paperWidth / 2, cy = paperHeight / 2, fs = 20;
-                s += `<g opacity="0.25" pointer-events="none" style="user-select:none;">
-                <text x="${cx}" y="${cy - 24}" font-size="${fs}" font-weight="900" fill="#ef4444" text-anchor="middle" stroke="#b91c1c" stroke-width="0.5">TRIAL VERSION</text>
-                <text x="${cx}" y="${cy}" font-size="${fs}" font-weight="900" fill="#ef4444" text-anchor="middle" stroke="#b91c1c" stroke-width="0.5">TRIAL VERSION</text>
-                <text x="${cx}" y="${cy + 24}" font-size="${fs}" font-weight="900" fill="#ef4444" text-anchor="middle" stroke="#b91c1c" stroke-width="0.5">TRIAL VERSION</text>
-            </g>`;
+                s += `<g opacity="0.25" pointer-events="none"><text x="${cx}" y="${cy - 24}" font-size="${fs}" font-weight="900" fill="#ef4444" text-anchor="middle">TRIAL VERSION</text><text x="${cx}" y="${cy}" font-size="${fs}" font-weight="900" fill="#ef4444" text-anchor="middle">TRIAL VERSION</text><text x="${cx}" y="${cy + 24}" font-size="${fs}" font-weight="900" fill="#ef4444" text-anchor="middle">TRIAL VERSION</text></g>`;
             }
 
             if (showBleedMarks && bleed > 0) {
@@ -434,13 +422,9 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                     if (slot.cropMarkFlags.bottom) s += `<line x1="${x}" y1="${y + height + off}" x2="${x}" y2="${y + height + off + len}"/><line x1="${x + width}" y1="${y + height + off}" x2="${x + width}" y2="${y + height + off + len}"/>`;
                     if (slot.cropMarkFlags.left) s += `<line x1="${x - off}" y1="${y}" x2="${x - off - len}" y2="${y}"/><line x1="${x - off}" y1="${y + height}" x2="${x - off - len}" y2="${y + height}"/>`;
                     if (slot.cropMarkFlags.right) s += `<line x1="${x + width + off}" y1="${y}" x2="${x + width + off + len}" y2="${y}"/><line x1="${x + width + off}" y1="${y + height}" x2="${x + width + off + len}" y2="${y + height}"/>`;
-
                     if (slot.centerMarkX != null) {
-                        const markX = slot.centerMarkX;
-                        const yTop = slot.trimBox.y;
-                        const yBottom = slot.trimBox.y + slot.trimBox.height;
-                        s += `<line x1="${markX}" y1="${yTop - off}" x2="${markX}" y2="${yTop - off - len}"/>`;
-                        s += `<line x1="${markX}" y1="${yBottom + off}" x2="${markX}" y2="${yBottom + off + len}"/>`;
+                        s += `<line x1="${slot.centerMarkX}" y1="${slot.trimBox.y - off}" x2="${slot.centerMarkX}" y2="${slot.trimBox.y - off - len}"/>`;
+                        s += `<line x1="${slot.centerMarkX}" y1="${slot.trimBox.y + slot.trimBox.height + off}" x2="${slot.centerMarkX}" y2="${slot.trimBox.y + slot.trimBox.height + off + len}"/>`;
                     }
                 });
                 s += `</g>`;
@@ -449,7 +433,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             return s || '';
         } catch (e) {
             console.error("CRITICAL: SVG Generation Failed in PreviewCanvas!", e);
-            return `<text x="50%" y="50%" text-anchor="middle" fill="red" font-weight="bold">Preview Error: ${e instanceof Error ? e.message : 'Unknown Error'}</text>`;
+            return `<text x="50%" y="50%" text-anchor="middle" fill="red" font-weight="bold">Preview Error</text>`;
         }
     }, [jobSettings, uiState, pageImageUrls, isTrial, rasterizedPages, hasFile, isMixedOrientation, effectiveWidth, effectiveHeight, fileName]);
 

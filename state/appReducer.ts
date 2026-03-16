@@ -22,8 +22,8 @@ export type Action =
   | { type: 'SET_SELECTED_PAPER'; payload: string }
   | { type: 'SET_SELECTED_TEMPLATE'; payload: string }
   | { type: 'APPLY_TEMPLATE'; payload: { templateSettings: StorableJobSettings; sourcePageCount: number; originalSize?: { width: number; height: number } } }
-  | { type: 'LOAD_FILE_SUCCESS'; payload: { numPages: number; width: number; height: number; filePath?: string } }
-  | { type: 'REPLACE_FILE_SUCCESS'; payload: { numPages: number; width: number; height: number; filePath?: string } }
+  | { type: 'LOAD_FILE_SUCCESS'; payload: { numPages: number; width: number; height: number; filePath?: string; isMixedOrientation?: boolean } }
+  | { type: 'REPLACE_FILE_SUCCESS'; payload: { numPages: number; width: number; height: number; filePath?: string; isMixedOrientation?: boolean } }
   | { type: 'TOGGLE_TWO_PAGE_LAYOUT'; payload: { enabled: boolean } }
   | { type: 'RESET_SETTINGS' }
   | { type: 'RESET_TO_ORIGINAL_SIZE' };
@@ -410,15 +410,10 @@ function determineSmartSettings(
     }
   }
 
-  // 4순위: 자동 회전 및 기본 사이즈 결정 (키워드에서 정의되지 않은 경우에만)
+  // 4순위: 기본 규격 확정 (키워드에서 정의되지 않은 경우 원본 그대로 사용)
   const isTrimDefinedBySmart = (matchedKeyword && ((matchedKeyword as any).trimWidth !== undefined || (matchedKeyword as any).subConfigs)) || false;
 
-  if (settings.enableAutoRotate && width > height && !isTrimDefinedBySmart) {
-    settings.trimWidth = height;
-    settings.trimHeight = width;
-    settings.contentScaleX = height;
-    settings.contentScaleY = width;
-  } else if (!isTrimDefinedBySmart) {
+  if (!isTrimDefinedBySmart) {
     settings.trimWidth = width;
     settings.trimHeight = height;
     settings.contentScaleX = width;
@@ -506,17 +501,12 @@ function rawReducer(state: AppState, action: Action): AppState {
       }
 
       if (field === 'enableAutoRotate') {
-        // [FIX] Preserve Manual Inputs: Auto Rotate 토글 시 '원본'으로 초기화하는 대신, 
-        // 사용자가 입력해둔 '현재' 재단/스케일 값을 그대로 스왑하여 방향만 바꿉니다.
-        const currentW = state.job.trimWidth;
-        const currentH = state.job.trimHeight;
-        const currentSX = state.job.contentScaleX;
-        const currentSY = state.job.contentScaleY;
-
-        nextJob.trimWidth = currentH;
-        nextJob.trimHeight = currentW;
-        nextJob.contentScaleX = currentSY;
-        nextJob.contentScaleY = currentSX;
+        // [FIX] No-Swap Toggle: 
+        // 이전에는 자동 회전 토글 시 '강제로' 가로/세로를 뒤바꿨으나 (Swap), 
+        // 이는 아크로벳 등으로 이미 회전된 문서를 불러왔을 때 
+        // 사용자가 의도한 재단 방향과 이미지를 어긋나게 만드는(Vertical image in Horizontal trim) 원인이 되었습니다.
+        // 이제는 방향 정보를 그대로 유지하고 '회전 계산' 단계(rotationLogic.ts)에서만 처리하도록 하여 정합성을 보장합니다.
+        nextJob.enableAutoRotate = value;
       }
 
       if (field === 'mode') {
@@ -734,6 +724,10 @@ function rawReducer(state: AppState, action: Action): AppState {
         ...state.job,
         sourcePageCount: numPages,
         originalSize: { width, height },
+        trimWidth: width,
+        trimHeight: height,
+        contentScaleX: width,
+        contentScaleY: height,
         fileName: filePath ? filePath.split(/[\\/]/).pop() || '' : ''
       };
       
@@ -746,7 +740,7 @@ function rawReducer(state: AppState, action: Action): AppState {
           ...state.ui, 
           currentSheet: 1, 
           totalPageCount: numPages,
-          isMixedOrientation: isMixedOrientation || false // [FIX] Ensure UI state is reset per load
+          isMixedOrientation: isMixedOrientation || false 
         }
       };
     }
@@ -756,6 +750,10 @@ function rawReducer(state: AppState, action: Action): AppState {
         ...state.job,
         sourcePageCount: numPages,
         originalSize: { width, height },
+        trimWidth: width,
+        trimHeight: height,
+        contentScaleX: width,
+        contentScaleY: height,
         fileName: filePath ? filePath.split(/[\\/]/).pop() || '' : ''
       };
       

@@ -164,37 +164,54 @@ export const sanitizePdf = async (
                     rasterizedPages.push(i + 1);
                 }
             } else {
-                // [CASE B] 정상 페이지 -> 벡터 정규화 (품질 유지)
-                const [embedded] = await docDest.embedPages([srcPage]);
-                
-                // 시각적 크기 (회전이 이미 계산된 결과)
-                const visualSize = srcPage.getSize();
-                // 물리적 원본 크기 (MediaBox 기준)
-                const mediaBox = srcPage.getMediaBox();
-                const physWidth = mediaBox.width;
-                const physHeight = mediaBox.height;
-                
-                // 1. 새 페이지는 회전 없이 '보이는 크기' 그대로 물리적 대지를 생성 (Zero-Metadata Artboard)
-                const newPage = docDest.addPage([visualSize.width, visualSize.height]);
-                
-                // 2. 물리적 좌표계 재배치 (Baking)
-                // pdf-lib drawPage의 rotate는 '반시계'이며, PDF /Rotate는 '시계' 방향이므로 음수 처리.
-                const angle = (rotation % 360 + 360) % 360;
-                let x = 0, y = 0;
+                // [Zero-Metadata DEFINITIVE "WYSIWYG" FIX - VERSION 10]
+                // 1. 시각적 타겟 영역 산출 (Acrobat에서 보이는 크기 = CropBox)
+                // 사용자가 210x297(A4)을 기대한다면, 이는 PDF의 CropBox 크기입니다.
+                const crop = srcPage.getCropBox();
+                const { x, y, width: w, height: h } = crop;
 
-                // [중요: 대지 정합성 계산식]
-                // 내용을 돌렸을 때 바운딩 박스가 음수 영역으로 나가는 것을 방지하기 위해 정교하게 이동시킵니다.
-                if (angle === 90) {
-                    x = 0; y = physWidth; // 시계방향 90도 시 원점은 y축으로 원본 너비만큼 이동
+                // 2. [ULTRA-RESCUE] 마스킹 원천 제거를 위한 "무한 박스" 기법
+                // 임베딩 원본의 박스를 물리적 한계치인 3,000 포인트 단위로 강제 확장합니다.
+                // 이는 CropBox 바깥(Bleed 영역 등)에 숨겨진 이미지까지 '임베딩' 단계에서 누락되지 않게 하기 위함입니다.
+                const SAFE_MARGIN = 3000; 
+                try {
+                    srcPage.node.delete(PDFName.of('CropBox'));
+                    srcPage.node.delete(PDFName.of('TrimBox'));
+                    srcPage.node.delete(PDFName.of('BleedBox'));
+                    srcPage.node.delete(PDFName.of('ArtBox'));
+                } catch (e) { }
+                const media = srcPage.getMediaBox();
+                srcPage.setMediaBox(media.x - SAFE_MARGIN, media.y - SAFE_MARGIN, media.width + (SAFE_MARGIN * 2), media.height + (SAFE_MARGIN * 2));
+                srcPage.setCropBox(media.x - SAFE_MARGIN, media.y - SAFE_MARGIN, media.width + (SAFE_MARGIN * 2), media.height + (SAFE_MARGIN * 2));
+
+                // 3. 각도 분석
+                const rotation = srcPage.getRotation().angle;
+                const angle = (rotation % 360 + 360) % 360;
+                const isSwapped = angle === 90 || angle === 270;
+
+                // 4. 새 페이지 생성: 사용자가 인지하는 '진짜 크기' (CropBox) 그대로 생성
+                const visualW = isSwapped ? h : w;
+                const visualH = isSwapped ? w : h;
+                const newPage = docDest.addPage([visualW, visualH]);
+                
+                const [embedded] = await docDest.embedPages([srcPage]);
+
+                // 5. 물리적 좌표계 재배치 (Verified Math for CropBox Origin)
+                // CropBox 영역 [x, y] ~ [x+w, y+h]를 새 페이지 [0, 0] ~ [visualW, visualH]에 1:1 매핑합니다.
+                let tx = 0, ty = 0;
+                if (angle === 0) {
+                    tx = -x; ty = -y;
+                } else if (angle === 90) { 
+                    tx = -y; ty = x + w;
                 } else if (angle === 180) {
-                    x = physWidth; y = physHeight;
+                    tx = x + w; ty = y + h;
                 } else if (angle === 270) {
-                    x = physHeight; y = 0;
+                    tx = y + h; ty = -x;
                 }
 
                 newPage.drawPage(embedded, {
-                    x, y,
-                    rotate: degrees(-rotation),
+                    x: tx, y: ty,
+                    rotate: degrees(-rotation), 
                 });
             }
         }

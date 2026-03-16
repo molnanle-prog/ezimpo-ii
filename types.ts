@@ -182,7 +182,9 @@ export interface SlotLayout {
   virtualPageNumber?: number | null; // [NEW] 실제 컨텐츠는 없지만 논리적인 페이지 번호 (빈 페이지 표시용)
   numberingValue: number | null;
   rotation: number; // [NEW] 최종 회전 각도 (자동 회전 + 메타데이터 회전)
+  layoutRotation: number; // [NEW] 레이아웃 기준 회전 각도 (자동 회전 제외)
   isRotated: boolean;
+  isAutoRotated?: boolean; // [NEW] 자동 회전이 적용되었는지 여부
   gridBox: { x: number; y: number; width: number; height: number };
   trimBox: { x: number; y: number; width: number; height: number };
   bleedClipBox: { x: number; y: number; width: number; height: number };
@@ -208,6 +210,7 @@ export interface SlotLayout {
       sourcePage: number;
       box: { x: number; y: number; width: number; height: number };
       clipBox?: { x: number; y: number; width: number; height: number };
+      isAutoRotated?: boolean; // [NEW] 각 슬라이드별 자동 회전 여부
     }[];
   };
   cropMarkFlags: { top: boolean; bottom: boolean; left: boolean; right: boolean };

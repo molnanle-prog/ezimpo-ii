@@ -104,12 +104,12 @@ export function generateSheetLayout(
         });
         const { 
             gridBox, trimBox, bleedClipBox, contentBox, cropMarkFlags, isRotated, 
-            centerMarkX, scaleX, scaleY, originalSize, stampItems 
+            centerMarkX, scaleX, scaleY, originalSize, stampItems, isAutoRotated 
         } = geometry;
 
         let twoPageLayout: SlotLayout['twoPageLayout'];
         if (settings.twoPageLayoutMode && pageNumber) {
-            twoPageLayout = calculate2pLayout(effectiveSettings, pageNumber, trimBox, currentSheet, c, isMixedOrientation);
+            twoPageLayout = calculate2pLayout(effectiveSettings, pageNumber, trimBox, currentSheet, c, isMixedOrientation, pageDimensions);
             if (!twoPageLayout || !twoPageLayout.slides || twoPageLayout.slides.length === 0) {
                 pageNumber = null;
                 virtualPageNumber = rawPageNumber;
@@ -119,7 +119,7 @@ export function generateSheetLayout(
 
         // [Zero-Metadata Single Source of Truth]
         // 모든 회전(제본 파리티 + 자동 + 수동)을 하나로 통합 계산합니다.
-        const finalRotation = calculateFinalRotation({
+        const { angle: finalRotation, isAutoRotated: isAutoFromLogic } = calculateFinalRotation({
             settings,
             pageNumber,
             currentSheet,
@@ -138,6 +138,7 @@ export function generateSheetLayout(
             numberingValue: numberingValues[idx],
             rotation: finalRotation,
             isRotated,
+            isAutoRotated: isAutoFromLogic,
             gridBox,
             trimBox,
             bleedClipBox,

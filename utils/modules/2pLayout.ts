@@ -1,5 +1,6 @@
 import { JobSettings, SlotLayout, ImpositionMode } from '../../types';
 import { calculateContentScale } from './scalingLogic';
+import { calculateFinalRotation } from './rotationLogic';
 
 export const calculate2pLayout = (
     settings: JobSettings, 
@@ -7,7 +8,8 @@ export const calculate2pLayout = (
     trimBox: { x: number; y: number; width: number; height: number },
     currentSheet: number,
     columnIndex: number,
-    isMixedOrientation: boolean = false
+    isMixedOrientation: boolean = false,
+    pageDimensions?: Record<number, { width: number; height: number }>
 ): SlotLayout['twoPageLayout'] => {
     const { 
         twoPageSlideWidth, 
@@ -17,7 +19,10 @@ export const calculate2pLayout = (
         sourcePageCount,
         contentScaleX,
         contentScaleY,
-        mode
+        mode,
+        enableAutoRotate,
+        trimWidth,
+        trimHeight
     } = settings;
     
     // 1. 비율(Ratio) 결정: 원본 스케일에 입력된 mm 수치 기반
@@ -83,10 +88,32 @@ export const calculate2pLayout = (
         if (clipAmount > 0) {
             slideClipBox = { x: slide1X, y: groupY, width: targetW, height: targetH - clipAmount };
         }
+        
+        const isBackSide = settings.doubleSided && currentSheet % 2 === 0;
+
+        let isAuto = false;
+        if (enableAutoRotate && pageDimensions?.[srcIdx1]) {
+            const pSize = pageDimensions[srcIdx1];
+            const { isAutoRotated } = calculateFinalRotation({
+                settings,
+                pageNumber: srcIdx1,
+                currentSheet,
+                colIndex: columnIndex,
+                isBackSide,
+                pageWidth: pSize.width,
+                pageHeight: pSize.height,
+                slotWidth: targetW, // Using the target slide width
+                slotHeight: targetH, // Using the target slide height
+                isRotatedByMode: false // We check the pure auto-rotation for the slide orientation
+            });
+            isAuto = isAutoRotated;
+        }
+
         twoPageLayout.slides.push({
             sourcePage: srcIdx1,
             box: { x: slide1X, y: groupY, width: targetW, height: targetH },
-            clipBox: slideClipBox
+            clipBox: slideClipBox,
+            isAutoRotated: isAuto
         });
     }
 
@@ -96,10 +123,31 @@ export const calculate2pLayout = (
         if (clipAmount > 0) {
             slideClipBox = { x: slide2X, y: groupY + targetH + gapVal + clipAmount, width: targetW, height: targetH - clipAmount };
         }
+
+        const isBackSide = settings.doubleSided && currentSheet % 2 === 0;
+        let isAuto = false;
+        if (enableAutoRotate && pageDimensions?.[srcIdx2]) {
+            const pSize = pageDimensions[srcIdx2];
+            const { isAutoRotated } = calculateFinalRotation({
+                settings,
+                pageNumber: srcIdx2,
+                currentSheet,
+                colIndex: columnIndex,
+                isBackSide,
+                pageWidth: pSize.width,
+                pageHeight: pSize.height,
+                slotWidth: targetW,
+                slotHeight: targetH,
+                isRotatedByMode: false
+            });
+            isAuto = isAutoRotated;
+        }
+
         twoPageLayout.slides.push({
             sourcePage: srcIdx2,
             box: { x: slide2X, y: groupY + targetH + gapVal, width: targetW, height: targetH },
-            clipBox: slideClipBox
+            clipBox: slideClipBox,
+            isAutoRotated: isAuto
         });
     }
 

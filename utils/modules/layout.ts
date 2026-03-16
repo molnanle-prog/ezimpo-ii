@@ -1,5 +1,6 @@
 
 import { JobSettings, ImpositionMode, UIState, SlotLayout } from '../../types';
+import { calculateFinalRotation } from './rotationLogic';
 import { calculateTrimBox } from './trimLogic';
 import { calculateBleedClipBox } from './bleedLogic';
 import { calculateCropMarkFlags } from './marksLogic';
@@ -285,11 +286,16 @@ export const getSlotGeometry = (
         height: bboxHeight
     };
 
-    // 3. Imposition Rotation Logic (Logic used for page rotation)
-    let targetRotCol = isBackSide ? !isEvenCol : isEvenCol;
-    if (mode === ImpositionMode.PerfectBinding && fullBleedMode) targetRotCol = !targetRotCol;
+    // 3. Imposition Rotation Logic (Professional Mirroring - Sequential)
+    // Rule: Mirroring only applies to Perfect Binding and Cut & Stack.
+    // Front(Odd): Left(#1) flips 180. Back(Even): Right(#2) flips 180.
+    const isStrictMirror = (mode === ImpositionMode.PerfectBinding || mode === ImpositionMode.CutAndStack);
     
-    let isRotated = rotatePage1 && (mode === ImpositionMode.PerfectBinding || mode === ImpositionMode.CutAndStack) && targetRotCol;
+    // c % 2 === 0: Column #1, c % 2 !== 0: Column #2
+    let targetRotCol = isBackSide ? (c % 2 !== 0) : (c % 2 === 0);
+    let isRotated = isStrictMirror && targetRotCol;
+
+    // Special: Step & Repeat backside full rotation (if enabled)
     if (mode === ImpositionMode.StepAndRepeat && stepAndRepeatRotateBackside && isBackSide) isRotated = true;
 
     // 4. Marks & Center Marks
@@ -366,8 +372,26 @@ export const getSlotGeometry = (
         });
     }
 
+    const rotationResult = calculateFinalRotation({
+        settings,
+        pageNumber: pNum || null,
+        currentSheet: offsetSheet,
+        colIndex: c,
+        isBackSide,
+        pageWidth: pageSize.width,
+        pageHeight: pageSize.height,
+        slotWidth: trimWidth,
+        slotHeight: trimHeight,
+        isRotatedByMode: isRotated
+    });
+
     return { 
-        gridBox, trimBox, bleedClipBox, contentBox, cropMarkFlags, isRotated, centerMarkX, 
-        originalSize: pageSize, scaleX: sX, scaleY: sY, stampItems
+        gridBox, trimBox, bleedClipBox, contentBox, cropMarkFlags, 
+        isRotated: rotationResult.isAutoRotated || isRotated, 
+        rotation: rotationResult.angle,
+        layoutRotation: rotationResult.layoutRotation,
+        centerMarkX, 
+        originalSize: pageSize, scaleX: sX, scaleY: sY, stampItems,
+        isAutoRotated: rotationResult.isAutoRotated
     };
 };

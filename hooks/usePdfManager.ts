@@ -1,4 +1,5 @@
 
+import { PDFDocument } from 'pdf-lib';
 import { useState, useRef, useEffect } from 'react';
 import { convertImageToPdf } from '../utils/imageToPdf';
 import { useSettings } from '../state/AppContext';
@@ -277,7 +278,20 @@ export const usePdfManager = () => {
             let problemFlag = false;
             let wasNormalized = false;
 
-            if (shouldFix) {
+            // [NEW] 회전 메타데이터 선제적 감지 (정규화 강제 수행 여부 결정)
+            let hasRotationMetadata = false;
+            try {
+                const inspectionDoc = await PDFDocument.load(initialBuffer, { ignoreEncryption: true });
+                inspectionDoc.getPages().forEach((p: any) => { 
+                    if (p.getRotation().angle !== 0) hasRotationMetadata = true; 
+                });
+            } catch (e) {
+                console.warn("Pre-check failed, assuming problematic");
+                hasRotationMetadata = true; // 안전하게 정규화 시도
+            }
+
+            // [IMP] 구조 복구 옵션이 켜져 있거나, 회전 메타데이터가 발견되면 무조건 정규화 실행
+            if (shouldFix || hasRotationMetadata) {
                 try {
                     const result = await sanitizePdf(initialBuffer, pdfjs, (msg) => setStatusMessage(msg), { ...pdfjsPaths, cMapPacked: true });
                     finalBlob = result.blob;
@@ -297,6 +311,27 @@ export const usePdfManager = () => {
 
             setRasterizedPages(recoveredPages);
             setIsProblematic(problemFlag);
+
+            let workingPdfPath = (uploadedFile as any).path || uploadedFile.name;
+
+            // [Zero-Metadata Persistence Bridge]
+            // sanitizePdf를 통해 평탄화(Flatten)된 데이터를 파일 시스템에 임시 저장합니다.
+            if (isElectron && finalBlob && (recoveredPages.length > 0 || wasNormalized || isImage)) {
+                setStatusMessage('평탄화된 데이터를 임시 파일로 보관 중...');
+                const flatBuffer = await finalBlob.arrayBuffer();
+                const saveRes = await electronAPI.saveTempPdf(flatBuffer);
+                if (saveRes.success) {
+                    setTempPath(saveRes.path);
+                    workingPdfPath = saveRes.path; // [FIX] 이후 모든 공정(메타데이터 추출 등)에서 이 평탄화된 경로를 사용
+                    console.log("[Persistence] Flattened PDF saved and switched to:", workingPdfPath);
+                }
+            }
+
+            // [Zero-Metadata] 메타데이터 추출 및 무결성 검사
+            const preflight = await electronAPI.performPreflightScan(workingPdfPath);
+            const remotePageCount = (preflight.success && preflight.results && preflight.results.summary) 
+                ? preflight.results.summary.pageCount 
+                : 0;
 
             setStatusMessage('고화질 렌더링 엔진 초기화...');
 
@@ -339,13 +374,13 @@ export const usePdfManager = () => {
 
             const page1 = await pdf.getPage(1);
             const vp = page1.getViewport({ scale: 1 });
+            // [Zero-Metadata] 이 w, h는 평탄화가 완료된 Blob을 읽은 것이므로 '보이는 크기'와 완벽히 일치합니다.
             const w = Math.round(vp.width * 25.4 / 72);
             const h = Math.round(vp.height * 25.4 / 72);
 
-            // [NEW] 회전 상태 정밀 분석 (정규화 결과 반영)
+            // [NEW] 회전 상태 분석
             let hasPortrait = false;
             let hasLandscape = false;
-
             for (let i = 1; i <= pdf.numPages; i++) {
                 const page = await pdf.getPage(i);
                 const pageVp = page.getViewport({ scale: 1 });
@@ -355,7 +390,6 @@ export const usePdfManager = () => {
 
             setIsMixedOrientation(hasPortrait && hasLandscape);
             
-            // [Zero-Metadata] 정규화가 수행되었다면 UI에 '정정됨' 상태를 전달합니다.
             if (recoveredPages.length === pdf.numPages && pdf.numPages > 0) {
                 setIsAllRotated(true);
             } else if (recoveredPages.length > 0 || wasNormalized) {
@@ -365,10 +399,20 @@ export const usePdfManager = () => {
                 setIsPartiallyRotated(false);
             }
 
+            // [IMPORTANT] payload의 filePath를 반드시 workingPdfPath(평탄화된 경로)로 전달해야 
+            // 나중에 내보내기 시 엔진이 이 정제된 파일을 읽습니다.
+            const commonPayload = { 
+                numPages: pdf.numPages, 
+                width: w, 
+                height: h, 
+                filePath: workingPdfPath,
+                isMixedOrientation: hasPortrait && hasLandscape 
+            };
+
             if (isReplacement) {
-                dispatch({ type: 'REPLACE_FILE_SUCCESS', payload: { numPages: pdf.numPages, width: w, height: h, filePath: (uploadedFile as any).path || uploadedFile.name, isMixedOrientation: hasPortrait && hasLandscape } });
+                dispatch({ type: 'REPLACE_FILE_SUCCESS', payload: commonPayload });
             } else {
-                dispatch({ type: 'LOAD_FILE_SUCCESS', payload: { numPages: pdf.numPages, width: w, height: h, filePath: (uploadedFile as any).path || uploadedFile.name, isMixedOrientation: hasPortrait && hasLandscape } });
+                dispatch({ type: 'LOAD_FILE_SUCCESS', payload: commonPayload });
             }
 
             setFile(finalBlob);
