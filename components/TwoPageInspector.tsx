@@ -195,12 +195,19 @@ export const TwoPageInspector: React.FC = () => {
                             // 오프셋 0일 때의 기본 여백 (재단선 중앙 정렬 기준)
                             const defaultTop = (trimH - contentH) / 2;
                             const defaultLeft = (trimW - contentW) / 2;
+                            const defaultBottom = trimH - (defaultTop + contentH);
+                            const defaultRight = trimW - (defaultLeft + contentW);
 
-                            // 현재 여백 값 (재단선 기준)
-                            const currentTop = defaultTop + (settings.twoPageVerticalOffset || 0);
-                            const currentBottom = trimH - (currentTop + contentH);
+                            // 현재 표시용 여백값 계산
+                            // Vertical: offset > 0 이면 위로 이동함 (2pLayout.ts 기준 y = centerY - h/2 - offset)
+                            // 따라서 Top = defaultTop - offset, Bottom = defaultBottom + offset
+                            const currentTop = defaultTop - (settings.twoPageVerticalOffset || 0);
+                            const currentBottom = defaultBottom + (settings.twoPageVerticalOffset || 0);
+
+                            // Horizontal: offset > 0 이면 오른쪽으로 이동함 (2pLayout.ts 기준 x = centerX + offset)
+                            // 따라서 Left = defaultLeft + offset, Right = defaultRight - offset
                             const currentLeft = defaultLeft + (settings.twoPageHorizontalOffset || 0);
-                            const currentRight = trimW - (currentLeft + contentW);
+                            const currentRight = defaultRight - (settings.twoPageHorizontalOffset || 0);
 
                             return (
                                 <div className="grid grid-cols-2 gap-2">
@@ -209,13 +216,10 @@ export const TwoPageInspector: React.FC = () => {
                                         <span className="text-[10px] text-zinc-500 font-bold">상단 (Top)</span>
                                         <DebouncedNumberInput
                                             className="w-12 bg-transparent text-[11px] text-white text-right outline-none font-bold focus:text-orange-500 py-1"
-                                            value={parseFloat(currentBottom.toFixed(1))}
+                                            value={parseFloat(currentTop.toFixed(1))}
                                             onChange={(val) => {
-                                                // 상단 입력칸에서 하단 여백 제어 (사용자 요청 반영)
-                                                // val(하단여백) = trimH - (currentTop + contentH)
-                                                // currentTop = trimH - contentH - val
-                                                const newTop = trimH - contentH - val;
-                                                const newOffset = newTop - defaultTop;
+                                                // Top Gap = defaultTop - offset => offset = defaultTop - val
+                                                const newOffset = defaultTop - val;
                                                 dispatch({ type: 'SET_JOB_SETTING', payload: { field: 'twoPageVerticalOffset', value: newOffset } });
                                             }}
                                         />
@@ -226,10 +230,10 @@ export const TwoPageInspector: React.FC = () => {
                                         <span className="text-[10px] text-zinc-500 font-bold">하단 (Btm)</span>
                                         <DebouncedNumberInput
                                             className="w-12 bg-transparent text-[11px] text-white text-right outline-none font-bold focus:text-orange-500 py-1"
-                                            value={parseFloat(currentTop.toFixed(1))}
+                                            value={parseFloat(currentBottom.toFixed(1))}
                                             onChange={(val) => {
-                                                // 하단 입력칸에서 상단 여백 제어 (사용자 요청 반영)
-                                                const newOffset = val - defaultTop;
+                                                // Bottom Gap = defaultBottom + offset => offset = val - defaultBottom
+                                                const newOffset = val - defaultBottom;
                                                 dispatch({ type: 'SET_JOB_SETTING', payload: { field: 'twoPageVerticalOffset', value: newOffset } });
                                             }}
                                         />
@@ -242,6 +246,7 @@ export const TwoPageInspector: React.FC = () => {
                                             className="w-12 bg-transparent text-[11px] text-white text-right outline-none font-bold focus:text-orange-500 py-1"
                                             value={parseFloat(currentLeft.toFixed(1))}
                                             onChange={(val) => {
+                                                // Left Gap = defaultLeft + offset => offset = val - defaultLeft
                                                 const newOffset = val - defaultLeft;
                                                 dispatch({ type: 'SET_JOB_SETTING', payload: { field: 'twoPageHorizontalOffset', value: newOffset } });
                                             }}
@@ -255,11 +260,8 @@ export const TwoPageInspector: React.FC = () => {
                                             className="w-12 bg-transparent text-[11px] text-white text-right outline-none font-bold focus:text-orange-500 py-1"
                                             value={parseFloat(currentRight.toFixed(1))}
                                             onChange={(val) => {
-                                                // Right 변경 -> Left 변경 -> Offset 계산
-                                                // val = trimW - (currentLeft + contentW)
-                                                // currentLeft = trimW - contentW - val
-                                                const newLeft = trimW - contentW - val;
-                                                const newOffset = newLeft - defaultLeft;
+                                                // Right Gap = defaultRight - offset => offset = defaultRight - val
+                                                const newOffset = defaultRight - val;
                                                 dispatch({ type: 'SET_JOB_SETTING', payload: { field: 'twoPageHorizontalOffset', value: newOffset } });
                                             }}
                                         />

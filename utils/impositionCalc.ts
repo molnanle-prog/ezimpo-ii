@@ -117,28 +117,14 @@ export function generateSheetLayout(
             }
         }
 
-        // [Zero-Metadata Single Source of Truth]
-        // 모든 회전(제본 파리티 + 자동 + 수동)을 하나로 통합 계산합니다.
-        const { angle: finalRotation, isAutoRotated: isAutoFromLogic } = calculateFinalRotation({
-            settings,
-            pageNumber,
-            currentSheet,
-            colIndex: c,
-            isBackSide: context.isBackSide,
-            pageWidth: geometry.originalSize.width,
-            pageHeight: geometry.originalSize.height,
-            slotWidth: trimBox.width,
-            slotHeight: trimBox.height,
-            isRotatedByMode: isRotated
-        });
-
         slots.push({
             pageNumber,
             virtualPageNumber,
             numberingValue: numberingValues[idx],
-            rotation: finalRotation,
+            rotation: geometry.rotation,
+            layoutRotation: geometry.layoutRotation,
             isRotated,
-            isAutoRotated: isAutoFromLogic,
+            isAutoRotated,
             gridBox,
             trimBox,
             bleedClipBox,

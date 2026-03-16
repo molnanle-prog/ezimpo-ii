@@ -333,57 +333,80 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                 s += `</g>`; // End clipPath
 
                 // Collect Badges/Labels for Top Layer Rendering (Z-index Top)
-                // 1. Helper: Render Badges (Auto-Rotate, Conversion)
-                const renderBadgesToLayer = (targetBox: {x: number, y: number, width: number, height: number}, pNum: number, isAuto: boolean) => {
-                    let res = "";
-                    let bY = 2; // Offset from top
-                    const bW = 26, bH = 8.5, bX = targetBox.x + 1.5;
-
-                    let finalAuto = isAuto;
-                    if (settings.enableAutoRotate && pNum) {
-                        const pW = pageDimensions?.[pNum]?.width || settings.contentScaleX || 210;
-                        const pH = pageDimensions?.[pNum]?.height || settings.contentScaleY || 297;
-                        if ((pW > (pH + 0.1)) !== (settings.trimWidth > (settings.trimHeight + 0.1))) finalAuto = true;
-                    }
-
-                    if (rasterizedPages.includes(pNum)) {
-                        const by = targetBox.y + bY;
-                        res += `<rect x="${bX}" y="${by}" width="${bW}" height="${bH}" rx="1" fill="#f59e0b" stroke="#000" stroke-width="0.3"/><text x="${bX + bW/2}" y="${by + bH/2}" font-size="6.5" fill="#000" text-anchor="middle" font-weight="900" dominant-baseline="central">이미지변환</text>`;
-                        bY += (bH + 1.5);
-                    }
-                    if (finalAuto) {
-                        const by = targetBox.y + bY;
-                        res += `<rect x="${bX}" y="${by}" width="${bW}" height="${bH}" rx="1" fill="#2563eb" stroke="#fff" stroke-width="0.4" /><text x="${bX + bW/2}" y="${by + bH/2}" font-size="${bH * 0.65}" fill="#fff" text-anchor="middle" font-weight="900" dominant-baseline="central" style="letter-spacing: -0.1mm;">자동회전</text>`;
-                    }
-                    return res;
+                // 1. Geometry Helpers: Mapping points to visual (rotated) sheet coordinates
+                const slotRot = (slot.rotation || 0) % 360;
+                const slotRad = (slotRot * Math.PI) / 180;
+                
+                // Maps a point (px, py) relative to the sheet, rotating it around the current slot's center
+                const getVisualPoint = (px: number, py: number) => {
+                    const ox = px - slotCenterX;
+                    const oy = py - slotCenterY;
+                    return {
+                        x: slotCenterX + ox * Math.cos(slotRad) - oy * Math.sin(slotRad),
+                        y: slotCenterY + ox * Math.sin(slotRad) + oy * Math.cos(slotRad)
+                    };
                 };
 
-                // 2. Page Labels & Badges: Grouped for physical rotation mapping
+                // Helper: Render Status Badges (Conversion, Auto-Rotate) - Always Upright at Perceived Top-Left of Box
+                    const renderStatusBadges = (box: {x: number, y: number, width: number, height: number}, pNum: number, isAuto: boolean) => {
+                        const bW = 27, bH = 7.5, bPadding = 1.5;
+                        let finalAuto = isAuto;
+                        if (settings.enableAutoRotate && pNum) {
+                            const pW = pageDimensions?.[pNum]?.width || settings.contentScaleX || 210;
+                            const pH = pageDimensions?.[pNum]?.height || settings.contentScaleY || 297;
+                            if ((pW > (pH + 0.1)) !== (settings.trimWidth > (settings.trimHeight + 0.1))) finalAuto = true;
+                        }
+
+                        const badgeConfigs = [];
+                        if (rasterizedPages.includes(pNum)) badgeConfigs.push({ text: "이미지변환", color: "#f59e0b", textColor: "#000" });
+                        if (finalAuto) badgeConfigs.push({ text: "자동회전", color: "#2563eb", textColor: "#fff" });
+                        if (badgeConfigs.length === 0) return "";
+
+                        // Calculate visual bounding box of the box after rotation to find top-left
+                        const corners = [
+                            {x: box.x, y: box.y}, {x: box.x + box.width, y: box.y},
+                            {x: box.x, y: box.y + box.height}, {x: box.x + box.width, y: box.y + box.height}
+                        ].map(p => getVisualPoint(p.x, p.y));
+                        
+                        const vMinX = Math.min(...corners.map(c => c.x)), vMinY = Math.min(...corners.map(c => c.y));
+                        
+                        let res = "";
+                        badgeConfigs.forEach((b, i) => {
+                            const rx = vMinX + bPadding, ry = vMinY + bPadding + (i * (bH + 1.2));
+                            res += `<rect x="${rx}" y="${ry}" width="${bW}" height="${bH}" rx="1" fill="${b.color}" stroke="${b.textColor === '#fff' ? '#fff' : '#000'}" stroke-width="0.3"/><text x="${rx + bW/2}" y="${ry + bH/2}" font-size="5.2" fill="${b.textColor}" text-anchor="middle" font-weight="700" dominant-baseline="central" ${b.text === "자동회전" ? 'style="letter-spacing: -0.1mm;"' : ''}>${b.text}</text>`;
+                        });
+                        return res;
+                    };
+
+                // 2. Render All Indicators (Badges + Page Labels)
                 if (pageNumber || virtualPageNumber) {
                     const numVal = (settings.mode === ImpositionMode.StepAndRepeat || settings.mode === ImpositionMode.PerfectBinding) ? (idx + 1) : null;
                     const labelTxt = pageNumber ? `P${pageNumber}${numVal !== null ? ` (#${numVal})` : ''}` : `P${virtualPageNumber} (V)`;
-                    const flip180 = (slot.rotation % 360) === 180;
-
+                    
                     if (twoPageLayout) {
                         twoPageLayout.slides.forEach(slide => {
                             const { sourcePage, box, isAutoRotated: slideAuto } = slide;
-                            const lx = box.x + box.width * 0.05, ly = box.y + box.height * 0.05;
-                            // Physical rotation around SLIDE center using LAYOUT rotation only
-                            const gTrans = `transform="rotate(${slot.layoutRotation}, ${box.x + box.width / 2}, ${box.y + box.height / 2})"`;
-                            badgeLayer += `<g ${gTrans}>`;
-                            badgeLayer += renderBadgesToLayer(box, sourcePage, !!slideAuto);
-                            badgeLayer += `<text x="${lx}" y="${ly}" text-anchor="start" dominant-baseline="hanging" font-size="${Math.min(box.width, box.height) * 0.16}" fill="#fff" stroke="#000" stroke-width="0.3" font-weight="900" font-family="sans-serif" pointer-events="none">P${sourcePage}</text></g>`;
+                            // Status Badges at visual top-left of the slide image
+                            badgeLayer += renderStatusBadges(box, sourcePage, !!slideAuto);
+                            
+                            // Page Label: Movement and Rotation synchronized with content corner
+                            // Anchor is at 5% of box width/height from the box's original top-left
+                            const anchor = getVisualPoint(box.x + box.width * 0.05, box.y + box.height * 0.05);
+                            const gTrans = `transform="rotate(${slotRot}, ${anchor.x}, ${anchor.y})"`;
+                            badgeLayer += `<g ${gTrans}><text x="${anchor.x}" y="${anchor.y}" text-anchor="start" dominant-baseline="hanging" font-size="${Math.min(box.width, box.height) * 0.16}" fill="#fff" stroke="#000" stroke-width="0.3" font-weight="900" font-family="sans-serif" pointer-events="none">P${sourcePage}</text></g>`;
                         });
                     } else if (pageNumber) {
-                        const lx = trimBox.x + trimBox.width * 0.05, ly = trimBox.y + trimBox.height * 0.05;
-                        // Physical rotation around SLOT center using LAYOUT rotation only
-                        const gTrans = `transform="rotate(${slot.layoutRotation}, ${slotCenterX}, ${slotCenterY})"`;
-                        badgeLayer += `<g ${gTrans}>`;
-                        badgeLayer += renderBadgesToLayer(trimBox, pageNumber, !!slot.isAutoRotated);
-                        badgeLayer += `<text x="${lx}" y="${ly}" text-anchor="start" dominant-baseline="hanging" font-size="${Math.min(trimBox.width, trimBox.height) * 0.15}" fill="#fff" stroke="#000" stroke-width="0.3" font-weight="900" font-family="sans-serif" pointer-events="none">${labelTxt}</text></g>`;
+                        // Single Page Slots: Anchor to contentBox (the actual image)
+                        badgeLayer += renderStatusBadges(contentBox, pageNumber, !!slot.isAutoRotated);
+                        
+                        const anchor = getVisualPoint(contentBox.x + contentBox.width * 0.05, contentBox.y + contentBox.height * 0.05);
+                        const gTrans = `transform="rotate(${slotRot}, ${anchor.x}, ${anchor.y})"`;
+                        badgeLayer += `<g ${gTrans}><text x="${anchor.x}" y="${anchor.y}" text-anchor="start" dominant-baseline="hanging" font-size="${Math.min(contentBox.width, contentBox.height) * 0.15}" fill="#fff" stroke="#000" stroke-width="0.3" font-weight="900" font-family="sans-serif" pointer-events="none">${labelTxt}</text></g>`;
                     } else {
                         // Virtual Page
-                        badgeLayer += `<text x="${trimBox.x + trimBox.width * 0.05}" y="${trimBox.y + trimBox.height * 0.05}" font-size="${Math.min(trimBox.width, trimBox.height) * 0.15}" fill="#fb7185" stroke="#fff" stroke-width="0.3" font-weight="900" font-family="sans-serif" pointer-events="none" dominant-baseline="hanging">P${virtualPageNumber}</text>`;
+                        const anchor = getVisualPoint(contentBox.x + contentBox.width * 0.05, contentBox.y + contentBox.height * 0.05);
+                        const gTrans = `transform="rotate(${slotRot}, ${anchor.x}, ${anchor.y})"`;
+                        badgeLayer += `<g ${gTrans}><text x="${anchor.x}" y="${anchor.y}" font-size="${Math.min(contentBox.width, contentBox.height) * 0.15}" fill="#fb7185" stroke="#fff" stroke-width="0.3" font-weight="900" font-family="sans-serif" pointer-events="none" dominant-baseline="hanging">P${virtualPageNumber}</text></g>`;
                     }
                 }
 

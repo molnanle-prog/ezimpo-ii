@@ -615,12 +615,19 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                 if (settings && settings.pageNumbering && settings.pageNumbering.enabled) {
                     const pn = settings.pageNumbering;
                     layout.slots.forEach(slot => {
-                        const { pageNumber, trimBox, isRotated } = slot;
-                        if (pageNumber) {
-                            const logicalIndex = (settings.mode === 'STEP_AND_REPEAT') ? layout.sheetNum : pageNumber;
+                        const { pageNumber, trimBox, contentBox, rotation, isRotated, twoPageLayout } = slot;
+                        const effectiveRotation = (rotation !== undefined) ? rotation : (isRotated ? 180 : 0);
+
+                        // [Support 2P Mode] Loop through individual slides if they exist, otherwise use the slot's main page
+                        const pagesToRender = twoPageLayout
+                            ? twoPageLayout.slides.map(s => ({ pNum: s.sourcePage, box: s.box }))
+                            : (pageNumber ? [{ pNum: pageNumber, box: contentBox }] : []);
+
+                        pagesToRender.forEach(({ pNum, box }) => {
+                            const logicalIndex = (settings.mode === 'STEP_AND_REPEAT') ? layout.sheetNum : pNum;
                             const startAt = pn.startAtPage || 1;
                             if (logicalIndex >= startAt) {
-                                const isExcluded = pn.excludePages.split(',').map(s => parseInt(s.trim())).includes(pageNumber);
+                                const isExcluded = pn.excludePages.split(',').map(s => parseInt(s.trim())).includes(pNum);
                                 if (!isExcluded) {
                                     const startVal = pn.pageStartingNumber || 1;
                                     const displayNum = (logicalIndex - startAt) + startVal;
@@ -632,15 +639,46 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
 
                                     const textContent = formatToUse.replace(/{page}/g, displayNum).replace(/{total}/g, settings.sourcePageCount);
                                     const offX = pn.offsetX, offY = pn.offsetY;
-                                    let px = trimBox.x + trimBox.width / 2; let py = pn.position.includes('top') ? trimBox.y + offY : trimBox.y + trimBox.height - offY; let align = 'C';
-                                    const isRightPage = pageNumber % 2 !== 0;
-                                    if (pn.position.includes('outside')) { px = isRightPage ? trimBox.x + trimBox.width - offX : trimBox.x + offX; align = isRightPage ? 'R' : 'L'; }
-                                    else if (pn.position.includes('inside')) { px = isRightPage ? trimBox.x + offX : trimBox.x + trimBox.width - offX; align = isRightPage ? 'L' : 'R'; }
-                                    if (isRotated) { px = trimBox.x + trimBox.width - (px - trimBox.x); py = trimBox.y + trimBox.height - (py - trimBox.y); }
-                                    sheet.texts.push({ content: textContent, x: px, y: py, fontSize: pn.fontSize, fontFamily: pn.fontFamily, isBold: pn.bold, color: pn.color === 'black' ? { c: 0, m: 0, y: 0, k: 100 } : (pn.color === 'white' ? { c: 0, m: 0, y: 0, k: 0 } : { c: 0, m: 0, y: 0, k: 50 }), rotation: isRotated ? 180 : 0, align: align });
+
+                                    // [SYNC] Robust Anchor Mapping: Use box center as pivot, matching PreviewCanvas.tsx logic
+                                    const slotRad = (effectiveRotation * Math.PI) / 180;
+                                    const boxCenterX = box.x + box.width / 2;
+                                    const boxCenterY = box.y + box.height / 2;
+
+                                    // 1. Initial 0-deg position relative to box (image) boundaries
+                                    let lx = boxCenterX;
+                                    let ly = pn.position.includes('top') ? box.y + offY : box.y + box.height - offY;
+                                    let align = 'C';
+
+                                    const isRightPage = pNum % 2 !== 0;
+                                    if (pn.position.includes('outside')) {
+                                        lx = isRightPage ? box.x + box.width - offX : box.x + offX;
+                                        align = isRightPage ? 'R' : 'L';
+                                    } else if (pn.position.includes('inside')) {
+                                        lx = isRightPage ? box.x + offX : box.x + box.width - offX;
+                                        align = isRightPage ? 'L' : 'R';
+                                    }
+
+                                    // 2. Rotate the anchor point around the box center
+                                    const dx = lx - boxCenterX;
+                                    const dy = ly - boxCenterY;
+                                    const tx = boxCenterX + dx * Math.cos(slotRad) - dy * Math.sin(slotRad);
+                                    const ty = boxCenterY + dx * Math.sin(slotRad) + dy * Math.cos(slotRad);
+
+                                    sheet.texts.push({
+                                        content: textContent,
+                                        x: tx,
+                                        y: ty,
+                                        fontSize: pn.fontSize,
+                                        fontFamily: pn.fontFamily,
+                                        isBold: pn.bold,
+                                        color: pn.color === 'black' ? { c: 0, m: 0, y: 0, k: 100 } : (pn.color === 'white' ? { c: 0, m: 0, y: 0, k: 0 } : { c: 0, m: 0, y: 0, k: 50 }),
+                                        rotation: effectiveRotation, // Text rotates with content
+                                        align: align
+                                    });
                                 }
                             }
-                        }
+                        });
                     });
                 }
                 if (licenseInfo && licenseInfo.status !== 'active') {

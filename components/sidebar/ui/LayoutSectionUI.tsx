@@ -48,7 +48,7 @@ export const LayoutSectionUI: React.FC<LayoutSectionUIProps> = ({
 
             {/* N-Up 전용 옵션 패널 (모드 선택 아래에 표시) */}
             {isNUp && (
-                <div className="bg-zinc-900/60 p-2 rounded-lg border border-zinc-700/50 mt-1 mb-1 grid grid-cols-3 gap-1.5 animate-in slide-in-from-top-1 fade-in duration-200">
+                <div className="bg-zinc-900/60 p-2 rounded-lg border border-zinc-700/50 mt-1 mb-1 grid grid-cols-2 gap-1.5 animate-in slide-in-from-top-1 fade-in duration-200">
                     <button
                         onClick={() => onSettingChange('nUpStackOrder', !settings.nUpStackOrder)}
                         className={`flex flex-col items-center justify-center p-1.5 rounded border transition-all ${settings.nUpStackOrder
@@ -71,17 +71,6 @@ export const LayoutSectionUI: React.FC<LayoutSectionUIProps> = ({
                         <Repeat size={14} className="mb-0.5" />
                         <span className="text-[9px] font-black">역순배열</span>
                     </button>
-                    <button
-                        onClick={() => onSettingChange('doubleSided', !settings.doubleSided)}
-                        className={`flex flex-col items-center justify-center p-1.5 rounded border transition-all ${settings.doubleSided
-                                ? 'bg-blue-600 border-blue-500 text-white'
-                                : 'bg-zinc-800 border-zinc-700 text-zinc-500 hover:text-zinc-300'
-                            }`}
-                        title="앞/뒤 페이지를 짝지어 배치합니다"
-                    >
-                        <ArrowRightLeft size={14} className="mb-0.5" />
-                        <span className="text-[9px] font-black">양면배치</span>
-                    </button>
                 </div>
             )}
 
@@ -98,37 +87,35 @@ export const LayoutSectionUI: React.FC<LayoutSectionUIProps> = ({
                         </div>
                     )}
 
-                    {/* 2. 양면 및 뒷면 180도 회전 (단면/양면 반복 배열 모드 전용) */}
-                    {isSR ? (
+                    {/* 2. 양면 및 뒷면 180도 회전 (단면/양면 반복 배열 / N-Up 모드 전용) */}
+                    {(isSR || isNUp) ? (
                         <div className="grid grid-cols-2 gap-1.5 h-[clamp(22px,3vh,32px)] w-full">
                             <div
-                                className={`bg-blue-900/20 p-0.5 rounded-lg border border-blue-800/50 flex items-center justify-center h-full ${isNumberingEnabled ? 'opacity-40 grayscale-[0.5]' : ''}`}
-                                title={isNumberingEnabled ? '넘버링이 켜져 있을 때는 넘버링 설정 팝업에서 양면을 제어하세요.' : ''}
+                                className="bg-blue-900/20 p-0.5 rounded-lg border border-blue-800/50 flex items-center justify-center h-full"
                             >
-                                <label className={`flex items-center justify-center w-full space-x-1.5 select-none ${!canDoSRDoubleSided || isNumberingEnabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}>
+                                <label className="flex items-center justify-center w-full space-x-1.5 select-none cursor-pointer">
                                     <input
                                         type="checkbox"
                                         className="w-4 h-4 rounded text-blue-500 bg-zinc-800 border-zinc-600 shrink-0"
                                         checked={settings.doubleSided}
                                         onChange={(e) => onSettingChange('doubleSided', e.target.checked)}
-                                        disabled={!canDoSRDoubleSided || isNumberingEnabled}
                                     />
-                                    <span className={`text-[clamp(9px,1.1vh,11px)] font-medium whitespace-nowrap pt-0.5 ${isNumberingEnabled ? 'text-zinc-500' : 'text-blue-200'}`}>양면</span>
+                                    <span className="text-[clamp(9px,1.1vh,11px)] font-medium whitespace-nowrap pt-0.5 text-blue-200">양면</span>
                                 </label>
                             </div>
                             <div
-                                className={`bg-blue-900/20 p-0.5 rounded-lg border border-blue-800/50 flex items-center justify-center h-full ${!settings.doubleSided || isNumberingEnabled ? 'opacity-40 grayscale-[0.5]' : ''}`}
-                                title={!settings.doubleSided ? '양면 모드일 때만 활성화됩니다.' : (isNumberingEnabled ? '넘버링 모드에서는 지원하지 않습니다.' : '뒷면(짝수 페이지)만 180도 뒤집어서 출력합니다.')}
+                                className={`bg-blue-900/20 p-0.5 rounded-lg border border-blue-800/50 flex items-center justify-center h-full ${!settings.doubleSided ? 'opacity-40 grayscale-[0.5]' : ''}`}
+                                title={!settings.doubleSided ? '양면 모드일 때만 활성화됩니다.' : '뒷면(짝수 페이지)만 180도 뒤집어서 출력합니다.'}
                             >
-                                <label className={`flex items-center justify-center w-full space-x-1 select-none ${!settings.doubleSided || isNumberingEnabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}>
+                                <label className={`flex items-center justify-center w-full space-x-1 select-none ${!settings.doubleSided ? 'cursor-not-allowed' : 'cursor-pointer'}`}>
                                     <input
                                         type="checkbox"
                                         className="w-4 h-4 rounded text-blue-500 bg-zinc-800 border-zinc-600 shrink-0"
                                         checked={settings.stepAndRepeatRotateBackside || false}
                                         onChange={(e) => onSettingChange('stepAndRepeatRotateBackside', e.target.checked)}
-                                        disabled={!settings.doubleSided || isNumberingEnabled}
+                                        disabled={!settings.doubleSided}
                                     />
-                                    <span className={`text-[clamp(9px,1.1vh,11px)] font-medium whitespace-nowrap pt-0.5 ${!settings.doubleSided || isNumberingEnabled ? 'text-zinc-500' : 'text-blue-200'}`}>뒷면 180° 회전</span>
+                                    <span className={`text-[clamp(9px,1.1vh,11px)] font-medium whitespace-nowrap pt-0.5 ${!settings.doubleSided ? 'text-zinc-500' : 'text-blue-200'}`}>뒷면 180° 회전</span>
                                 </label>
                             </div>
                         </div>

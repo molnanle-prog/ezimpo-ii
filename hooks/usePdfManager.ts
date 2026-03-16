@@ -328,10 +328,13 @@ export const usePdfManager = () => {
             }
 
             // [Zero-Metadata] 메타데이터 추출 및 무결성 검사
-            const preflight = await electronAPI.performPreflightScan(workingPdfPath);
-            const remotePageCount = (preflight.success && preflight.results && preflight.results.summary) 
-                ? preflight.results.summary.pageCount 
-                : 0;
+            let remotePageCount = 0;
+            if (isElectron) {
+                const preflight = await electronAPI.performPreflightScan(workingPdfPath);
+                remotePageCount = (preflight.success && preflight.results && preflight.results.summary) 
+                    ? preflight.results.summary.pageCount 
+                    : 0;
+            }
 
             setStatusMessage('고화질 렌더링 엔진 초기화...');
 

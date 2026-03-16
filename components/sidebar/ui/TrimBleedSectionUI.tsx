@@ -26,7 +26,7 @@ export const TrimBleedSectionUI: React.FC<TrimBleedSectionUIProps> = ({ settings
 
   // 15mm 이상 차이가 나면 경고 (정방향/역방향 모두 고려)
   // [MOD] 입력 중(isEditing)일 때는 경고를 표시하지 않음
-  const isDiffLarge = !isEditing && originalW > 0 && (
+  const isDiffLarge = !isEditing && originalW > 0 && !settings.twoPageLayoutMode && (
     (Math.abs(originalW - trimW) > 15 || Math.abs(originalH - trimH) > 15) &&
     (Math.abs(originalH - trimW) > 15 || Math.abs(originalW - trimH) > 15)
   );

@@ -39,7 +39,9 @@ export const usePreflight = () => {
         try {
             const electronAPI = (window as any).electronAPI;
             if (!electronAPI || !electronAPI.performPreflightScan) {
-                throw new Error("Electron API (Preflight) is not available.");
+                console.log("[usePreflight] Preflight scan skipped: Not in Electron environment.");
+                setIsScanning(false);
+                return;
             }
 
             const response = await electronAPI.performPreflightScan(filePath);

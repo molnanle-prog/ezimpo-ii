@@ -6,6 +6,8 @@ import { PAPER_PRESETS, SMART_KEYWORDS } from '../constants';
 export interface AppState {
   job: JobSettings;
   ui: UIState;
+  past: { job: JobSettings; ui: UIState }[];
+  future: { job: JobSettings; ui: UIState }[];
 }
 
 export type Action =
@@ -25,6 +27,8 @@ export type Action =
   | { type: 'LOAD_FILE_SUCCESS'; payload: { numPages: number; width: number; height: number; filePath?: string; isMixedOrientation?: boolean } }
   | { type: 'REPLACE_FILE_SUCCESS'; payload: { numPages: number; width: number; height: number; filePath?: string; isMixedOrientation?: boolean } }
   | { type: 'TOGGLE_TWO_PAGE_LAYOUT'; payload: { enabled: boolean } }
+  | { type: 'UNDO' }
+  | { type: 'REDO' }
   | { type: 'RESET_SETTINGS' }
   | { type: 'RESET_TO_ORIGINAL_SIZE' };
 
@@ -155,7 +159,9 @@ export const initialState: AppState = {
     showPageNumberingInspector: false,
     showTwoPageInspector: false,
     isMixedOrientation: false
-  }
+  },
+  past: [],
+  future: []
 };
 
 function ensureNumberingValidity(numbering: any): any {
@@ -452,21 +458,82 @@ function saveStickySettings(job: JobSettings) {
   localStorage.setItem(STICKY_SETTINGS_KEY, JSON.stringify(stickyData));
 }
 
-export const appReducer = (state: AppState, action: Action): AppState => {
-  const nextState = rawReducer(state, action);
+const MAX_HISTORY = 50;
 
-  // 특정 액션 발생 시 Sticky 필드들을 영구 저장
-  if ([
+/**
+ * Pushes the current state to the 'past' stack and clears 'future'.
+ * Only clones job and relevant ui state to save memory.
+ */
+const pushHistory = (state: AppState): AppState => {
+  const currentSnapshot = JSON.parse(JSON.stringify({ job: state.job, ui: state.ui }));
+  const lastSnapshot = state.past[state.past.length - 1];
+
+  // Identical snapshot check
+  if (lastSnapshot && JSON.stringify(lastSnapshot) === JSON.stringify(currentSnapshot)) {
+    return state;
+  }
+
+  return {
+    ...state,
+    past: [...state.past.slice(-MAX_HISTORY + 1), currentSnapshot],
+    future: []
+  };
+};
+
+export const appReducer = (state: AppState, action: Action): AppState => {
+  // 1. Handle History Actions
+  if (action.type === 'UNDO') {
+    if (state.past.length === 0) return state;
+    const prev = state.past[state.past.length - 1];
+    const newPast = state.past.slice(0, state.past.length - 1);
+    return {
+      ...state,
+      job: prev.job,
+      ui: { ...prev.ui, currentSheet: state.ui.currentSheet }, // Sheet navigation preserved
+      past: newPast,
+      future: [{ job: JSON.parse(JSON.stringify(state.job)), ui: JSON.parse(JSON.stringify(state.ui)) }, ...state.future]
+    };
+  }
+
+  if (action.type === 'REDO') {
+    if (state.future.length === 0) return state;
+    const next = state.future[0];
+    const newFuture = state.future.slice(1);
+    return {
+      ...state,
+      job: next.job,
+      ui: { ...next.ui, currentSheet: state.ui.currentSheet },
+      past: [...state.past, { job: JSON.parse(JSON.stringify(state.job)), ui: JSON.parse(JSON.stringify(state.ui)) }],
+      future: newFuture
+    };
+  }
+
+  // 2. Decide if this action should push history BEFORE changes
+  const historyTriggerActions = [
     'SET_JOB_SETTING',
     'SET_NESTED_SETTING',
     'SET_NUMBERING_DOUBLESIDED',
-    'TOGGLE_TWO_PAGE_LAYOUT',
     'SET_PAPER_PRESET',
-    'APPLY_TEMPLATE'
-  ].includes(action.type)) {
-    saveStickySettings(nextState.job);
+    'SET_PAPER_DIMENSION',
+    'APPLY_TEMPLATE',
+    'TOGGLE_TWO_PAGE_LAYOUT',
+    'RESET_SETTINGS',
+    'RESET_TO_ORIGINAL_SIZE',
+    'LOAD_FILE_SUCCESS',
+    'REPLACE_FILE_SUCCESS'
+  ];
 
-    // 구버전 호환용 개별 키 저장
+  let activeState = state;
+  if (historyTriggerActions.includes(action.type)) {
+    activeState = pushHistory(state);
+  }
+
+  // 3. Process action in rawReducer
+  const nextState = rawReducer(activeState, action);
+
+  // 4. Sticky Settings Handling
+  if (historyTriggerActions.includes(action.type)) {
+    saveStickySettings(nextState.job);
     if (action.type === 'SET_JOB_SETTING' && (action.payload as any).field === 'fixPageGeometry') {
       localStorage.setItem(FIX_GEOMETRY_KEY, JSON.stringify((action.payload as any).value));
     }
@@ -612,6 +679,7 @@ function rawReducer(state: AppState, action: Action): AppState {
             preTwoPageTrimHeight: state.job.trimHeight,
             trimWidth: 210,
             trimHeight: 297,
+            enableAutoRotate: false,
           },
         };
       } else {
@@ -772,6 +840,7 @@ function rawReducer(state: AppState, action: Action): AppState {
     }
     case 'RESET_SETTINGS':
       return {
+        ...state,
         job: {
           ...initialState.job,
           userPresets: getPaperPresets(),

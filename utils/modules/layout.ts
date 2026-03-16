@@ -295,8 +295,8 @@ export const getSlotGeometry = (
     let targetRotCol = isBackSide ? (c % 2 !== 0) : (c % 2 === 0);
     let isRotated = isStrictMirror && targetRotCol;
 
-    // Special: Step & Repeat backside full rotation (if enabled)
-    if (mode === ImpositionMode.StepAndRepeat && stepAndRepeatRotateBackside && isBackSide) isRotated = true;
+    // Special: Step & Repeat and N-Up backside full rotation (if enabled)
+    if ((mode === ImpositionMode.StepAndRepeat || mode === ImpositionMode.NUp) && stepAndRepeatRotateBackside && isBackSide) isRotated = true;
 
     // 4. Marks & Center Marks
     const cropMarkContext = { ...context, mode, bindingGutter, gutterHorizontal, fullBleedMode };

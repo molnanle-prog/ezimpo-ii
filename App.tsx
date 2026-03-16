@@ -248,7 +248,8 @@ const AppContent: React.FC = () => {
 
   // [NEW] Automation: Preflight Scan on File Load
   useEffect(() => {
-    if (tempPath && !preflight.isScanning && !preflight.results && !preflight.error) {
+    const isElectron = !!(window as any).electronAPI;
+    if (isElectron && tempPath && !preflight.isScanning && !preflight.results && !preflight.error) {
       console.log("[Automation] Triggering auto-preflight for:", tempPath);
       preflight.scanPdf(tempPath);
     }
@@ -280,6 +281,28 @@ const AppContent: React.FC = () => {
       });
     }
   }, [handleFileLoad]);
+
+  // [NEW] Global Undo/Redo Shortcuts
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const isInput = ['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement).tagName);
+      
+      if (e.ctrlKey && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        if (!isInput) {
+          e.preventDefault();
+          dispatch({ type: 'UNDO' });
+        }
+      } else if (e.ctrlKey && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) {
+        if (!isInput) {
+          e.preventDefault();
+          dispatch({ type: 'REDO' });
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [dispatch]);
 
   useEffect(() => {
     if (totalSheets !== ui.totalPageCount) {
