@@ -218,11 +218,11 @@ export const NumberingInspector: React.FC = () => {
                             <div className="grid grid-cols-2 gap-2">
                                 <div className="flex items-center bg-zinc-900 rounded-lg px-2 h-9 border border-zinc-800 focus-within:border-zinc-600 transition-colors">
                                     <span className="text-[11px] text-zinc-600 font-black mr-2">가로(X)</span>
-                                    <DebouncedNumberInput step="0.1" className="w-full bg-transparent text-[12px] text-white outline-none font-black text-center" value={numbering.positions[activePosIdx].x} onChange={(val) => handlePositionChange(activePosIdx, 'x', val)} />
+                                    <DebouncedNumberInput step="0.1" className="w-full bg-transparent text-[12px] text-white outline-none font-black text-center" value={Math.round(numbering.positions[activePosIdx].x * 100) / 100} onChange={(val) => handlePositionChange(activePosIdx, 'x', val)} />
                                 </div>
                                 <div className="flex items-center bg-zinc-900 rounded-lg px-2 h-9 border border-zinc-800 focus-within:border-zinc-600 transition-colors">
                                     <span className="text-[11px] text-zinc-600 font-black mr-2">세로(Y)</span>
-                                    <DebouncedNumberInput step="0.1" className="w-full bg-transparent text-[12px] text-white outline-none font-black text-center" value={-numbering.positions[activePosIdx].y} onChange={(val) => handlePositionChange(activePosIdx, 'y', -val)} />
+                                    <DebouncedNumberInput step="0.1" className="w-full bg-transparent text-[12px] text-white outline-none font-black text-center" value={Math.round(-numbering.positions[activePosIdx].y * 100) / 100} onChange={(val) => handlePositionChange(activePosIdx, 'y', -val)} />
                                 </div>
                             </div>
 

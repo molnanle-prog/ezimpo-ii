@@ -40,13 +40,13 @@ export const TrimBleedSectionUI: React.FC<TrimBleedSectionUIProps> = ({ settings
 
   return (
     <section className={`p-[clamp(3px,0.5vh,8px)] rounded-lg border transition-all duration-300 ${isDiffLarge ? 'bg-red-900/10 border-red-500/50 shadow-[0_0_15px_rgba(239,68,68,0.1)]' : (isCreepActive ? 'bg-amber-900/20 border-amber-500/50 shadow-[0_0_15px_rgba(245,158,11,0.1)]' : 'bg-blue-900/10 border-blue-800/30')}`}>
-      <div className="flex items-center justify-between mb-[clamp(1px,0.3vh,4px)] px-0.5">
-        <div className="flex items-center space-x-1.5 text-sky-400">
+      <div className="flex items-center justify-between flex-nowrap mb-[clamp(1px,0.3vh,4px)] px-0.5">
+        <div className="flex items-center space-x-1.5 text-sky-400 shrink-0">
           <Scissors size={14} className="scale-[clamp(0.8,1vh,1)]" />
-          <h3 className="text-[clamp(10px,1.1vh,13px)] font-bold uppercase tracking-tight">재단 및 도련(최종사이즈)</h3>
+          <h3 className="text-[clamp(10px,1.1vh,13px)] font-bold uppercase tracking-tight whitespace-nowrap">재단 및 도련</h3>
         </div>
 
-        <div className="flex items-center space-x-2">
+        <div className="flex items-center space-x-1 ml-2 flex-nowrap shrink-0">
           {isDiffLarge && (
             <div className="flex items-center text-red-500 animate-pulse">
               <AlertTriangle size={10} className="mr-1" />
@@ -61,19 +61,19 @@ export const TrimBleedSectionUI: React.FC<TrimBleedSectionUIProps> = ({ settings
           )}
           <button
             onClick={onResetToOriginal}
-            className="flex items-center space-x-1 px-1.5 py-0.5 bg-zinc-800/50 hover:bg-green-500/20 border border-zinc-700/50 hover:border-green-500/50 rounded-md text-zinc-400 hover:text-green-400 transition-all group h-[clamp(18px,2.2vh,22px)]"
+            className="flex items-center space-x-1 px-1.5 py-0.5 bg-zinc-800/50 hover:bg-green-500/20 border border-zinc-700/50 hover:border-green-500/50 rounded-md text-zinc-400 hover:text-green-400 transition-all group h-[clamp(18px,2.2vh,22px)] shrink-0"
             title="재단 사이즈를 원본 파일 크기로 되돌립니다"
           >
             <Maximize size={10} strokeWidth={2.5} className="group-hover:scale-110 transition-transform scale-[clamp(0.7,1vh,1)]" />
-            <span className="text-[clamp(8px,1vh,10px)] font-bold">원본크기</span>
+            <span className="text-[clamp(8px,1vh,10px)] font-bold whitespace-nowrap">원본크기</span>
           </button>
           <button
             onClick={handleSwapDimensions}
-            className="flex items-center space-x-1 px-1.5 py-0.5 bg-zinc-800/50 hover:bg-sky-500/20 border border-zinc-700/50 hover:border-sky-500/50 rounded-md text-zinc-400 hover:text-sky-400 transition-all group h-[clamp(18px,2.2vh,22px)]"
+            className="flex items-center space-x-1 px-1.5 py-0.5 bg-zinc-800/50 hover:bg-sky-500/20 border border-zinc-700/50 hover:border-sky-500/50 rounded-md text-zinc-400 hover:text-sky-400 transition-all group h-[clamp(18px,2.2vh,22px)] shrink-0"
             title="너비와 높이 값을 서로 맞바꿉니다"
           >
             <ArrowLeftRight size={10} strokeWidth={2.5} className="group-hover:rotate-180 transition-transform duration-300 scale-[clamp(0.7,1vh,1)]" />
-            <span className="text-[clamp(8px,1vh,10px)] font-bold">너비 높이 교환</span>
+            <span className="text-[clamp(8px,1vh,10px)] font-bold whitespace-nowrap">너비 높이 교환</span>
           </button>
         </div>
       </div>
@@ -120,53 +120,57 @@ export const TrimBleedSectionUI: React.FC<TrimBleedSectionUIProps> = ({ settings
         </div>
       )}
 
-      <div className="flex items-center justify-between px-0.5">
+      <div className="grid grid-cols-[auto_1fr_auto] gap-1 px-1 items-center">
         {/* Bleed Group */}
         <div className="flex items-center space-x-1.5">
-          <span className="font-bold text-[clamp(8.5px,1vh,11.5px)] text-zinc-300">도련 (Bleed)</span>
-          <div className="bg-zinc-900 rounded-md border border-zinc-700 px-1 py-0 flex items-center h-[clamp(18px,2.4vh,26px)]">
+          <div className="flex flex-col shrink-0 text-zinc-400 leading-tight mr-1">
+            <span className="text-[10.5px] font-black uppercase tracking-tighter">도련</span>
+            <span className="text-[8.5px] font-bold opacity-70">(Bleed)</span>
+          </div>
+          <div className="bg-zinc-950 rounded-md border border-zinc-800 px-1 py-0 flex items-center h-[clamp(22px,2.8vh,30px)] focus-within:border-sky-500/50 transition-colors shadow-inner">
             <DebouncedNumberInput
               step="0.5"
-              className="w-9 bg-transparent text-right outline-none text-white text-[clamp(11px,1.3vh,15px)] font-bold"
+              className="w-11 bg-transparent text-right outline-none text-white text-[clamp(11px,1.3vh,14px)] font-bold"
               value={settings.bleed}
               onChange={(val) => onSettingChange('bleed', val)}
             />
-            <span className="text-[9px] ml-0.5 text-zinc-500 font-bold">mm</span>
+            <span className="text-[8.5px] ml-1 text-zinc-600 font-bold uppercase tracking-tighter">mm</span>
           </div>
         </div>
 
-        {/* Gutter Group with Full Bleed Button */}
-        <div className="flex items-center space-x-1.5">
-          {/* [NEW] 풀블리드 버튼 (무선제본 시에만 노출) */}
+        {/* Center Slot for Full Bleed Button */}
+        <div className="flex justify-center min-w-[60px]">
           {isPerfectBinding && (
             <button
               onClick={() => onSettingChange('fullBleedMode', !settings.fullBleedMode)}
-              className={`h-[clamp(18px,2.4vh,26px)] px-1.5 rounded-md border flex items-center space-x-1 transition-all ${settings.fullBleedMode
-                  ? 'bg-purple-600 border-purple-500 text-white shadow-[0_0_10px_rgba(147,51,234,0.3)]'
-                  : 'bg-zinc-800 border-zinc-700 text-zinc-500 hover:text-zinc-300 hover:border-zinc-500'
+              className={`h-[clamp(20px,2.6vh,28px)] px-2.5 rounded-md border flex items-center space-x-1 transition-all animate-in fade-in zoom-in-95 duration-200 ${settings.fullBleedMode
+                ? 'bg-purple-600 border-purple-500 text-white shadow-[0_0_10px_rgba(147,51,234,0.3)]'
+                : 'bg-zinc-800 border-zinc-700 text-zinc-500 hover:text-zinc-300 hover:border-zinc-500'
                 }`}
-              title="양쪽 끝(바깥쪽)으로 페이지를 정렬하여 가운데 여백을 최대화합니다. (회전 방향 반전)"
             >
               <Maximize size={12} strokeWidth={2.5} className={settings.fullBleedMode ? "text-white" : "text-zinc-500"} />
               <span className="text-[9px] font-black uppercase whitespace-nowrap">풀블리드</span>
             </button>
           )}
+        </div>
 
-          <div
-            className={`flex items-center space-x-1.5 transition-opacity ${isBindingMode ? 'opacity-100' : 'opacity-30 pointer-events-none'}`}
-            title={!isBindingMode ? '중철 또는 무선제본 모드에서만 활성화됩니다.' : ''}
-          >
-            <span className="font-bold text-[clamp(8.5px,1vh,11.5px)] text-zinc-300">제본여백</span>
-            <div className="bg-zinc-900 rounded-md border border-zinc-700 px-1 py-0 flex items-center h-[clamp(18px,2.4vh,26px)]">
-              <DebouncedNumberInput
-                step="0.5"
-                className="w-9 bg-transparent text-right outline-none text-white text-[clamp(11px,1.3vh,15px)] font-bold"
-                value={settings.bindingGutter}
-                onChange={(val) => onSettingChange('bindingGutter', val)}
-                disabled={!isBindingMode}
-              />
-              <span className="text-[9px] ml-0.5 text-zinc-500 font-bold">mm</span>
-            </div>
+        {/* Gutter Group */}
+        <div
+          className={`flex items-center space-x-1.5 transition-opacity ${isBindingMode ? 'opacity-100' : 'opacity-20 grayscale pointer-events-none'}`}
+        >
+          <div className="flex flex-col shrink-0 text-zinc-400 leading-tight mr-1 text-right">
+            <span className="text-[10px] font-black uppercase tracking-tighter">제본</span>
+            <span className="text-[10px] font-black uppercase tracking-tighter">여백</span>
+          </div>
+          <div className="bg-zinc-950 rounded-md border border-zinc-800 px-1 py-0 flex items-center h-[clamp(22px,2.8vh,30px)] focus-within:border-sky-500/50 transition-colors shadow-inner">
+            <DebouncedNumberInput
+              step="0.5"
+              className="w-11 bg-transparent text-right outline-none text-white text-[clamp(11px,1.3vh,14px)] font-bold"
+              value={settings.bindingGutter}
+              onChange={(val) => onSettingChange('bindingGutter', val)}
+              disabled={!isBindingMode}
+            />
+            <span className="text-[8.5px] ml-1 text-zinc-600 font-bold uppercase tracking-tighter">mm</span>
           </div>
         </div>
       </div>
@@ -201,7 +205,7 @@ export const TrimBleedSectionUI: React.FC<TrimBleedSectionUIProps> = ({ settings
             <div className={`bg-zinc-900 rounded-md border px-1 py-0 flex items-center h-[clamp(20px,2.8vh,30px)] transition-all ${isCreepActive ? 'border-amber-500 ring-1 ring-amber-500/20' : 'border-purple-500/50'}`}>
               <DebouncedNumberInput
                 step="0.1"
-                className={`w-12 bg-transparent text-right outline-none text-[clamp(11px,1.3vh,15px)] font-bold ${isCreepActive ? 'text-amber-400' : 'text-purple-200'}`}
+                className={`w-14 bg-transparent text-right outline-none text-[clamp(11px,1.3vh,15px)] font-bold ${isCreepActive ? 'text-amber-400' : 'text-purple-200'}`}
                 value={settings.creepMargin || 0}
                 onChange={(val) => onSettingChange('creepMargin', val)}
               />

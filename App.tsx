@@ -335,6 +335,17 @@ const AppContent: React.FC = () => {
     dispatch({ type: 'SET_UI_SETTING', payload: { field: 'currentSheet', value: newSheet } });
   };
 
+  const handleNumberingDrag = (posIdx: number, dx: number, dy: number) => {
+    const newPositions = [...job.numbering.positions];
+    // [FIX] 소수점 2자리까지만 반올림하여 저장
+    newPositions[posIdx] = { 
+      ...newPositions[posIdx], 
+      x: Math.round(dx * 100) / 100, 
+      y: Math.round(dy * 100) / 100 
+    };
+    dispatch({ type: 'SET_NESTED_SETTING', payload: { parent: 'numbering', field: 'positions', value: newPositions } });
+  };
+
   const hasAnyRightInspector = ui.showNumberingInspector || ui.showPageNumberingInspector || ui.showTwoPageInspector || ui.showBlankPageInspector;
 
   return (
@@ -403,6 +414,7 @@ const AppContent: React.FC = () => {
               isMixedOrientation={isMixedOrientation}
               fileName={originalFile?.name}
               isDecrypted={isDecrypted} // [NEW] Pass Decrypted State
+              onNumberingDrag={handleNumberingDrag}
             />
           </div>
 

@@ -25,6 +25,7 @@ export const DEFAULT_JOB_TEMPLATES: JobTemplate[] = [
       bindingGutter: 0,
       fullBleedMode: false,
       creepMargin: 0,
+      isContentScaleUserDefined: false,
       rotatePage1: false,
       doubleSided: true,
       showCropMarks: true,

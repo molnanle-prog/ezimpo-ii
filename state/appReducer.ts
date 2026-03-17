@@ -24,8 +24,8 @@ export type Action =
   | { type: 'SET_SELECTED_PAPER'; payload: string }
   | { type: 'SET_SELECTED_TEMPLATE'; payload: string }
   | { type: 'APPLY_TEMPLATE'; payload: { templateSettings: StorableJobSettings; sourcePageCount: number; originalSize?: { width: number; height: number } } }
-  | { type: 'LOAD_FILE_SUCCESS'; payload: { numPages: number; width: number; height: number; filePath?: string; isMixedOrientation?: boolean } }
-  | { type: 'REPLACE_FILE_SUCCESS'; payload: { numPages: number; width: number; height: number; filePath?: string; isMixedOrientation?: boolean } }
+  | { type: 'LOAD_FILE_SUCCESS'; payload: { numPages: number; width: number; height: number; filePath?: string; originalFileName?: string; isMixedOrientation?: boolean } }
+  | { type: 'REPLACE_FILE_SUCCESS'; payload: { numPages: number; width: number; height: number; filePath?: string; originalFileName?: string; isMixedOrientation?: boolean } }
   | { type: 'TOGGLE_TWO_PAGE_LAYOUT'; payload: { enabled: boolean } }
   | { type: 'UNDO' }
   | { type: 'REDO' }
@@ -56,116 +56,103 @@ const getInitialFixGeometry = (): boolean => {
 
 const sticky = getStickySettings();
 
-export const initialState: AppState = {
-  job: {
-    paperName: 'Indigo A3',
-    paperWidth: 430,
-    paperHeight: 305,
-    rotatePaper: false,
-    trimWidth: 210,
-    trimHeight: 297,
-    sourcePageCount: 1,
-    contentScaleX: 210,
-    contentScaleY: 297,
-    contentRotation: 0,
-    isContentScaleUserDefined: false,
-    keepRatio: true,
-    bleed: sticky.bleed !== undefined ? sticky.bleed : 3,
-    cropMarkOffset: sticky.cropMarkOffset !== undefined ? sticky.cropMarkOffset : 3,
-    gutterHorizontal: sticky.gutterHorizontal !== undefined ? sticky.gutterHorizontal : 4,
-    gutterVertical: sticky.gutterVertical !== undefined ? sticky.gutterVertical : 10,
-    bindingGutter: 0,
-    fullBleedMode: false,
-    creepMargin: 0,
-    creepPaperWeight: 0,
-    rotatePage1: false,
+// [NEW] 공장 출하 초기값 (Factory Default) - 로컬 스토리지 등에 구애받지 않는 절대 기준
+export const FACTORY_INITIAL_JOB: JobSettings = {
+  paperName: 'Indigo A3',
+  paperWidth: 430,
+  paperHeight: 305,
+  rotatePaper: false,
+  trimWidth: 210,
+  trimHeight: 297,
+  sourcePageCount: 1,
+  contentScaleX: 210,
+  contentScaleY: 297,
+  contentRotation: 0,
+  isContentScaleUserDefined: false,
+  keepRatio: true,
+  bleed: 3,
+  cropMarkOffset: 3,
+  gutterHorizontal: 4,
+  gutterVertical: 10,
+  bindingGutter: 0,
+  fullBleedMode: false,
+  creepMargin: 0,
+  creepPaperWeight: 0,
+  rotatePage1: false,
+  doubleSided: false,
+  showCropMarks: true,
+  showBleedMarks: true,
+  showJobInfo: false,
+  fixPageGeometry: true,
+  enableAutoRotate: true,
+  saddleStitchCopy: false,
+  stepAndRepeatRotateBackside: false,
+  numbering: {
+    enabled: false,
+    startNumber: 1,
+    endNumber: 100,
+    step: 1,
+    digits: 3,
+    prefix: '',
+    suffix: '',
+    fontSize: 45,
+    fontFamily: 'NotoSansKR',
+    fontScale: 100,
+    bold: false,
+    color: { c: 0, m: 0, y: 0, k: 100 },
+    cutAndStack: false,
+    reverseOrder: false,
     doubleSided: false,
-    showCropMarks: true,
-    showBleedMarks: true,
-    showJobInfo: false,
-    fixPageGeometry: sticky.fixPageGeometry !== undefined ? sticky.fixPageGeometry : true,
-    enableAutoRotate: true,
-    saddleStitchCopy: false,
-    stepAndRepeatRotateBackside: sticky.stepAndRepeatRotateBackside !== undefined ? sticky.stepAndRepeatRotateBackside : false,
-    numbering: sticky.numbering || {
-      enabled: false,
-      startNumber: 1,
-      endNumber: 100,
-      step: 1,
-      digits: 3,
-      prefix: '',
-      suffix: '',
-      fontSize: 45,
-      fontFamily: 'NotoSansKR',
-      fontScale: 100,
-      bold: false,
-      color: { c: 0, m: 0, y: 0, k: 100 },
-      cutAndStack: false,
-      reverseOrder: false,
-      doubleSided: false,
-      frontSide: true,
-      backSide: false,
-      positions: [
-        { x: 0, y: 0, enabled: true, rotation: 0, align: 'C', fontSize: 45 },
-        { x: 35, y: 0, enabled: false, rotation: 0, align: 'C', fontSize: 45 },
-        { x: 0, y: 15, enabled: false, rotation: 0, align: 'C', fontSize: 45 }
-      ]
-    },
-    mode: ImpositionMode.StepAndRepeat,
-    autoFlow: false,
-    rows: 1,
-    cols: 2,
-    nUpStackOrder: false,
-    nUpReverseOrder: false,
-    twoPageLayoutMode: false,
-    twoPageSlideWidth: sticky.twoPageSlideWidth !== undefined ? sticky.twoPageSlideWidth : 180,
-    twoPageGap: sticky.twoPageGap !== undefined ? sticky.twoPageGap : 20,
-    twoPageVerticalOffset: sticky.twoPageVerticalOffset !== undefined ? sticky.twoPageVerticalOffset : 0,
-    twoPageHorizontalOffset: sticky.twoPageHorizontalOffset !== undefined ? sticky.twoPageHorizontalOffset : 0,
-    twoPageBorderEnabled: sticky.twoPageBorderEnabled !== undefined ? sticky.twoPageBorderEnabled : false,
-    twoPageBorderThickness: sticky.twoPageBorderThickness !== undefined ? sticky.twoPageBorderThickness : 0.2,
-    twoPageBorderColor: sticky.twoPageBorderColor || { c: 0, m: 0, y: 0, k: 100 },
-    pageNumbering: sticky.pageNumbering || {
-      enabled: false,
-      fontFamily: 'NotoSansKR',
-      fontSize: 12,
-      color: 'black',
-      bold: false,
-      position: 'bottom-center',
-      offsetX: 15,
-      offsetY: 16,
-      format: '{page}',
-      formatEven: '',
-      startAtPage: 1,
-      pageStartingNumber: 1,
-      excludePages: '',
-    },
-    blankPageConfig: sticky.blankPageConfig || {
-      enabled: false,
-      frontCount: 0,
-      backCount: 0
-    },
-    userPresets: getPaperPresets(),
-    jobTemplates: getJobTemplates(),
-    fileName: '',
+    frontSide: true,
+    backSide: false,
+    positions: [
+      { x: 0, y: 0, enabled: true, rotation: 0, align: 'C', fontSize: 45 },
+      { x: 35, y: 0, enabled: false, rotation: 0, align: 'C', fontSize: 45 },
+      { x: 0, y: 15, enabled: false, rotation: 0, align: 'C', fontSize: 45 }
+    ]
   },
-  ui: {
-    totalPageCount: 1,
-    currentSheet: 1,
-    selectedPaperId: 'Indigo A3',
-    selectedTemplateId: '',
-    showNumberingInspector: false,
-    showBlankPageInspector: false,
-    showPageNumberingInspector: false,
-    showTwoPageInspector: false,
-    isMixedOrientation: false
+  mode: ImpositionMode.StepAndRepeat,
+  autoFlow: false,
+  rows: 1,
+  cols: 2,
+  nUpStackOrder: false,
+  nUpReverseOrder: false,
+  twoPageLayoutMode: false,
+  twoPageSlideWidth: 180,
+  twoPageGap: 20,
+  twoPageVerticalOffset: 0,
+  twoPageHorizontalOffset: 0,
+  twoPageBorderEnabled: false,
+  twoPageBorderThickness: 0.2,
+  twoPageBorderColor: { c: 0, m: 0, y: 0, k: 100 },
+  pageNumbering: {
+    enabled: false,
+    fontFamily: 'NotoSansKR',
+    fontSize: 12,
+    color: 'black',
+    bold: false,
+    position: 'bottom-center',
+    offsetX: 15,
+    offsetY: 16,
+    format: '{page}',
+    formatEven: '',
+    startAtPage: 1,
+    pageStartingNumber: 1,
+    excludePages: '',
   },
-  past: [],
-  future: []
+  blankPageConfig: {
+    enabled: false,
+    frontCount: 0,
+    backCount: 0
+  },
+  userPresets: getPaperPresets(),
+  jobTemplates: getJobTemplates(),
+  fileName: '',
+  filePath: '',
 };
 
 function ensureNumberingValidity(numbering: any): any {
-  const base = initialState.job.numbering;
+  const base = FACTORY_INITIAL_JOB.numbering;
   const effectiveNumbering = numbering || {};
   const validated = { ...base, ...effectiveNumbering };
 
@@ -182,6 +169,43 @@ function ensureNumberingValidity(numbering: any): any {
   if (validated.suffix === undefined) validated.suffix = '';
   return validated;
 }
+
+export const initialState: AppState = {
+  job: {
+    ...FACTORY_INITIAL_JOB,
+    // 초기 로딩 시에만 Sticky 설정 적용 (이후 리셋은 FACTORY 기준)
+    bleed: sticky.bleed !== undefined ? sticky.bleed : FACTORY_INITIAL_JOB.bleed,
+    cropMarkOffset: sticky.cropMarkOffset !== undefined ? sticky.cropMarkOffset : FACTORY_INITIAL_JOB.cropMarkOffset,
+    gutterHorizontal: sticky.gutterHorizontal !== undefined ? sticky.gutterHorizontal : FACTORY_INITIAL_JOB.gutterHorizontal,
+    gutterVertical: sticky.gutterVertical !== undefined ? sticky.gutterVertical : FACTORY_INITIAL_JOB.gutterVertical,
+    fixPageGeometry: sticky.fixPageGeometry !== undefined ? sticky.fixPageGeometry : FACTORY_INITIAL_JOB.fixPageGeometry,
+    stepAndRepeatRotateBackside: sticky.stepAndRepeatRotateBackside !== undefined ? sticky.stepAndRepeatRotateBackside : FACTORY_INITIAL_JOB.stepAndRepeatRotateBackside,
+    numbering: sticky.numbering ? ensureNumberingValidity(sticky.numbering) : FACTORY_INITIAL_JOB.numbering,
+    twoPageSlideWidth: sticky.twoPageSlideWidth !== undefined ? sticky.twoPageSlideWidth : FACTORY_INITIAL_JOB.twoPageSlideWidth,
+    twoPageGap: sticky.twoPageGap !== undefined ? sticky.twoPageGap : FACTORY_INITIAL_JOB.twoPageGap,
+    twoPageVerticalOffset: sticky.twoPageVerticalOffset !== undefined ? sticky.twoPageVerticalOffset : FACTORY_INITIAL_JOB.twoPageVerticalOffset,
+    twoPageHorizontalOffset: sticky.twoPageHorizontalOffset !== undefined ? sticky.twoPageHorizontalOffset : FACTORY_INITIAL_JOB.twoPageHorizontalOffset,
+    twoPageBorderEnabled: sticky.twoPageBorderEnabled !== undefined ? sticky.twoPageBorderEnabled : FACTORY_INITIAL_JOB.twoPageBorderEnabled,
+    twoPageBorderThickness: sticky.twoPageBorderThickness !== undefined ? sticky.twoPageBorderThickness : FACTORY_INITIAL_JOB.twoPageBorderThickness,
+    twoPageBorderColor: sticky.twoPageBorderColor || FACTORY_INITIAL_JOB.twoPageBorderColor,
+    pageNumbering: sticky.pageNumbering || FACTORY_INITIAL_JOB.pageNumbering,
+    blankPageConfig: sticky.blankPageConfig || FACTORY_INITIAL_JOB.blankPageConfig,
+  },
+  ui: {
+    totalPageCount: 1,
+    currentSheet: 1,
+    selectedPaperId: 'Indigo A3',
+    selectedTemplateId: '',
+    showNumberingInspector: false,
+    showBlankPageInspector: false,
+    showPageNumberingInspector: false,
+    showTwoPageInspector: false,
+    isMixedOrientation: false
+  },
+  past: [],
+  future: []
+};
+
 
 /**
  * [NEW] 용지 무게와 페이지 수에 따른 중철 밀림 보정(Creep) 자동 계산
@@ -206,10 +230,10 @@ function calculateAutoCreep(gsm: number, totalPages: number): number {
 
 // 스마트 감지 엔진 (Smart Detect Engine) 헬퍼 함수
 function determineSmartSettings(
-  currentJob: JobSettings, // Changed to take current JobSettings
-  filePath: string, // Changed to take filePath directly
-): JobSettings { // Changed to return JobSettings
-  const fileName = filePath ? filePath.split(/[\\/]/).pop() || '' : '';
+  currentJob: JobSettings,
+  originalFileName: string,
+): JobSettings {
+  const fileName = originalFileName;
   const { originalSize, sourcePageCount } = currentJob;
   const width = originalSize?.width || 0;
   const height = originalSize?.height || 0;
@@ -278,7 +302,7 @@ function determineSmartSettings(
     if (baseSettings.mode !== undefined) {
       settings.mode = baseSettings.mode;
       settings.rotatePage1 = (baseSettings.mode === ImpositionMode.PerfectBinding || baseSettings.mode === ImpositionMode.CutAndStack);
-      settings.doubleSided = (baseSettings.mode === ImpositionMode.PerfectBinding || baseSettings.mode === ImpositionMode.CutAndStack);
+      settings.doubleSided = (baseSettings.mode === ImpositionMode.PerfectBinding || baseSettings.mode === ImpositionMode.CutAndStack || baseSettings.mode === ImpositionMode.SaddleStitch);
     }
     if (baseSettings.rows !== undefined) settings.rows = baseSettings.rows;
     if (baseSettings.cols !== undefined) settings.cols = baseSettings.cols;
@@ -567,6 +591,14 @@ function rawReducer(state: AppState, action: Action): AppState {
         nextJob.trimHeight = nextJob.contentScaleY;
       }
 
+      if (field === 'rotatePage1') {
+        const isShiftModeEntering = !value && (nextJob.mode === ImpositionMode.PerfectBinding || nextJob.mode === ImpositionMode.CutAndStack);
+        if (isShiftModeEntering) {
+          nextJob.gutterHorizontal = 0;
+          nextJob.gutterVertical = 0;
+        }
+      }
+
       if (field === 'enableAutoRotate') {
         // [FIX] No-Swap Toggle: 
         // 이전에는 자동 회전 토글 시 '강제로' 가로/세로를 뒤바꿨으나 (Swap), 
@@ -787,7 +819,8 @@ function rawReducer(state: AppState, action: Action): AppState {
       };
     }
     case 'LOAD_FILE_SUCCESS': {
-      const { numPages, width, height, filePath, isMixedOrientation } = action.payload as any;
+      const { numPages, width, height, filePath, originalFileName, isMixedOrientation } = action.payload as any;
+      const userFileName = originalFileName || (filePath ? filePath.split(/[\\/]/).pop() || '' : '');
       const updatedJob = {
         ...state.job,
         sourcePageCount: numPages,
@@ -796,10 +829,11 @@ function rawReducer(state: AppState, action: Action): AppState {
         trimHeight: height,
         contentScaleX: width,
         contentScaleY: height,
-        fileName: filePath ? filePath.split(/[\\/]/).pop() || '' : ''
+        fileName: userFileName,
+        filePath: filePath
       };
       
-      const smartSettings = determineSmartSettings(updatedJob, filePath || '');
+      const smartSettings = determineSmartSettings(updatedJob, userFileName);
       
       return {
         ...state,
@@ -813,23 +847,23 @@ function rawReducer(state: AppState, action: Action): AppState {
       };
     }
     case 'REPLACE_FILE_SUCCESS': {
-      const { numPages, width, height, filePath, isMixedOrientation } = action.payload as any;
-      const updatedJob = {
-        ...state.job,
-        sourcePageCount: numPages,
-        originalSize: { width, height },
-        trimWidth: width,
-        trimHeight: height,
-        contentScaleX: width,
-        contentScaleY: height,
-        fileName: filePath ? filePath.split(/[\\/]/).pop() || '' : ''
-      };
-      
-      const smartSettings = determineSmartSettings(updatedJob, filePath || '');
+      const { numPages, width, height, filePath, originalFileName, isMixedOrientation } = action.payload as any;
+      const userFileName = originalFileName || (filePath ? filePath.split(/[\\/]/).pop() || '' : '');
 
+      // [MOD] 파일 교체 시 기존 설정을 100% 유지 (스마트 학습 기능을 거치지 않음)
       return {
         ...state,
-        job: smartSettings,
+        job: {
+          ...state.job,
+          sourcePageCount: numPages,
+          originalSize: { width, height },
+          // [REFINE] 원본 사이즈 가이드는 새 파일 기준으로 갱신
+          contentScaleX: width,
+          contentScaleY: height,
+          fileName: userFileName,
+          // [NEW] 파일이 교체되었으므로 내보내기용 경로(filePath) 갱신
+          filePath: filePath 
+        },
         ui: {
           ...state.ui,
           currentSheet: 1,
@@ -842,7 +876,7 @@ function rawReducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         job: {
-          ...initialState.job,
+          ...FACTORY_INITIAL_JOB,
           userPresets: getPaperPresets(),
           jobTemplates: getJobTemplates(),
           fixPageGeometry: getInitialFixGeometry()

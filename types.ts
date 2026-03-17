@@ -141,6 +141,7 @@ export interface JobSettings {
   preTwoPageTrimWidth?: number;
   preTwoPageTrimHeight?: number;
   fileName?: string; // [NEW] 스마트 학습을 위한 파일명 저장
+  filePath?: string; // [NEW] 실제 PDF 엔진에서 사용할 파일 경로 (교체 시 유지 목적)
 }
 
 export interface ExportSettings {
@@ -192,19 +193,21 @@ export interface SlotLayout {
   scaleX: number; // [NEW] Unified scale from geometry
   scaleY: number; // [NEW] Unified scale from geometry
   originalSize: { width: number; height: number }; // [NEW] Per-slot source size
-  stampItems?: {
-    text: string;
-    dx: number; // relative to slot center
-    dy: number;
-    fontSize: number;
-    fontFamily: string;
-    color: string;
-    bold: boolean;
-    align: 'start' | 'middle' | 'end';
-    rotation: number;
-    isSheetFixed: boolean; // Whether it stays fixed on sheet or rotates with content
-    fontScale?: number; // [NEW] Scaling purely for the font itself
-  }[];
+    stampItems?: {
+      text: string;
+      dx: number; // relative to slot center
+      dy: number;
+      fontSize: number;
+      fontFamily: string;
+      color: string;
+      bold: boolean;
+      align: 'start' | 'middle' | 'end';
+      rotation: number;
+      isSheetFixed: boolean; // Whether it stays fixed on sheet or rotates with content
+      fontScale?: number; // [NEW] Scaling purely for the font itself
+      posIdx?: number; // [NEW] For identifying which NumberingPosition this belongs to
+      type?: 'pageNumbering' | 'numbering'; // [NEW] Identifying type
+    }[];
   twoPageLayout?: {
     slides: {
       sourcePage: number;

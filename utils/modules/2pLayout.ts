@@ -48,29 +48,25 @@ export const calculate2pLayout = (
     const targetW = baseTargetW * scale;
     const targetH = baseTargetH * scale;
 
-    const gapVal = twoPageGap || 10;
-    const totalGroupH = (targetH * 2) + gapVal;
-    
-    // [LOGIC] 상하 이동은 공통 적용 (Y축)
-    const centerY = trimBox.y + (trimBox.height / 2);
-    const groupY = centerY - (totalGroupH / 2) - (twoPageVerticalOffset || 0);
-
-    // [LOGIC] 좌우 이동 (X축) - 제본 방식 및 홀/짝 시트에 따른 분기
+    // [REVERT] 내부 컨텐츠 이동 로직은 제거 (이제 layout.ts에서 슬롯 자체가 통째로 움직임)
     const centerX = trimBox.x + (trimBox.width - targetW) / 2;
     const hOffset = twoPageHorizontalOffset || 0;
+    const vOffset = twoPageVerticalOffset || 0;
     const isEvenSheet = currentSheet % 2 === 0;
+    const gapVal = twoPageGap || 0; 
+
+    // [LOGIC] 상하 이동 (Y축)
+    const totalGroupH = (targetH * 2) + gapVal;
+    const centerY = trimBox.y + (trimBox.height / 2);
+    const groupY = centerY - (totalGroupH / 2) - vOffset;
 
     let effectiveXOffset = 0;
 
     if (mode === ImpositionMode.SaddleStitch) {
-        // 중철(Saddle Stitch): 좌우 이동 값이 두 페이지 사이의 간격(Spread)을 조절함
-        // 좌측 슬롯은 우측으로(+), 우측 슬롯은 좌측으로(-) 이동하여 간격 조절
-        // 양면 정렬을 위해 앞뒤면 동일하게 '중앙 방향'으로 이동 (물리적으로 자동 반전되어 정렬 유지됨)
         const isLeftColumn = columnIndex % 2 === 0;
         effectiveXOffset = isLeftColumn ? hOffset : -hOffset;
     } else {
-        // 무선제본(Perfect Binding), 한권재단(Cut & Stack) 등
-        // 좌우 이동이 그룹 전체를 이동시키되, 짝수 페이지(뒷면)에서는 반대 방향으로 이동하여 양면 정렬 유지
+        // 무선제본, 한권재단 등
         effectiveXOffset = isEvenSheet ? -hOffset : hOffset;
     }
 

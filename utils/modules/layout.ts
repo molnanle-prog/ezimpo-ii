@@ -179,28 +179,51 @@ export const getSlotGeometry = (
         startX, startY, isBackSide, currentCreep, rows, cols
     } = context;
 
-    const pageSize = specificPageSize || { width: context.rawSrcW, height: context.rawSrcH };
     const isSpreadMode = mode === ImpositionMode.SaddleStitch || mode === ImpositionMode.PerfectBinding;
     const isEvenCol = c % 2 === 0;
+    const isShiftMode = (mode === ImpositionMode.PerfectBinding || mode === ImpositionMode.CutAndStack) && !settings.rotatePage1;
+
+    const pageSize = specificPageSize || { width: context.rawSrcW, height: context.rawSrcH };
+
+    // [MOD] Shift Mode일 때 그리드 전체 이동값 계산 (상단으로 이동하여 헬퍼 함수에서 사용 가능하도록 함)
+    let shiftX = 0;
+    let shiftY = 0;
+    if (isShiftMode) {
+        const rawShiftX = gutterHorizontal || 0;
+        const rawShiftY = -(gutterVertical || 0); // (+) 상단 이동
+        shiftX = isBackSide ? -rawShiftX : rawShiftX;
+        shiftY = rawShiftY;
+    }
 
     const calcGridBoxX = (col: number) => {
+        let baseX = 0;
         if (mode === ImpositionMode.PerfectBinding && fullBleedMode) {
-            return (col % 2 === 0) ? 0 : (paperWidth - trimWidth);
-        }
-        if (isSpreadMode) {
+            baseX = (col % 2 === 0) ? 0 : (paperWidth - trimWidth);
+        } else if (isSpreadMode) {
             const spineOffset = Math.floor((col + 1) / 2) * bindingGutter;
-            const outerOffset = Math.floor(col / 2) * gutterHorizontal;
-            return startX + (col * trimWidth) + spineOffset + outerOffset;
+            const outerOffset = Math.floor(col / 2) * (isShiftMode ? 0 : gutterHorizontal);
+            baseX = startX + (col * trimWidth) + spineOffset + outerOffset;
         } else if (mode === ImpositionMode.CutAndStack) {
-            return startX + (col * (trimWidth + bindingGutter));
+            baseX = startX + (col * (trimWidth + bindingGutter));
+        } else {
+            baseX = startX + (col * (trimWidth + (isShiftMode ? 0 : gutterHorizontal)));
         }
-        return startX + (col * (trimWidth + gutterHorizontal));
+        
+        // [MOD] 전체 이동값 합산 (이동 모드일 때만)
+        let finalX = baseX + shiftX;
+        // [Clamp] X 경계 제한
+        return Math.max(0, Math.min(paperWidth - trimWidth, finalX));
     };
 
     const calcSlotTrim = (row: number, col: number) => {
+        const baseY = startY + (row * (trimHeight + (isShiftMode ? 0 : gutterVertical)));
+        let finalY = baseY + shiftY;
+        // [Clamp] Y 경계 제한
+        finalY = Math.max(0, Math.min(settings.paperHeight - trimHeight, finalY));
+
         const gBox = {
             x: calcGridBoxX(col),
-            y: startY + (row * (trimHeight + gutterVertical)),
+            y: finalY,
             width: trimWidth,
             height: trimHeight
         };
@@ -209,10 +232,12 @@ export const getSlotGeometry = (
 
     const gridBox = {
         x: calcGridBoxX(c),
-        y: startY + (r * (trimHeight + gutterVertical)),
+        y: startY + (r * (trimHeight + (isShiftMode ? 0 : gutterVertical))) + shiftY,
         width: trimWidth,
         height: trimHeight
     };
+    // y 좌표도 헬퍼 함수와 동일하게 Clamp 적용
+    gridBox.y = Math.max(0, Math.min(settings.paperHeight - trimHeight, gridBox.y));
 
     const trimBox = calculateTrimBox(gridBox, currentCreep, isEvenCol);
 
@@ -344,7 +369,8 @@ export const getSlotGeometry = (
                     text: txt, dx: Number(rx.toFixed(4)), dy: Number(ry.toFixed(4)), 
                     fontSize: pageNumbering.fontSize, fontFamily: pageNumbering.fontFamily,
                     color: pageNumbering.color, bold: pageNumbering.bold, align,
-                    rotation: 0, isSheetFixed: false // [REFINE] Follow imposition rotation
+                    rotation: 0, isSheetFixed: false, // [REFINE] Follow imposition rotation
+                    type: 'pageNumbering'
                 } as any);
             }
         }
@@ -357,7 +383,7 @@ export const getSlotGeometry = (
         const { c, m, y, k } = numbering.color;
         const colorStr = `cmyk(${c},${m},${y},${k})`; // Logic handles conversion in preview
 
-        numbering.positions.forEach(p => {
+        numbering.positions.forEach((p, pIdx) => {
             if (p.enabled) {
                 stampItems.push({
                     text: nStr, dx: Number(p.x.toFixed(4)), dy: Number(p.y.toFixed(4)),
@@ -366,7 +392,9 @@ export const getSlotGeometry = (
                     align: p.align === 'L' ? 'start' : (p.align === 'R' ? 'end' : 'middle'),
                     rotation: p.rotation || 0, 
                     isSheetFixed: false,
-                    fontScale: numbering.fontScale || 100 // [NEW] Essential for parity
+                    fontScale: numbering.fontScale || 100, // [NEW] Essential for parity
+                    posIdx: pIdx,
+                    type: 'numbering'
                 } as any);
             }
         });

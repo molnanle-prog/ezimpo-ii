@@ -409,6 +409,7 @@ export const usePdfManager = () => {
                 width: w, 
                 height: h, 
                 filePath: workingPdfPath,
+                originalFileName: uploadedFile.name,
                 isMixedOrientation: hasPortrait && hasLandscape 
             };
 

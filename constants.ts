@@ -27,7 +27,7 @@ export const SMART_KEYWORDS = [
   { keyword: '티켓', mode: ImpositionMode.StepAndRepeat, paper: '46 4절', autoFlow: true, description: '티켓용 자동 계산 반복 배열' },
   { keyword: '쿠폰', mode: ImpositionMode.StepAndRepeat, paper: '46 4절', autoFlow: true, description: '쿠폰용 자동 계산 반복 배열' },
   { keyword: '봉투', mode: ImpositionMode.StepAndRepeat, rows: 1, cols: 1, paper: 'Indigo A3', description: '봉투 단일 배치' },
-  { keyword: '중철', mode: ImpositionMode.SaddleStitch, description: '중철 제본 모드 및 자동 Creep 보정 활성화' },
+  { keyword: '중철', mode: ImpositionMode.SaddleStitch, doubleSided: true, description: '중철 제본 모드 및 자동 Creep 보정 활성화' },
   { keyword: '책', mode: ImpositionMode.PerfectBinding, description: '무선제본 마주보기 모드 자동 전환' },
   { keyword: '책자', mode: ImpositionMode.PerfectBinding, description: '무선제본 마주보기 모드 자동 전환' },
   { keyword: '명찰', mode: ImpositionMode.NUp, nUpStackOrder: true, paper: 'Indigo A3', autoFlow: true, gutterHorizontal: 5, gutterVertical: 5, description: '명찰용 자동 계산 적재순 배열 및 5mm 간격 설정' },

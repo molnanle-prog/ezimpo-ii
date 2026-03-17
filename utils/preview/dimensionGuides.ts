@@ -3,14 +3,17 @@ import { JobSettings, SlotLayout } from '../../types';
 
 /**
  * 2P 모드에서 시각적으로 가장 상단에 위치한 슬라이드의 치수 안내선 SVG를 생성합니다.
+ * 모든 상수는 시각적 좌표(Visual/Sheet coordinates)를 기준으로 합니다.
  */
-export const getTwoPageDimensionGuideSvg = (jobSettings: JobSettings, slot: SlotLayout): string => {
-    if (!slot.twoPageLayout || slot.twoPageLayout.slides.length < 2) return '';
+export const getTwoPageDimensionGuideSvg = (
+    trimBox: { x: number; y: number; width: number; height: number },
+    slides: { box: { x: number; y: number; width: number; height: number } }[]
+): string => {
+    if (slides.length < 2) return '';
 
-    const { trimBox } = slot;
     // 시각적으로 위에 있는 슬라이드를 찾습니다 (y 좌표가 더 작은 것).
-    const slide1 = slot.twoPageLayout.slides.reduce((a, b) => a.box.y < b.box.y ? a : b);
-    const slide2 = slot.twoPageLayout.slides.find(s => s !== slide1)!;
+    const slide1 = slides.reduce((a, b) => a.box.y < b.box.y ? a : b);
+    const slide2 = slides.find(s => s !== slide1)!;
 
     const guideOff = 5;
     const tickLen = 2.5;

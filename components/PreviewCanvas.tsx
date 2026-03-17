@@ -19,6 +19,7 @@ interface PreviewCanvasProps {
     isMixedOrientation?: boolean;
     fileName?: string | null;
     isDecrypted?: boolean;
+    onNumberingDrag?: (posIdx: number, dx: number, dy: number) => void;
 }
 
 // EzImpo Studio Preview Canvas
@@ -34,7 +35,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     hasFile = false,
     isMixedOrientation = false,
     fileName,
-    isDecrypted = false
+    isDecrypted = false,
+    onNumberingDrag
 }) => {
     const containerRef = useRef<HTMLDivElement>(null);
     const wrapperRef = useRef<HTMLDivElement>(null);
@@ -42,6 +44,19 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     const [hasInitialized, setHasInitialized] = useState(false);
     const isDraggingRef = useRef(false);
     const dragStartRef = useRef<{ x: number, y: number } | null>(null);
+    
+    // [DRAG-AND-DROP] 가변 넘버링 이동 상태
+    const [draggingStamp, setDraggingStamp] = useState<{ 
+        posIdx: number, 
+        initialDx: number, 
+        initialDy: number,
+        startX: number,
+        startY: number,
+        slotCenterX: number,
+        slotCenterY: number,
+        layoutRotation: number
+    } | null>(null);
+
     const wheelTimeoutRef = useRef<number | null>(null);
 
     const rawW = jobSettings.rotatePaper ? jobSettings.paperHeight : jobSettings.paperWidth;
@@ -97,6 +112,23 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     };
 
     const handleMouseMove = (e: React.MouseEvent) => {
+        if (draggingStamp && onNumberingDrag) {
+            const dx = (e.clientX - draggingStamp.startX) / transform.k;
+            const dy = (e.clientY - draggingStamp.startY) / transform.k;
+            
+            // 레이아웃 회전이 적용된 경우 마우스 이동 방향 보정 (Optional, but improved UX)
+            // 현재는 단순하게 절대 좌표계에서의 dx, dy를 원본 좌표에 더합니다.
+            // slot.layoutRotation에 따라 dx, dy를 회전시켜야 할 수도 있지만, 
+            // 사용자는 '화면상에서' 움직이는 것을 원하므로 일단 단순 합산 후 필요시 보정합니다.
+            
+            onNumberingDrag(
+                draggingStamp.posIdx,
+                draggingStamp.initialDx + dx,
+                draggingStamp.initialDy + dy
+            );
+            return;
+        }
+
         const dragStart = dragStartRef.current;
         if (isDraggingRef.current && dragStart) {
             setTransform(prev => ({
@@ -110,6 +142,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     const handleMouseUp = () => {
         isDraggingRef.current = false;
         dragStartRef.current = null;
+        setDraggingStamp(null);
     };
 
     const handleZoom = (isZoomIn: boolean) => {
@@ -226,7 +259,16 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             const layout = generateSheetLayout(settings, pageDimensions);
             if (!layout) return '';
             const { paperWidth, paperHeight, slots } = layout;
-            const { pageNumbering, showBleedMarks, showCropMarks, showJobInfo, bleed, cropMarkOffset } = settings;
+            const { pageNumbering, showBleedMarks, showCropMarks, showJobInfo, bleed, cropMarkOffset, twoPageBorderEnabled, twoPageBorderColor, twoPageBorderThickness } = settings;
+            
+            const cmykToColor = (cmyk?: {c: number, m: number, y: number, k: number}) => {
+                if (!cmyk) return '#000000';
+                const { c, m, y, k } = cmyk;
+                const r = Math.round(255 * (1 - c / 100) * (1 - k / 100));
+                const g = Math.round(255 * (1 - m / 100) * (1 - k / 100));
+                const b = Math.round(255 * (1 - y / 100) * (1 - k / 100));
+                return `rgb(${r}, ${g}, ${b})`;
+            };
 
             let s = ``;
             s += `<rect x="3" y="3" width="${paperWidth}" height="${paperHeight}" fill="#000" opacity="0.2" />`;
@@ -287,6 +329,13 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                                 s += `<rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" fill="#18181b" opacity="0.6" />`;
                                 if (hasFile) s += `<circle cx="${box.x + box.width / 2}" cy="${box.y + box.height / 2}" r="3" fill="#3b82f6" class="animate-pulse"/>`;
                             }
+
+                            // [NEW] 2P 상하배치 외각선 표시
+                            if (twoPageBorderEnabled) {
+                                const bColor = cmykToColor(twoPageBorderColor);
+                                const bThick = twoPageBorderThickness || 0.1;
+                                s += `<rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" fill="none" stroke="${bColor}" stroke-width="${bThick}" pointer-events="none" />`;
+                            }
                             s += `</g>`;
                         });
                     } else {
@@ -327,7 +376,20 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                         }
                         // Absolute positioning relative to slot center, then apply layoutRotation
                         const gTrans = `transform="rotate(${slot.layoutRotation}, ${slotCenterX}, ${slotCenterY}) translate(${slotCenterX + dx}, ${slotCenterY + dy}) rotate(${rotation}) scale(${fScale}, 1)"`;
-                        s += `<g ${gTrans}><text x="0" y="0" font-family="'${fontFamily}'" font-size="${fs.toFixed(6)}" fill="${fill}" font-weight="${bold ? 'bold' : 'normal'}" text-anchor="${align}" dominant-baseline="central" pointer-events="none">${text}</text></g>`;
+                        
+                        // [DRAG-AND-DROP] Interaction handlers for serial numbering
+                        const isDraggable = st.type === 'numbering' && st.posIdx !== undefined;
+                        const dragAttrs = isDraggable ? `
+                            onmousedown="window.dispatchEvent(new CustomEvent('stamp-drag-start', { detail: { 
+                                posIdx: ${st.posIdx}, dx: ${st.dx}, dy: ${st.dy}, 
+                                slotCenterX: ${slotCenterX}, slotCenterY: ${slotCenterY}, 
+                                layoutRotation: ${slot.layoutRotation},
+                                clientX: event.clientX, clientY: event.clientY 
+                            } }))"
+                            style="cursor: move;"
+                        ` : '';
+
+                        s += `<g ${gTrans} ${dragAttrs}><text x="0" y="0" font-family="'${fontFamily}'" font-size="${fs.toFixed(6)}" fill="${fill}" font-weight="${bold ? 'bold' : 'normal'}" text-anchor="${align}" dominant-baseline="central" pointer-events="${isDraggable ? 'auto' : 'none'}">${text}</text></g>`;
                     });
                 }
                 s += `</g>`; // End clipPath
@@ -381,19 +443,22 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                 // 2. Render All Indicators (Badges + Page Labels)
                 if (pageNumber || virtualPageNumber) {
                     const numVal = (settings.mode === ImpositionMode.StepAndRepeat || settings.mode === ImpositionMode.PerfectBinding) ? (idx + 1) : null;
-                    const labelTxt = pageNumber ? `P${pageNumber}${numVal !== null ? ` (#${numVal})` : ''}` : `P${virtualPageNumber} (V)`;
+                    const copyIndicator = numVal !== null ? ` (#${numVal})` : '';
+                    const labelTxt = pageNumber ? `P${pageNumber}${copyIndicator}` : `P${virtualPageNumber} (V)`;
                     
                     if (twoPageLayout) {
-                        twoPageLayout.slides.forEach(slide => {
+                        twoPageLayout.slides.forEach((slide, sIdx) => {
                             const { sourcePage, box, isAutoRotated: slideAuto } = slide;
                             // Status Badges at visual top-left of the slide image
                             badgeLayer += renderStatusBadges(box, sourcePage, !!slideAuto);
                             
                             // Page Label: Movement and Rotation synchronized with content corner
-                            // Anchor is at 5% of box width/height from the box's original top-left
                             const anchor = getVisualPoint(box.x + box.width * 0.05, box.y + box.height * 0.05);
                             const gTrans = `transform="rotate(${slotRot}, ${anchor.x}, ${anchor.y})"`;
-                            badgeLayer += `<g ${gTrans}><text x="${anchor.x}" y="${anchor.y}" text-anchor="start" dominant-baseline="hanging" font-size="${Math.min(box.width, box.height) * 0.16}" fill="#fff" stroke="#000" stroke-width="0.3" font-weight="900" font-family="sans-serif" pointer-events="none">P${sourcePage}</text></g>`;
+                            
+                            // [REFINED] 복제 표시는 첫 번째 슬라이드(#1P 쪽)에만 표시하여 가독성 유지
+                            const finalLabel = sIdx === 0 ? `P${sourcePage}${copyIndicator}` : `P${sourcePage}`;
+                            badgeLayer += `<g ${gTrans}><text x="${anchor.x}" y="${anchor.y}" text-anchor="start" dominant-baseline="hanging" font-size="${Math.min(box.width, box.height) * 0.16}" fill="#fff" stroke="#000" stroke-width="0.3" font-weight="900" font-family="sans-serif" pointer-events="none">${finalLabel}</text></g>`;
                         });
                     } else if (pageNumber) {
                         // Single Page Slots: Anchor to contentBox (the actual image)
@@ -420,7 +485,29 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                         s += `<g transform="translate(${slotCenterX + dx}, ${slotCenterY + dy}) rotate(${rotation})"><text x="0" y="0" font-family="'${fontFamily}'" font-size="${fs.toFixed(6)}" fill="${fColor}" font-weight="${bold ? 'bold' : 'normal'}" text-anchor="${align}" dominant-baseline="central" pointer-events="none">${text}</text></g>`;
                     });
                 }
-                if (uiState.currentSheet === 1 && idx === 0 && twoPageLayout) s += getTwoPageDimensionGuideSvg(jobSettings, slot);
+                if (uiState.currentSheet === 1 && idx === 0 && twoPageLayout) {
+                    // [REFINED] 치수선이 '정방향'으로 유지되면서 이미지를 따라가도록 수정
+                    // SlotRotation이 적용된 시각적 좌표(Visual Boxes)를 계산하여 전달합니다.
+                    const corners = [
+                        { x: trimBox.x, y: trimBox.y }, { x: trimBox.x + trimBox.width, y: trimBox.y },
+                        { x: trimBox.x, y: trimBox.y + trimBox.height }, { x: trimBox.x + trimBox.width, y: trimBox.y + trimBox.height }
+                    ].map(p => getVisualPoint(p.x, p.y));
+                    const vMinX = Math.min(...corners.map(c => c.x)), vMaxX = Math.max(...corners.map(c => c.x));
+                    const vMinY = Math.min(...corners.map(c => c.y)), vMaxY = Math.max(...corners.map(c => c.y));
+                    
+                    const visualTrimBox = { x: vMinX, y: vMinY, width: vMaxX - vMinX, height: vMaxY - vMinY };
+                    const visualSlides = twoPageLayout.slides.map(s => {
+                        const sCorners = [
+                            { x: s.box.x, y: s.box.y }, { x: s.box.x + s.box.width, y: s.box.y },
+                            { x: s.box.x, y: s.box.y + s.box.height }, { x: s.box.x + s.box.width, y: s.box.y + s.box.height }
+                        ].map(p => getVisualPoint(p.x, p.y));
+                        const svMinX = Math.min(...sCorners.map(c => c.x)), svMaxX = Math.max(...sCorners.map(c => c.x));
+                        const svMinY = Math.min(...sCorners.map(c => c.y)), svMaxY = Math.max(...sCorners.map(c => c.y));
+                        return { box: { x: svMinX, y: svMinY, width: svMaxX - svMinX, height: svMaxY - svMinY } };
+                    });
+
+                    s += getTwoPageDimensionGuideSvg(visualTrimBox, visualSlides);
+                }
             });
 
             // 4. Append Badge Layer at the end (Top Layer - Rendered after all slots)
@@ -459,6 +546,26 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             return `<text x="50%" y="50%" text-anchor="middle" fill="red" font-weight="bold">Preview Error</text>`;
         }
     }, [jobSettings, uiState, pageImageUrls, isTrial, rasterizedPages, hasFile, isMixedOrientation, effectiveWidth, effectiveHeight, fileName]);
+
+    // [DRAG-AND-DROP] Listen for custom events from dangerouslySetInnerHTML SVG
+    useEffect(() => {
+        const handleDragStart = (e: any) => {
+            const { posIdx, dx, dy, slotCenterX, slotCenterY, layoutRotation, clientX, clientY } = e.detail;
+            setDraggingStamp({
+                posIdx,
+                initialDx: dx,
+                initialDy: dy,
+                slotCenterX,
+                slotCenterY,
+                layoutRotation,
+                startX: clientX,
+                startY: clientY
+            });
+        };
+
+        window.addEventListener('stamp-drag-start', handleDragStart);
+        return () => window.removeEventListener('stamp-drag-start', handleDragStart);
+    }, []);
 
     return (
         <div

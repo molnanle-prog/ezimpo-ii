@@ -22,15 +22,14 @@ export const calculateFinalRotation = (params: RotationParams): { angle: number;
   const { settings, pageWidth, pageHeight, slotWidth, slotHeight, isRotatedByMode, isBackSide, colIndex } = params;
   
   // 1. Layout Rotation (ONLY Binding Flip 180 for spreads/stacks)
-  // These modes require physical 180 rotation for one side of the spread to match binding.
-  const layoutRotation = isRotatedByMode ? 180 : 0;
+  // [Professional Override] #1 회전 체크 시 미러링(180) 적용, 해제 시 모두 정방향(0)으로 유지
+  const layoutRotation = (settings.rotatePage1 && isRotatedByMode) ? 180 : 0;
 
   // 2. Multiplier for Manual Rotation Mirroring on Backside
   const multiplier = isBackSide && settings.doubleSided ? -1 : 1;
   const manualRotation = (settings.contentRotation || 0) * multiplier;
 
   // 3. Content Auto-Rotation (Standard Head-Left 270° offset)
-  // Note: Per user instruction: "가로 문서의 경우 270를 돌려야 머리가 왼쪽으로 되는것".
   let autoRotation = 0;
   let isAuto = false;
   if (settings.enableAutoRotate) {
@@ -38,8 +37,6 @@ export const calculateFinalRotation = (params: RotationParams): { angle: number;
     const isSlotLandscape = slotWidth > (slotHeight + 0.1);
     if (isImgLandscape !== isSlotLandscape) {
       isAuto = true;
-      // Normal (Standard Head-Left): 0 (Layout) + 270 (Auto) = 270.
-      // Mirrored (Summation): 180 (Layout) + 270 (Auto) = 450 -> 90 (Head-Right).
       autoRotation = 270; 
     }
   }

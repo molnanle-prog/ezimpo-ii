@@ -3,6 +3,7 @@ import React from 'react';
 import { Check, MonitorPlay, X, ArrowUp, ArrowDown, ArrowLeft, ArrowRight } from 'lucide-react';
 import { useSettings } from '../state/AppContext';
 import { DebouncedNumberInput } from './ui/DebouncedNumberInput';
+import { ImpositionMode } from '../types';
 
 const hexToCmyk = (hex: string) => {
     let r = parseInt(hex.substring(0, 2), 16) || 0;
