@@ -2,15 +2,19 @@
 import React from 'react';
 import {
     Check, Bold, AlignCenter, PanelLeft, PanelRight, Type,
-    FileDigit, Library, Binary, ZapOff, X
+    FileDigit, Library, Binary, ZapOff, X, Wrench
 } from 'lucide-react';
 import { useSettings } from '../state/AppContext';
 import { PageNumberingSettings } from '../types';
 import { PROFESSIONAL_FONTS } from '../constants/fonts';
 import { DebouncedNumberInput } from './ui/DebouncedNumberInput';
 
-export const PageNumberingInspector: React.FC = () => {
-    const { state: { job: settings }, dispatch } = useSettings();
+interface PageNumberingInspectorProps {
+    onOpenManual?: (tab: any) => void;
+}
+
+export const PageNumberingInspector: React.FC<PageNumberingInspectorProps> = ({ onOpenManual }) => {
+    const { state: { job: settings, userFonts }, dispatch } = useSettings();
     const { pageNumbering } = settings;
 
     const onClose = () => {
@@ -70,8 +74,22 @@ export const PageNumberingInspector: React.FC = () => {
                     {/* 서체 설정 */}
                     <div className="grid grid-cols-[1fr_auto] gap-1">
                         <select className="w-full bg-zinc-950 border border-zinc-700 rounded h-7 text-[11px] px-1 text-zinc-200 outline-none focus:border-emerald-500" value={pageNumbering.fontFamily} onChange={e => handleChange('fontFamily', e.target.value as any)}>
-                            {PROFESSIONAL_FONTS.map(font => <option key={font.id} value={font.id}>{font.name}</option>)}
-                        </select>
+                            <optgroup label="기본 전문 폰트" className="bg-zinc-900 text-zinc-400 font-bold">
+                                {PROFESSIONAL_FONTS.map(font => <option key={font.id} value={font.id} className="text-zinc-100">{font.name}</option>)}
+                            </optgroup>
+                                {userFonts && userFonts.length > 0 && (
+                                    <optgroup label="사용자 추가 폰트" className="bg-zinc-900 text-emerald-400 font-bold">
+                                        {userFonts.map(font => <option key={font.fileName} value={font.fileName} className="text-zinc-100">{font.name}</option>)}
+                                    </optgroup>
+                                )}
+                            </select>
+                            <button 
+                                onClick={() => onOpenManual?.('fonts')}
+                                className="w-7 h-7 rounded border border-zinc-700 bg-zinc-950 text-zinc-600 hover:text-emerald-400 hover:border-emerald-500/50 transition-all shrink-0 flex items-center justify-center group"
+                                title="사용자 폰트 관리"
+                            >
+                                <Wrench size={12} className="group-hover:rotate-45 transition-transform" />
+                            </button>
                         <div className="flex items-center bg-zinc-950 border border-zinc-700 rounded h-7 px-1">
                             <DebouncedNumberInput isInteger={true} className="w-10 bg-transparent text-center text-white text-[11px] outline-none font-bold" value={pageNumbering.fontSize} onChange={val => handleChange('fontSize', val)} />
                             <span className="text-zinc-600 text-[9px] font-bold mr-1">pt</span>

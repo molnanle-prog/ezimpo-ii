@@ -23,7 +23,9 @@ export const calculateFinalRotation = (params: RotationParams): { angle: number;
   
   // 1. Layout Rotation (ONLY Binding Flip 180 for spreads/stacks)
   // [Professional Override] #1 회전 체크 시 미러링(180) 적용, 해제 시 모두 정방향(0)으로 유지
-  const layoutRotation = (settings.rotatePage1 && isRotatedByMode) ? 180 : 0;
+  // [MOD] Step & Repeat / N-Up 모드에서는 rotatePage1 설정에 구애받지 않고 backside 회전 적용
+  const isPBorCS = (settings.mode === ImpositionMode.PerfectBinding || settings.mode === ImpositionMode.CutAndStack);
+  const layoutRotation = (isRotatedByMode && (!isPBorCS || settings.rotatePage1)) ? 180 : 0;
 
   // 2. Multiplier for Manual Rotation Mirroring on Backside
   const multiplier = isBackSide && settings.doubleSided ? -1 : 1;

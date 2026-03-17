@@ -69,5 +69,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   startHotFolder: (folderPath) => ipcRenderer.invoke('start-hot-folder', folderPath),
   stopHotFolder: () => ipcRenderer.invoke('stop-hot-folder'),
   onHotFolderNewFile: (callback) => ipcRenderer.on('hot-folder-new-file', (_event, path) => callback(path)),
-  onOpenExternalFile: (callback) => ipcRenderer.on('open-external-file', (_event, path) => callback(path))
+  onOpenExternalFile: (callback) => ipcRenderer.on('open-external-file', (_event, path) => callback(path)),
+
+  // [New] User Font Management
+  scanUserFonts: () => ipcRenderer.invoke('scan-user-fonts'),
+  addUserFonts: () => ipcRenderer.invoke('add-user-fonts'),
+  addUserFontsByPaths: (filePaths) => ipcRenderer.invoke('add-user-fonts-by-paths', filePaths),
+  openFontsFolder: () => ipcRenderer.invoke('open-fonts-folder'),
+  deleteUserFonts: (fileNames) => ipcRenderer.invoke('delete-user-fonts', fileNames)
 });

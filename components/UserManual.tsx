@@ -10,8 +10,9 @@ import { PROFESSIONAL_FONTS } from '../constants/fonts';
 import { APP_VERSION, SMART_KEYWORDS, IMPOSITION_LABELS, MODE_NAME_REPEAT } from '../constants';
 import { saveFontLocal, loadFontLocal, deleteFontLocal, saveLibraryLocal, loadLibraryLocal, deleteLibraryLocal, resetFullDB } from '../utils/fontDb';
 import { injectFontsToCSS } from '../utils/fontLoader';
+import { useSettings } from '../state/AppContext';
 
-type TabType = 'basic' | 'smart-setting' | 'mode' | 'trim-bleed' | 'ppt' | 'pdf-merge' | 'blankpage' | 'numbering' | 'pagenum' | 'misc' | 'export' | 'license' | 'system' | 'history' | 'preflight';
+type TabType = 'basic' | 'smart-setting' | 'mode' | 'trim-bleed' | 'ppt' | 'pdf-merge' | 'blankpage' | 'numbering' | 'pagenum' | 'misc' | 'export' | 'license' | 'system' | 'history' | 'preflight' | 'fonts';
 
 interface UserManualProps {
   onClose: () => void;
@@ -37,11 +38,14 @@ const EZ_FILES = [
 ];
 
 export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'basic' }) => {
+  const { state: { userFonts }, dispatch } = useSettings();
   const [activeTab, setActiveTab] = useState<TabType>(initialTab);
   const [fontStatus, setFontStatus] = useState<Record<string, { regular: boolean; bold: boolean; systemRegular: boolean; systemBold: boolean }>>({});
   const [libStatus, setLibStatus] = useState<Record<string, boolean>>({});
   const [nativeStatus, setNativeStatus] = useState<Record<string, boolean>>({});
   const [ezStatus, setEzStatus] = useState<Record<string, boolean>>({});
+
+  const [selectedFonts, setSelectedFonts] = useState<Set<string>>(new Set());
 
   const [isUploading, setIsUploading] = useState<string | null>(null);
   const [uploadLog, setUploadLog] = useState<string>('');
@@ -55,9 +59,68 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
   const [showPasswordPrompt, setShowPasswordPrompt] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
   const [passwordError, setPasswordError] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
 
   const folderInputRef = useRef<HTMLInputElement>(null);
   const passwordInputRef = useRef<HTMLInputElement>(null);
+
+  const handleOpenFontsFolder = async () => {
+    const electronAPI = (window as any).electronAPI;
+    if (!electronAPI?.openFontsFolder) return;
+    await electronAPI.openFontsFolder();
+  };
+
+  const handleFileDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(false);
+    
+    const files = Array.from(e.dataTransfer.files);
+    if (files.length === 0) return;
+
+    const filePaths = files.map((f: any) => f.path).filter(p => !!p);
+    if (filePaths.length === 0) return;
+
+    const electronAPI = (window as any).electronAPI;
+    if (!electronAPI?.addUserFontsByPaths) return;
+
+    const res = await electronAPI.addUserFontsByPaths(filePaths);
+    if (res.success && res.addedCount > 0) {
+      const scanRes = await electronAPI.scanUserFonts();
+      if (scanRes.success) {
+        dispatch({ type: 'SET_USER_FONTS', payload: scanRes.fonts });
+      }
+      alert(`${res.addedCount}개의 폰트가 추가되었습니다.`);
+    } else if (res.error) {
+      alert(`폰트 추가 실패: ${res.error}`);
+    }
+  };
+
+  const handleDeleteFonts = async () => {
+    if (selectedFonts.size === 0) return;
+    if (!confirm(`선택한 ${selectedFonts.size}개의 폰트를 삭제하시겠습니까?\n이 작업은 프로그램 내부의 user_fonts 폴더에서도 파일을 영구히 삭제합니다.`)) return;
+
+    const electronAPI = (window as any).electronAPI;
+    if (!electronAPI?.deleteUserFonts) return;
+
+    const res = await electronAPI.deleteUserFonts(Array.from(selectedFonts));
+    if (res.success) {
+      setSelectedFonts(new Set());
+      const scanRes = await electronAPI.scanUserFonts();
+      if (scanRes.success) {
+        dispatch({ type: 'SET_USER_FONTS', payload: scanRes.fonts });
+      }
+      alert(`${res.deletedCount}개의 폰트가 삭제되었습니다.`);
+    } else {
+      alert(`폰트 삭제 실패: ${res.error}`);
+    }
+  };
+
+  const toggleFontSelection = (fileName: string) => {
+    const next = new Set(selectedFonts);
+    if (next.has(fileName)) next.delete(fileName);
+    else next.add(fileName);
+    setSelectedFonts(next);
+  };
 
   const checkStatus = useCallback(async () => {
     try {
@@ -1668,6 +1731,132 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
     </div>
   );
 
+  const renderFontManager = () => (
+    <div className="space-y-6 text-zinc-800 pb-8">
+      <div className="border-b pb-5">
+        <h3 className="text-3xl font-bold text-zinc-900 flex items-center tracking-tight">
+          <Type className="mr-3 text-emerald-500" size={32} /> 사용자 추가 폰트 관리
+        </h3>
+        <p className="text-lg font-medium leading-relaxed text-zinc-600 mt-3">
+          프로그램 폴더 내의 <code>user_fonts</code> 폴더에 들어있는 폰트 목록입니다. <br/>
+          선택한 폰트는 자동으로 <code>user_fonts</code> 폴더로 복사되어 목록에 표시됩니다.
+        </p>
+        <div className="mt-4 flex flex-col space-y-3">
+          <div className="p-5 bg-emerald-50 border-2 border-emerald-100 rounded-2xl text-emerald-900 shadow-sm relative overflow-hidden group">
+            <div className="absolute top-0 right-0 p-3 opacity-10 group-hover:scale-110 transition-transform">
+              <Download size={80} />
+            </div>
+            <div className="relative z-10 flex items-start space-x-4">
+              <div className="bg-emerald-500 text-white p-3 rounded-xl shadow-lg animate-bounce">
+                <MousePointer2 size={24} />
+              </div>
+              <div className="flex-1">
+                <h4 className="text-xl font-black mb-1">드래그 앤 드롭으로 폰트 추가</h4>
+                <p className="text-sm font-bold opacity-75 leading-snug">
+                  아래 [시스템 폰트 폴더 열기] 버튼을 눌러 탐색기 창을 띄운 후,<br/>
+                  원하는 폰트 파일을 <strong>이 화면의 점선 박스 안으로</strong> 끌어다 놓으세요!
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex justify-between items-center mb-4">
+        <div className="text-sm font-bold text-zinc-500">
+          총 <span className="text-emerald-600">{userFonts.length}</span>개의 사용자 폰트
+        </div>
+        <div className="flex space-x-2">
+          <button
+            onClick={handleOpenFontsFolder}
+            className="flex items-center space-x-3 px-6 py-3 bg-zinc-900 hover:bg-zinc-800 text-white rounded-2xl text-base font-black transition-all shadow-xl active:scale-95 ring-4 ring-zinc-900/10"
+          >
+            <FolderOpen size={20} className="text-emerald-400" />
+            <span>시스템 폰트 폴더 열기 (추천!)</span>
+          </button>
+          <button
+            onClick={handleDeleteFonts}
+            disabled={selectedFonts.size === 0}
+            className={`flex items-center space-x-2 px-6 py-3 rounded-2xl text-sm font-bold transition-all ${
+              selectedFonts.size > 0 
+              ? 'bg-red-500 hover:bg-red-600 text-white shadow-lg active:scale-95' 
+              : 'bg-zinc-100 text-zinc-400 cursor-not-allowed border border-zinc-200'
+            }`}
+          >
+            <Trash2 size={18} />
+            <span>선택 삭제 ({selectedFonts.size})</span>
+          </button>
+        </div>
+      </div>
+
+      <div 
+        onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
+        onDragLeave={() => setIsDragging(false)}
+        onDrop={handleFileDrop}
+        className={`bg-zinc-50 rounded-2xl border-2 border-dashed transition-all overflow-hidden ${
+          isDragging ? 'border-emerald-500 bg-emerald-50 ring-4 ring-emerald-500/10 scale-[1.01]' : 'border-zinc-200'
+        }`}
+      >
+        {userFonts.length === 0 ? (
+          <div className="p-12 text-center">
+            <div className={`w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4 transition-colors ${isDragging ? 'bg-emerald-200' : 'bg-zinc-200'}`}>
+              <Type size={32} className={isDragging ? 'text-emerald-600' : 'text-zinc-400'} />
+            </div>
+            <p className="text-zinc-500 font-bold text-lg">
+              {isDragging ? '여기에 놓아서 폰트 추가' : '아직 추가된 사용자 폰트가 없습니다.'}
+            </p>
+            <p className="text-zinc-400 text-sm mt-1">
+              {isDragging ? '마우스 버튼을 놓으면 즉시 추가됩니다.' : '파일을 여기로 끌어다 놓거나 [폰트 추가] 버튼을 눌러보세요.'}
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2 p-4 max-h-[400px] overflow-y-auto custom-scrollbar">
+            {userFonts.map(font => (
+              <div 
+                key={font.fileName}
+                onClick={() => toggleFontSelection(font.fileName)}
+                className={`flex items-center justify-between p-4 rounded-xl border transition-all cursor-pointer group ${
+                  selectedFonts.has(font.fileName)
+                  ? 'bg-red-50 border-red-200 ring-1 ring-red-200'
+                  : 'bg-white border-zinc-200 hover:border-emerald-300 hover:bg-emerald-50/30'
+                }`}
+              >
+                <div className="flex items-center space-x-3 overflow-hidden">
+                  <div className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 ${
+                    selectedFonts.has(font.fileName) ? 'bg-red-100 text-red-500' : 'bg-zinc-100 text-zinc-400 group-hover:bg-emerald-100 group-hover:text-emerald-500'
+                  }`}>
+                    {selectedFonts.has(font.fileName) ? <Check size={20} /> : <Type size={20} />}
+                  </div>
+                  <div className="overflow-hidden">
+                    <div className="text-zinc-900 font-bold text-[13px] truncate" style={{ fontFamily: font.fileName }}>{font.name}</div>
+                    <div className="text-zinc-400 text-[10px] truncate">{font.fileName}</div>
+                  </div>
+                </div>
+                {selectedFonts.has(font.fileName) && (
+                  <div className="text-red-500 font-bold text-[10px] uppercase tracking-wider">선택됨</div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="bg-amber-50 border border-amber-200 rounded-2xl p-6">
+        <div className="flex items-start space-x-3">
+          <Info size={20} className="text-amber-500 mt-0.5 flex-shrink-0" />
+          <div className="text-amber-900 text-sm leading-relaxed">
+            <p className="font-bold mb-1">참고 사항:</p>
+            <ul className="list-disc list-inside space-y-1 font-medium opacity-80">
+              <li>추가된 폰트는 <strong>가변 넘버링</strong> 및 <strong>페이지 번호</strong> 설정에서 즉시 사용할 수 있습니다.</li>
+              <li>화면에서 지워진 폰트는 실제 프로그램 하위의 <code>user_fonts</code> 폴더에서도 삭제됩니다.</li>
+              <li>시스템 폰트(C:\Windows\Fonts)에서 가져온 경우, 여기서 삭제해도 시스템 원본은 유지됩니다.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
   const renderContent = () => {
     switch (activeTab) {
       case 'history': return renderHistoryGuide();
@@ -1684,6 +1873,7 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
       case 'misc': return renderMiscGuide();
       case 'export': return renderExportGuide();
       case 'license': return renderLicenseGuide();
+      case 'fonts': return renderFontManager();
       case 'system': return renderSystemStatus();
       default: return null;
     }
@@ -1735,6 +1925,14 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
             {tabs.map((tab) => (
               <button key={tab.id} onClick={() => setActiveTab(tab.id)} className={`w-full flex items-center space-x-3 px-4 py-2.5 text-[13px] font-bold transition-all rounded-xl ${activeTab === tab.id ? 'bg-blue-600 text-white shadow-lg shadow-blue-900/40' : 'text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800'}`}>{tab.icon}<span>{tab.label}</span></button>
             ))}
+            <div className="pt-4 pb-2 px-4 text-[10px] font-black text-zinc-600 uppercase tracking-widest border-t border-zinc-800/50 mt-4">사용자 설정</div>
+            <button
+              onClick={() => setActiveTab('fonts')}
+              className={`w-full flex items-center space-x-3 px-4 py-2.5 text-[13px] font-bold transition-all rounded-xl ${activeTab === 'fonts' ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-900/40' : 'text-zinc-500 hover:text-emerald-400/80 hover:bg-emerald-950/20'}`}
+            >
+              <Type size={18} />
+              <span>사용자 폰트 관리</span>
+            </button>
           </nav>
           <div className="p-6"><button onClick={onClose} className="w-full py-3 bg-zinc-800 text-zinc-300 rounded-xl text-xs font-black border border-zinc-700">닫기</button></div>
         </div>

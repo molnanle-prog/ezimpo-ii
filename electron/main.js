@@ -38,6 +38,7 @@ const foundFilesMap = new Map();
 const TEMP_DIR = path.join(app.getPath('temp'), 'ezimpo_studio');
 const BIN_DIR = path.join(app.getPath('userData'), 'bin');
 const WINDOW_STATE_FILE = path.join(app.getPath('userData'), 'window-state.json');
+const USER_FONTS_DIR = path.join(process.cwd(), 'user_fonts');
 
 // const DEBUG_BYPASS_KEY = "EZ-DEBUG-MODE";
 
@@ -48,6 +49,12 @@ let isManualUpdateCheck = false;
 const initDirs = () => {
     if (!fs.existsSync(TEMP_DIR)) fs.mkdirSync(TEMP_DIR, { recursive: true });
     if (!fs.existsSync(BIN_DIR)) fs.mkdirSync(BIN_DIR, { recursive: true });
+    if (!fs.existsSync(USER_FONTS_DIR)) {
+        try {
+            fs.mkdirSync(USER_FONTS_DIR, { recursive: true });
+            console.log("[Fonts] User fonts directory created at:", USER_FONTS_DIR);
+        } catch (e) { console.error("[Fonts] Failed to create user fonts dir:", e); }
+    }
 };
 
 const cleanupTempDir = () => {
@@ -477,7 +484,16 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                 sheets: []
             };
 
-            const fontMap = { 'NotoSansKR': { regular: 'NotoSansKR-Regular.ttf', bold: 'NotoSansKR-Bold.ttf' }, 'Pretendard': { regular: 'Pretendard-Regular.ttf', bold: 'Pretendard-Bold.ttf' }, 'NanumSquare': { regular: 'NanumSquare-R.ttf', bold: 'NanumSquare-B.ttf' }, 'NanumGothic': { regular: 'NanumGothic-Light.ttf', bold: 'NanumGothic-Bold.ttf' }, 'SpoqaHanSansNeo': { regular: 'SpoqaHanSansNeo-Regular.ttf', bold: 'SpoqaHanSansNeo-Bold.ttf' }, 'GmarketSans': { regular: 'GmarketSansTTF-Medium.ttf', bold: 'GmarketSansTTF-Bold.ttf' }, 'NanumMyeongjo': { regular: 'NanumMyeongjo.ttf', bold: 'NanumMyeongjo-Bold.ttf' }, 'RobotoMono': { regular: 'RobotoMono-Regular.ttf', bold: 'RobotoMono-Bold.ttf' } };
+            const fontMap = { 
+                'NotoSansKR': { regular: 'NotoSansKR-Regular.ttf', bold: 'NotoSansKR-Bold.ttf' }, 
+                'Pretendard': { regular: 'Pretendard-Regular.ttf', bold: 'Pretendard-Bold.ttf' }, 
+                'NanumSquare': { regular: 'NanumSquare-R.ttf', bold: 'NanumSquare-B.ttf' }, 
+                'NanumGothic': { regular: 'NanumGothic-Light.ttf', bold: 'NanumGothic-Bold.ttf' }, 
+                'SpoqaHanSansNeo': { regular: 'SpoqaHanSansNeo-Regular.ttf', bold: 'SpoqaHanSansNeo-Bold.ttf' }, 
+                'GmarketSans': { regular: 'GmarketSansTTF-Medium.ttf', bold: 'GmarketSansTTF-Bold.ttf' }, 
+                'NanumMyeongjo': { regular: 'NanumMyeongjo.ttf', bold: 'NanumMyeongjo-Bold.ttf' }, 
+                'RobotoMono': { regular: 'RobotoMono-Regular.ttf', bold: 'RobotoMono-Bold.ttf' } 
+            };
             const usedFamilies = new Set();
             if (settings.numbering && settings.numbering.enabled) usedFamilies.add(settings.numbering.fontFamily);
             if (settings.pageNumbering && settings.pageNumbering.enabled) usedFamilies.add(settings.pageNumbering.fontFamily);
@@ -485,20 +501,43 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
 
             usedFamilies.forEach(familyId => {
                 const map = fontMap[familyId];
-                if (!map) return;
+                
                 const resolveAndCopyFont = (fileName) => {
                     if (!fileName) return null;
-                    let destPath = path.join(engineDir, fileName);
-                    if (fs.existsSync(destPath)) return destPath;
-                    destPath = path.join(BIN_DIR, fileName);
-                    if (fs.existsSync(destPath)) return destPath;
+                    // 검색 우선순위:
+                    // 1. 엔진 실행 파일 폴더
+                    // 2. BIN_DIR (userData/bin)
+                    // 3. 바탕화면 ezimpo_fonts (사용자 폴더)
+                    // 4. 바탕화면 public/fonts (개발 환경)
+                    // 5. 앱 리소스 fonts (배포 환경)
+                    const searchPaths = [
+                        path.join(engineDir, fileName),
+                        path.join(BIN_DIR, fileName),
+                        path.join(USER_FONTS_DIR, fileName),
+                        path.join(TARGET_ROOT, 'fonts', fileName),
+                        path.join(process.resourcesPath, 'fonts', fileName),
+                        path.join(app.getAppPath(), 'public', 'fonts', fileName),
+                        path.join(app.getAppPath(), 'dist', 'fonts', fileName)
+                    ];
+
+                    for (const p of searchPaths) {
+                        if (fs.existsSync(p)) return p;
+                    }
                     return null;
                 };
-                const regPath = resolveAndCopyFont(map.regular);
-                if (regPath) fontAssetsPaths[familyId] = regPath;
-                if (map.bold) {
-                    const boldPath = resolveAndCopyFont(map.bold);
-                    if (boldPath) fontAssetsPaths[familyId + "_Bold"] = boldPath;
+
+                if (map) {
+                    const regPath = resolveAndCopyFont(map.regular);
+                    if (regPath) fontAssetsPaths[familyId] = regPath;
+                    if (map.bold) {
+                        const boldPath = resolveAndCopyFont(map.bold);
+                        if (boldPath) fontAssetsPaths[familyId + "_Bold"] = boldPath;
+                    }
+                } else {
+                    // [NEW] User-added font (not in map)
+                    // familyId itself is the filename or font name
+                    const fontPath = resolveAndCopyFont(familyId);
+                    if (fontPath) fontAssetsPaths[familyId] = fontPath;
                 }
             });
             jobTicket.fonts = fontAssetsPaths;
@@ -747,6 +786,133 @@ ipcMain.handle('read-file-buffer', async (event, filePath) => {
 });
 
 ipcMain.handle('scan-target-directory', async () => { foundFilesMap.clear(); if (fs.existsSync(TARGET_ROOT)) { scanDirectoryRecursively(TARGET_ROOT); return { success: true, count: foundFilesMap.size, root: TARGET_ROOT }; } return { success: false, error: 'Target directory not found' }; });
+
+ipcMain.handle('scan-user-fonts', async () => {
+    try {
+        if (!fs.existsSync(USER_FONTS_DIR)) return { success: true, fonts: [] };
+        const files = await fs.promises.readdir(USER_FONTS_DIR);
+        const fontFiles = files.filter(f => f.toLowerCase().endsWith('.ttf') || f.toLowerCase().endsWith('.otf'));
+        const fonts = await Promise.all(fontFiles.map(async f => {
+            const fullPath = path.join(USER_FONTS_DIR, f);
+            const buffer = await fs.promises.readFile(fullPath);
+            return {
+                name: path.basename(f, path.extname(f)),
+                fileName: f,
+                path: fullPath,
+                data: buffer // [IMPORTANT] Send buffer for FontFace in renderer
+            };
+        }));
+        return { success: true, fonts };
+    } catch (e) {
+        return { success: false, error: e.message };
+    }
+});
+
+ipcMain.handle('add-user-fonts', async () => {
+    console.log("[Fonts] add-user-fonts handler started");
+    try {
+        // [FIX] C:\Windows\Fonts는 특수 폴더이므로 일부 환경에서 파일이 안 보일 수 있음.
+        // 모든 파일(*) 필터를 맨 위로 올리고 noResolveAliases 옵션 추가.
+        const winFontsPath = process.env.WINDIR ? path.join(process.env.WINDIR, 'Fonts') : 'C:\\Windows\\Fonts';
+        
+        const options = {
+            title: '추가할 폰트 파일 선택',
+            defaultPath: winFontsPath,
+            filters: [
+                { name: '모든 파일', extensions: ['*'] },
+                { name: '폰트 파일', extensions: ['ttf', 'otf', 'ttc'] }
+            ],
+            properties: ['openFile', 'multiSelections', 'noResolveAliases']
+        };
+        
+        console.log("[Fonts] Requesting showOpenDialog with All-Files first...");
+        const result = await dialog.showOpenDialog(options);
+        console.log("[Fonts] showOpenDialog returned. Canceled:", result.canceled);
+
+        if (result.canceled) return { success: false, cancelled: true };
+
+        if (!fs.existsSync(USER_FONTS_DIR)) {
+            fs.mkdirSync(USER_FONTS_DIR, { recursive: true });
+        }
+
+        const addedFiles = [];
+        for (const filePath of result.filePaths) {
+            try {
+                const fileName = path.basename(filePath);
+                const destPath = path.join(USER_FONTS_DIR, fileName);
+                console.log(`[Fonts] Copying ${filePath} to ${destPath}`);
+                await fs.promises.copyFile(filePath, destPath);
+                addedFiles.push(fileName);
+            } catch (copyErr) {
+                console.error(`[Fonts] Failed to copy ${filePath}:`, copyErr);
+            }
+        }
+
+        return { success: true, addedCount: addedFiles.length };
+    } catch (e) {
+        console.error("[Fonts] Error in add-user-fonts handler:", e);
+        return { success: false, error: e.message };
+    }
+});
+
+ipcMain.handle('add-user-fonts-by-paths', async (event, filePaths) => {
+    console.log("[Fonts] add-user-fonts-by-paths handler started", filePaths);
+    try {
+        if (!Array.isArray(filePaths)) return { success: false, error: 'Invalid input' };
+
+        if (!fs.existsSync(USER_FONTS_DIR)) {
+            fs.mkdirSync(USER_FONTS_DIR, { recursive: true });
+        }
+
+        const addedFiles = [];
+        for (const filePath of filePaths) {
+            const ext = path.extname(filePath).toLowerCase();
+            if (['.ttf', '.otf', '.ttc'].includes(ext)) {
+                try {
+                    const fileName = path.basename(filePath);
+                    const destPath = path.join(USER_FONTS_DIR, fileName);
+                    await fs.promises.copyFile(filePath, destPath);
+                    addedFiles.push(fileName);
+                } catch (copyErr) {
+                    console.error(`[Fonts] Failed to copy ${filePath}:`, copyErr);
+                }
+            }
+        }
+        return { success: true, addedCount: addedFiles.length };
+    } catch (e) {
+        return { success: false, error: e.message };
+    }
+});
+
+ipcMain.handle('open-fonts-folder', async () => {
+    try {
+        const winFontsPath = process.env.WINDIR ? path.join(process.env.WINDIR, 'Fonts') : 'C:\\Windows\\Fonts';
+        console.log("[Fonts] Opening system fonts folder:", winFontsPath);
+        // [FIX] shell.openExternal or shell.openPath to open explorer
+        await shell.openPath(winFontsPath);
+        return { success: true };
+    } catch (e) {
+        return { success: false, error: e.message };
+    }
+});
+
+ipcMain.handle('delete-user-fonts', async (event, fileNames) => {
+    try {
+        if (!Array.isArray(fileNames)) return { success: false, error: 'Invalid input' };
+        
+        let deletedCount = 0;
+        for (const fileName of fileNames) {
+            const fullPath = path.join(USER_FONTS_DIR, fileName);
+            if (fs.existsSync(fullPath)) {
+                await fs.promises.unlink(fullPath);
+                deletedCount++;
+            }
+        }
+        return { success: true, deletedCount };
+    } catch (e) {
+        return { success: false, error: e.message };
+    }
+});
 ipcMain.handle('load-dev-asset', async (event, { type, fileName }) => { if (type === 'bin') { const sourcePath = foundFilesMap.get(fileName.toLowerCase()); if (sourcePath) { const destPath = path.join(BIN_DIR, fileName); fs.copyFileSync(sourcePath, destPath); return { success: true, buffer: fs.readFileSync(destPath) }; } } const filePath = foundFilesMap.get(fileName.toLowerCase()); if (filePath) { try { return { success: true, buffer: await fs.promises.readFile(filePath), fullPath: filePath }; } catch (e) { return { success: false, error: e.message }; } } return { success: false, error: 'File not found' }; });
 ipcMain.handle('deploy-native-engine', async (event, { id, fileName, buffer }) => { try { const destPath = path.join(BIN_DIR, fileName); fs.writeFileSync(destPath, Buffer.from(buffer)); return { success: true }; } catch (e) { return { success: false, error: e.message }; } });
 ipcMain.handle('check-native-engine', async () => { const required = ['EzImpoEngine.exe', 'qpdf.exe', 'fix-qdf.exe', 'qpdf30.dll', 'zlib-flate.exe']; const missing = []; for (const f of required) { if (!resolveBinaryPath(f)) { if (f === 'qpdf30.dll') { if (!resolveBinaryPath('qpdf29.dll')) missing.push(f); } else { missing.push(f); } } } return { success: missing.length === 0, missing }; });

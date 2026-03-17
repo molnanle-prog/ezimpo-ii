@@ -99,7 +99,7 @@ const isNewerVersion = (current: string, latest: string) => {
 
 // EzImpo Studio App Content
 const AppContent: React.FC = () => {
-  const { state: { job, ui }, dispatch } = useSettings();
+  const { state: { job, ui, userFonts }, dispatch } = useSettings();
   const { licenseInfo, updateLicense } = useLicense();
   const [showLicenseModal, setShowLicenseModal] = useState(false);
   const [showManual, setShowManual] = useState(false);
@@ -109,7 +109,13 @@ const AppContent: React.FC = () => {
   const [showUpdateModal, setShowUpdateModal] = useState(false);
   const [updateInfo, setUpdateInfo] = useState({ currentVersion: '', latestVersion: '', downloadUrl: '', notice: '' });
   const [downloadProgress, setDownloadProgress] = useState<any>(null); // [NEW]
+  const [manualTab, setManualTab] = useState<any>('basic');
   const [showPreflightModal, setShowPreflightModal] = useState(false); // [NEW]
+
+  const openManual = (tab: any = 'basic') => {
+    setManualTab(tab);
+    setShowManual(true);
+  };
 
   useResourceLoader();
 
@@ -118,7 +124,7 @@ const AppContent: React.FC = () => {
       console.warn("PDF 엔진 초기화 경고:", err.message);
     });
 
-    injectFontsToCSS();
+    // injectFontsToCSS(); // [REMOVED] Moved to userFonts effect below
 
     const validFontIds = PROFESSIONAL_FONTS.map(f => f.id);
     if (!validFontIds.includes(job.numbering.fontFamily)) {
@@ -139,6 +145,27 @@ const AppContent: React.FC = () => {
       });
     }
   }, []);
+
+  // [NEW] 사용자 폰트 스캔 및 실시간 로드
+  useEffect(() => {
+    const electronAPI = (window as any).electronAPI;
+    if (electronAPI?.scanUserFonts) {
+      console.log("[Fonts] Scanning user fonts folder...");
+      electronAPI.scanUserFonts().then((res: any) => {
+        if (res.success && res.fonts) {
+          console.log(`[Fonts] Found ${res.fonts.length} user fonts`);
+          dispatch({ type: 'SET_USER_FONTS', payload: res.fonts });
+        } else if (res.error) {
+          console.error("[Fonts] Scan failed:", res.error);
+        }
+      });
+    }
+  }, [dispatch]);
+
+  // [NEW] 폰트 상태가 변경될 때마다 미리보기 라이브러리 갱신
+  useEffect(() => {
+    injectFontsToCSS(userFonts);
+  }, [userFonts]);
 
   // [PERFORMANCE] Delayed server check for license status and version update
   useEffect(() => {
@@ -423,8 +450,8 @@ const AppContent: React.FC = () => {
               <div className="flex-1 overflow-y-auto custom-scrollbar flex flex-col">
                 {ui.showBlankPageInspector && <BlankPageInspector />}
                 {ui.showTwoPageInspector && <TwoPageInspector />}
-                {ui.showPageNumberingInspector && <PageNumberingInspector />}
-                {ui.showNumberingInspector && <NumberingInspector />}
+                {ui.showPageNumberingInspector && <PageNumberingInspector onOpenManual={openManual} />}
+                {ui.showNumberingInspector && <NumberingInspector onOpenManual={openManual} />}
               </div>
             </div>
           )}
@@ -442,7 +469,7 @@ const AppContent: React.FC = () => {
 
         {(showManual || showSystemModal) && (
           <UserManual
-            initialTab={showSystemModal ? 'system' : 'basic'}
+            initialTab={showSystemModal ? 'system' : manualTab}
             onClose={() => { setShowManual(false); setShowSystemModal(false); }}
           />
         )}

@@ -8,6 +8,7 @@ export interface AppState {
   ui: UIState;
   past: { job: JobSettings; ui: UIState }[];
   future: { job: JobSettings; ui: UIState }[];
+  userFonts: { name: string; fileName: string; path: string; data: Uint8Array }[];
 }
 
 export type Action =
@@ -30,7 +31,8 @@ export type Action =
   | { type: 'UNDO' }
   | { type: 'REDO' }
   | { type: 'RESET_SETTINGS' }
-  | { type: 'RESET_TO_ORIGINAL_SIZE' };
+  | { type: 'RESET_TO_ORIGINAL_SIZE' }
+  | { type: 'SET_USER_FONTS'; payload: { name: string; fileName: string; path: string; data: Uint8Array }[] };
 
 const STICKY_SETTINGS_KEY = 'ezimpo_sticky_settings_v361';
 const FIX_GEOMETRY_KEY = 'ezimpo_pref_fix_geometry';
@@ -203,7 +205,8 @@ export const initialState: AppState = {
     isMixedOrientation: false
   },
   past: [],
-  future: []
+  future: [],
+  userFonts: []
 };
 
 
@@ -788,6 +791,7 @@ function rawReducer(state: AppState, action: Action): AppState {
     }
     case 'SET_SELECTED_PAPER': return { ...state, ui: { ...state.ui, selectedPaperId: action.payload } };
     case 'SET_SELECTED_TEMPLATE': return { ...state, ui: { ...state.ui, selectedTemplateId: action.payload } };
+    case 'SET_USER_FONTS': return { ...state, userFonts: action.payload };
     case 'APPLY_TEMPLATE': {
       const { templateSettings, sourcePageCount, originalSize } = action.payload;
       const allPresets = [...PAPER_PRESETS, ...state.job.userPresets];

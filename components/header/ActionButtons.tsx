@@ -102,7 +102,7 @@ export const ActionButtons: React.FC<ActionButtonsProps> = ({
         className="flex items-center space-x-2 px-3 py-1.5 rounded-full border border-zinc-700 bg-zinc-800/40 text-zinc-400 text-xs font-bold uppercase hover:text-white transition-colors whitespace-nowrap"
       >
         <BookOpen size={14} />
-        <span>사용설명서</span>
+        <span>사용설명서&설정</span>
       </button>
       {renderPreflightButton()}
     </div>

@@ -20,7 +20,7 @@ const generateFontFace = (fontFamily: string, src: string, fontWeight: string) =
 /**
  * 로컬 DB(IndexDB) 또는 서버(public/fonts) 경로에서 폰트를 불러와 스타일시트에 주입합니다.
  */
-export const injectFontsToCSS = async () => {
+export const injectFontsToCSS = async (userFonts: { name: string; fileName: string; data: Uint8Array }[] = []) => {
   const styleId = 'ezimpo-custom-fonts';
   let styleEl = document.getElementById(styleId) as HTMLStyleElement;
   
@@ -29,17 +29,17 @@ export const injectFontsToCSS = async () => {
     styleEl.id = styleId;
     document.head.appendChild(styleEl);
   }
-
+ 
   let css = '';
 
+  // 1. 기본 전문 폰트 처리
   for (const font of PROFESSIONAL_FONTS) {
-    // 1. Regular 폰트 처리
+    // Regular 폰트 처리
     try {
       const regKey = font.id;
       const localData = await loadFontLocal(font.id, 'regular');
       let regSrc = '';
 
-      // 수동 업로드 데이터가 우선
       if (localData && localData.byteLength > 1000) {
         if (activeBlobUrls[regKey]) URL.revokeObjectURL(activeBlobUrls[regKey]);
         const blob = new Blob([localData], { type: 'font/ttf' });
@@ -47,17 +47,14 @@ export const injectFontsToCSS = async () => {
         activeBlobUrls[regKey] = url;
         regSrc = `url(${url})`;
       } else {
-        // 자동 로드 모드: public/fonts 폴더 참조 (Electron 배포 시에도 유효한 상대경로)
         regSrc = `url(./fonts/${font.fileName})`;
       }
       css += generateFontFace(font.id, regSrc, 'normal');
     } catch (e) { 
-      console.warn(`Font loading failed for ${font.id} (Regular):`, e);
-      // 실패 시에도 시스템 폰트 경로는 유지
       css += generateFontFace(font.id, `url(./fonts/${font.fileName})`, 'normal');
     }
 
-    // 2. Bold 폰트 처리
+    // Bold 폰트 처리
     if (font.boldFileName) {
       try {
         const boldKey = `${font.id}_bold`;
@@ -75,9 +72,25 @@ export const injectFontsToCSS = async () => {
         }
         css += generateFontFace(font.id, boldSrc, 'bold');
       } catch (e) { 
-        console.warn(`Font loading failed for ${font.id} (Bold):`, e);
         css += generateFontFace(font.id, `url(./fonts/${font.boldFileName})`, 'bold');
       }
+    }
+  }
+
+  // 2. 사용자 추가 폰트 처리
+  for (const font of userFonts) {
+    try {
+      const fontKey = `user_font_${font.name}`;
+      if (activeBlobUrls[fontKey]) URL.revokeObjectURL(activeBlobUrls[fontKey]);
+      
+      const blob = new Blob([font.data as any], { type: 'font/ttf' });
+      const url = URL.createObjectURL(blob);
+      activeBlobUrls[fontKey] = url;
+      
+      css += generateFontFace(font.fileName, `url(${url})`, 'normal');
+      // [TIP] 사용자 폰트는 일단 Regular 위주로 처리하거나, 파일명에 Bold가 있으면 Bold로 매핑할 수 있음
+    } catch (e) {
+      console.warn(`User font loading failed for ${font.name}:`, e);
     }
   }
 

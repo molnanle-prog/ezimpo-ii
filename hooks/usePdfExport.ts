@@ -196,6 +196,17 @@ export const usePdfExport = (
                             // unified in layout.ts. We simply pass those pre-calculated values 
                             // to the engine to guarantee 100% parity with the preview.
                             const finalRotation = (slot.rotation || 0) % 360;
+                            const needsSwap = finalRotation === 90 || finalRotation === 270;
+
+                            // [FIX] Aspect Ratio Mismatch Prevention:
+                            // If rotated 90/270 deg, the engine expects the target box to match the visual footprint.
+                            // Otherwise, internal "Fit-to-Box" logic causes unexpected shrinkage.
+                            const visualW = needsSwap ? slot.contentBox.height : slot.contentBox.width;
+                            const visualH = needsSwap ? slot.contentBox.width : slot.contentBox.height;
+
+                            // [REFINED] Recalculate centering for the visual box within the trimBox
+                            const visualX = slot.trimBox.x + (slot.trimBox.width - visualW) / 2;
+                            const visualY = slot.trimBox.y + (slot.trimBox.height - visualH) / 2;
 
                             return {
                                 ...slot,
@@ -203,11 +214,18 @@ export const usePdfExport = (
                                 Rotation: finalRotation, // Duplicate for engine compatibility
                                 originalSize: slot.originalSize,
                                 trimBox: slot.trimBox,
-                                contentBox: slot.contentBox,
-                                width: slot.contentBox.width,
-                                height: slot.contentBox.height,
-                                scaleX: slot.scaleX,
-                                scaleY: slot.scaleY,
+                                contentBox: {
+                                    x: visualX,
+                                    y: visualY,
+                                    width: visualW,
+                                    height: visualH
+                                },
+                                width: visualW,
+                                height: visualH,
+                                // [IMPORTANT] contentBox is already scaled in layout.ts.
+                                // We pass 1.0 to avoid the engine applying the scale a second time.
+                                scaleX: 1,
+                                scaleY: 1,
                                 keepRatio: true,
                                 stampItems: slot.stampItems // [NEW] Unified stamps for engine
                             };

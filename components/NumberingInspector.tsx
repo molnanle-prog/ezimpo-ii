@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import { JobSettings, NumberingPosition } from '../types';
 import { useSettings } from '../state/AppContext';
-import { Hash, Check, Palette, Move, Bold, MoveHorizontal, RotateCw, AlignLeft, AlignCenter, AlignRight, Type, AlertTriangle, X, ArrowRight, Layers, Repeat, Binary, MousePointer2 } from 'lucide-react';
+import { Hash, Check, Palette, Move, Bold, MoveHorizontal, RotateCw, AlignLeft, AlignCenter, AlignRight, Type, AlertTriangle, X, ArrowRight, Layers, Repeat, Binary, MousePointer2, Wrench } from 'lucide-react';
 import { PROFESSIONAL_FONTS } from '../constants/fonts';
 import { DebouncedNumberInput } from './ui/DebouncedNumberInput';
 
@@ -20,8 +20,12 @@ const COLOR_PALETTE = [
     { name: '자주', c: 0, m: 100, y: 0, k: 0 }, { name: '보라', c: 50, m: 100, y: 0, k: 0 }, { name: '갈색', c: 40, m: 70, y: 100, k: 40 },
 ];
 
-export const NumberingInspector: React.FC = () => {
-    const { state: { job: settings }, dispatch } = useSettings();
+interface NumberingInspectorProps {
+    onOpenManual?: (tab: any) => void;
+}
+
+export const NumberingInspector: React.FC<NumberingInspectorProps> = ({ onOpenManual }) => {
+    const { state: { job: settings, userFonts }, dispatch } = useSettings();
     const { numbering } = settings;
     const [activePosIdx, setActivePosIdx] = useState(0);
 
@@ -161,8 +165,22 @@ export const NumberingInspector: React.FC = () => {
                         </div>
                         <div className="flex items-center space-x-1.5">
                             <select className="flex-1 bg-zinc-900 border border-zinc-700 text-[11px] rounded h-8 px-2 text-zinc-100 outline-none focus:border-indigo-500" value={numbering.fontFamily} onChange={(e) => handleChange('fontFamily', e.target.value)}>
-                                {PROFESSIONAL_FONTS.map(font => <option key={font.id} value={font.id}>{font.name}</option>)}
+                                <optgroup label="기본 전문 폰트" className="bg-zinc-900 text-zinc-400 font-bold">
+                                    {PROFESSIONAL_FONTS.map(font => <option key={font.id} value={font.id} className="text-zinc-100">{font.name}</option>)}
+                                </optgroup>
+                                {userFonts && userFonts.length > 0 && (
+                                    <optgroup label="사용자 추가 폰트" className="bg-zinc-900 text-indigo-400 font-bold">
+                                        {userFonts.map(font => <option key={font.fileName} value={font.fileName} className="text-zinc-100">{font.name}</option>)}
+                                    </optgroup>
+                                )}
                             </select>
+                            <button 
+                                onClick={() => onOpenManual?.('fonts')}
+                                className="w-8 h-8 rounded border border-zinc-700 bg-zinc-900 text-zinc-500 hover:text-indigo-400 hover:border-indigo-500/50 transition-all shrink-0 flex items-center justify-center group"
+                                title="사용자 폰트 관리"
+                            >
+                                <Wrench size={14} className="group-hover:rotate-45 transition-transform" />
+                            </button>
                             <div className="flex items-center bg-zinc-900 border border-zinc-700 rounded h-8 px-2 w-[76px] shrink-0">
                                 <MoveHorizontal size={10} className="text-zinc-600 mr-1.5 shrink-0"/>
                                 <DebouncedNumberInput min="10" max="200" isInteger={true} className="w-full bg-transparent text-center text-white text-[11px] outline-none font-bold" value={numbering.fontScale} onChange={(val) => handleChange('fontScale', val)} />
