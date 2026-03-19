@@ -167,7 +167,7 @@ export interface JobTemplate {
 export type StorableJobSettings = Pick<JobSettings,
   'paperWidth' | 'paperHeight' | 'paperName' | 'rotatePaper' |
   'trimWidth' | 'trimHeight' |
-  'contentScaleX' | 'contentScaleY' | 'keepRatio' | 'contentRotation' | 'isContentScaleUserDefined' |
+  'keepRatio' | 'contentRotation' |
   'mode' | 'autoFlow' | 'rows' | 'cols' |
   'nUpStackOrder' | 'nUpReverseOrder' | // [NEW]
   'twoPageLayoutMode' | 'twoPageSlideWidth' | 'twoPageGap' | 'twoPageVerticalOffset' | 'twoPageHorizontalOffset' | 'twoPageBorderEnabled' | 'twoPageBorderThickness' | 'twoPageBorderColor' |

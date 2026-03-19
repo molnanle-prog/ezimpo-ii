@@ -4,7 +4,7 @@ import {
   FolderOpen, Layout, Hash, Check, X, Grid, BookOpen, Files,
   MonitorPlay, Key, Wrench, AlertTriangle, Maximize2, Settings2, FileUp, Info, Bold, Type, CaseUpper, RotateCw,
   ChevronRight, Scissors, Layers, MousePointer2, Printer, Copy, Phone, Mail, HelpCircle, Binary, FileDigit, Library, Zap, ZapOff, HardDrive,
-  Scale, Link, Sparkles, PanelLeft, PanelRight, ShieldCheck, Box, Loader2, Download, Package, Trash2, RefreshCw, FilePlus, Heart, Terminal, Search, Globe, FolderInput, Cpu, ListOrdered, FileCog, Play, MoreHorizontal, ArrowLeftRight, Lock, Unlock, GripHorizontal, CreditCard, FolderSync, CheckCircle2, FileCheck
+  Scale, Link, Sparkles, PanelLeft, PanelRight, ShieldCheck, Box, Loader2, Download, Package, Trash2, RefreshCw, FilePlus, Heart, Terminal, Search, Globe, FolderInput, Cpu, ListOrdered, FileCog, Play, MoreHorizontal, ArrowLeftRight, Lock, Unlock, GripHorizontal, CreditCard, FolderSync, CheckCircle2, FileCheck, AlertCircle
 } from 'lucide-react';
 import { PROFESSIONAL_FONTS } from '../constants/fonts';
 import { APP_VERSION, SMART_KEYWORDS, IMPOSITION_LABELS, MODE_NAME_REPEAT } from '../constants';
@@ -12,7 +12,7 @@ import { saveFontLocal, loadFontLocal, deleteFontLocal, saveLibraryLocal, loadLi
 import { injectFontsToCSS } from '../utils/fontLoader';
 import { useSettings } from '../state/AppContext';
 
-type TabType = 'basic' | 'smart-setting' | 'mode' | 'trim-bleed' | 'ppt' | 'pdf-merge' | 'blankpage' | 'numbering' | 'pagenum' | 'misc' | 'export' | 'license' | 'system' | 'history' | 'preflight' | 'fonts';
+type TabType = 'basic' | 'smart-setting' | 'mode' | 'trim-bleed' | 'ppt' | 'pdf-merge' | 'text-editor' | 'blankpage' | 'numbering' | 'pagenum' | 'misc' | 'export' | 'license' | 'system' | 'history' | 'preflight' | 'fonts';
 
 interface UserManualProps {
   onClose: () => void;
@@ -532,6 +532,7 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
     { id: 'trim-bleed', label: '사이즈/도련 설정', icon: <Maximize2 size={18} /> },
     { id: 'ppt', label: '2P 상하배치', icon: <MonitorPlay size={18} /> },
     { id: 'pdf-merge', label: 'PDF 병합 유틸', icon: <Layers size={18} /> },
+    { id: 'text-editor', label: '텍스트 추가/편집', icon: <Type size={18} className="text-emerald-500" /> },
     { id: 'blankpage', label: '앞,뒤 면지', icon: <FilePlus size={18} /> },
     { id: 'numbering', label: '가변 넘버링', icon: <Hash size={18} /> },
     { id: 'pagenum', label: '페이지 번호', icon: <FileDigit size={18} /> },
@@ -799,6 +800,37 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
           <p className="text-lg text-zinc-600 leading-relaxed font-medium">
             인쇄물을 잘라서 포개었을 때 책의 순서가 자연스럽게 이어지도록 배치합니다. 대량 인쇄에 필수적입니다.
           </p>
+        </div>
+      </div>
+
+      {/* Auto-Rotation Note */}
+      <div className="mt-8 bg-zinc-50 border-2 border-zinc-200 rounded-3xl p-8 relative overflow-hidden">
+        <div className="absolute top-0 right-0 p-4 opacity-5">
+          <RotateCw size={120} />
+        </div>
+        <h4 className="text-2xl font-black text-zinc-900 mb-4 flex items-center gap-2">
+          <RotateCw className="text-blue-500" size={28} /> 자동 회전(Auto-Rotation) 작동 조건 안내
+        </h4>
+        <div className="space-y-4 text-lg text-zinc-700 font-medium leading-relaxed">
+          <p>
+            EzImpo는 기본적으로 <strong>원본의 방향과 재단 크기(가로/세로)가 다를 때</strong> 자동으로 90도를 회전시켜 최적의 배치를 유도합니다. 
+            v3.6.2부터는 다음과 같은 규칙이 적용되어 더욱 직관적인 제어가 가능합니다.
+          </p>
+          <ul className="list-disc pl-6 space-y-2 text-[16px]">
+            <li className="text-rose-600 font-black">
+              <strong>반복 배열 모드 예외:</strong> '단면/양면 (반복 배열)' 모드에서는 사용자의 수동 레이아웃 설정을 100% 존중하기 위해 <strong>자동 회전이 차단</strong>됩니다. 
+              명함 등 정밀한 배치가 필요한 경우 '원본 회전' 기능을 사용하여 직접 방향을 결정하세요.
+            </li>
+            <li className="text-blue-600 font-bold">
+              <strong>지능형 중복 회전 방지:</strong> (반복 배열 외 모드에서) 사용자가 이미 수동으로 방향을 맞춘 경우, 시스템은 추가적인 자동 회전을 수행하지 않습니다.
+            </li>
+            <li>
+              <strong>실시간 방향 감지:</strong> [원본 정보 + 수동 회전] 결과값이 슬롯의 방향과 일치하면 자동 회전 기능은 대기 상태가 됩니다.
+            </li>
+            <li>
+              <strong>기능 해제:</strong> 여전히 자동 기능이 불편하시다면 좌측 설정에서 '자동 회전 사용'을 직접 끄실 수 있습니다.
+            </li>
+          </ul>
         </div>
       </div>
     </div>
@@ -1113,6 +1145,88 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
     );
   };
 
+  const renderTextEditorGuide = () => (
+    <div className="space-y-10 text-zinc-800 pb-12">
+      <div className="border-b-2 border-emerald-100 pb-6">
+        <h3 className="text-4xl font-black text-zinc-900 flex items-center tracking-tighter">
+          <Type className="mr-4 text-emerald-500" size={40} /> 텍스트 편집 완벽 가이드
+        </h3>
+        <p className="mt-4 text-xl text-zinc-600 font-bold leading-relaxed">
+          원본 파일의 수정 없이 그 위에 자유롭게 글자를 배치하고 디자인할 수 있습니다.
+        </p>
+      </div>
+
+      <div className="space-y-10">
+        {/* Step 1: Sidebar Activation */}
+        <section>
+          <div className="flex items-center gap-3 mb-4">
+            <span className="bg-emerald-600 text-white w-8 h-8 rounded-full flex items-center justify-center font-black text-lg shadow-lg">1</span>
+            <h4 className="text-2xl font-black text-zinc-900">도구 활성화 및 박스 생성</h4>
+          </div>
+          <div className="bg-white border-2 border-zinc-100 rounded-3xl p-8 shadow-sm">
+            <p className="text-lg leading-relaxed text-zinc-700 font-medium">
+              좌측 메뉴 바에서 <strong>[텍스트 관리]</strong> 아이콘을 누르면 상세 설정이 열립니다.<br/>
+              여기서 <span className="text-emerald-600 font-black">[+ 텍스트 추가]</span> 버튼을 클릭하면 화면 정중앙에 기본 문구가 담긴 박스가 생성됩니다.
+            </p>
+          </div>
+        </section>
+
+        {/* Step 2: Editor Interaction */}
+        <section>
+          <div className="flex items-center gap-3 mb-4">
+            <span className="bg-emerald-600 text-white w-8 h-8 rounded-full flex items-center justify-center font-black text-lg shadow-lg">2</span>
+            <h4 className="text-2xl font-black text-zinc-900">플로팅 속성 편집기 활용</h4>
+          </div>
+          <div className="bg-indigo-50 border-2 border-indigo-100 rounded-3xl p-8 shadow-sm">
+            <p className="text-lg leading-relaxed text-indigo-900 font-medium mb-4">
+              생성된 텍스트 박스를 <strong>클릭(선택)</strong>하세요. 화면 상단에 독립적인 편집 도구가 나타납니다.
+            </p>
+            <ul className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[15px] font-bold">
+              <li className="flex items-center gap-2 text-indigo-700 bg-white p-3 rounded-xl border border-indigo-100 italic">
+                <Check size={16} /> 폰트: 시스템 및 사용자 추가 폰트 실시간 적용
+              </li>
+              <li className="flex items-center gap-2 text-indigo-700 bg-white p-3 rounded-xl border border-indigo-100 italic">
+                <Check size={16} /> 크기: 0.1pt 단위로 정밀한 크기 조절
+              </li>
+              <li className="flex items-center gap-2 text-indigo-700 bg-white p-3 rounded-xl border border-indigo-100 italic">
+                <Check size={16} /> 색상: 스포이드 도구 및 HEX 코드로 색상 지정
+              </li>
+              <li className="flex items-center gap-2 text-indigo-700 bg-white p-3 rounded-xl border border-indigo-100 italic">
+                <Check size={16} /> 장평: 글자 가로폭을 압축/확장 (% 단위)
+              </li>
+            </ul>
+          </div>
+        </section>
+
+        {/* Step 3: Snapping */}
+        <section>
+          <div className="flex items-center gap-3 mb-4">
+            <span className="bg-emerald-600 text-white w-8 h-8 rounded-full flex items-center justify-center font-black text-lg shadow-lg">3</span>
+            <h4 className="text-2xl font-black text-zinc-900">지능형 자석 스냅 정렬</h4>
+          </div>
+          <div className="bg-zinc-50 border-2 border-zinc-100 rounded-3xl p-8 shadow-sm">
+            <p className="text-lg leading-relaxed text-zinc-700 font-medium">
+              텍스트를 드래그하여 이동할 때, <strong>210mm 표지(앞면/뒷면)의 정중앙</strong>에 정렬되도록 자동으로 가이드 라인이 나타납니다. 
+              정가운데 맞추기가 훨씬 수월해졌습니다.
+            </p>
+          </div>
+        </section>
+
+        {/* Pro Tip */}
+        <div className="bg-amber-50 border-4 border-dashed border-amber-200 rounded-3xl p-8 flex items-start gap-6">
+          <Sparkles className="text-amber-500 shrink-0" size={48} />
+          <div>
+            <h4 className="text-2xl font-black text-amber-900 mb-2">실무 꿀팁: 장평(Horizontal Scale) 활용</h4>
+            <p className="text-lg text-amber-800 leading-relaxed font-bold">
+              글자가 지정된 영역 밖으로 튀어 나갈 때, 폰트 크기를 줄이는 대신 <strong>장평을 80%~95%</strong>로 조정해 보세요. 
+              가시성을 유지하면서 정해진 공간 안에 깔끔하게 문구를 담을 수 있습니다.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
   const renderBlankPageGuide = () => (
     <div className="space-y-8 text-zinc-800">
       <h3 className="text-3xl font-bold border-b pb-3 text-zinc-900 flex items-center"><FilePlus className="mr-3 text-pink-500" size={32} /> 앞, 뒤 면지 설정 방법</h3>
@@ -1425,6 +1539,20 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
   const renderHistoryGuide = () => {
     const historyData = [
       {
+        version: 'v3.6.2',
+        date: '2026-03-19',
+        title: '자석 스냅 & 텍스트 편집 고도화 업데이트',
+        highlights: [
+          { title: '자석 스냅 (Magnetic Snapping) 기능 도입', content: "표지(210mm 기준 앞/뒷면) 중심축에 맞춰 객체를 정렬할 수 있는 지능형 스냅 가이드 추가." },
+          { title: '임의 텍스트 추가 및 편집 기능 신설', content: "조판 화면에 사용자가 직접 텍스트 박스를 생성하고 문구를 배치하는 기능 추가." },
+          { title: '전용 플로팅 속성 편집 도구 제공', content: "선택된 텍스트의 폰트, 크기, 색상, 정렬, 장평(가로 비율)을 즉시 수정 가능." },
+          { title: '폰트 관리 UI 및 UX 전면 개편', content: "시스템 폰트 폴더 직접 연결 및 드래그 앤 드롭 안내 강화로 편의성 향상." },
+          { title: '조판 엔진 회전 정밀 로직 완성', content: "무선제본/낱장적재 등 각 모드별 180도 미러링 머리방향 오차 완벽 해결." },
+          { title: '지능형 자동 회전(Auto-Rotation) 고도화', content: "수동 회전 설정을 감지하여 방향이 일치할 경우 자동 회전을 생략함으로써 '중복 회전' 문제를 근본적으로 해결." }
+        ],
+        isLatest: true
+      },
+      {
         version: 'v3.6.1',
         date: '2026-03-11',
         title: '지능형 스마트 세팅 & 자동 Creep 보정 업데이트',
@@ -1433,8 +1561,7 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
           { title: '프리플라이트 (Preflight) 사전 검사 기능 추가', content: "조판 전 원본 PDF의 색상 모드(CMYK/RGB), 폰트 포함 여부, 이미지 해상도 등 인쇄 적합성을 자동으로 검사." },
           { title: '자동 밀림 보정 (Auto Creep Compensation) 강화', content: "용지 무게 기반 자동 계산 알고리즘 정교화 및 엔진 연동성 향상." },
           { title: '용어 표준화 및 인터페이스 개선', content: "'낱장 복제' -> '단면 / 양면 (반복 배열)' 명칭 변경 및 스마트 세팅 가이드 탭 신설." }
-        ],
-        isLatest: true
+        ]
       },
       {
         version: 'v3.6.0',
@@ -1524,7 +1651,7 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
           <h3 className="text-2xl font-black text-zinc-900 flex items-center">
             <RefreshCw className="mr-3 text-blue-500" size={28} /> 전체 업데이트 내역
           </h3>
-          <span className="text-[10px] bg-zinc-100 text-zinc-500 px-3 py-1 rounded-full font-bold">Total History (v1.0.0 ~ v3.6.1)</span>
+          <span className="text-[10px] bg-zinc-100 text-zinc-500 px-3 py-1 rounded-full font-bold">Total History (v1.0.0 ~ v3.6.2)</span>
         </div>
 
         <div className="space-y-3">
@@ -1735,26 +1862,36 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
     <div className="space-y-6 text-zinc-800 pb-8">
       <div className="border-b pb-5">
         <h3 className="text-3xl font-bold text-zinc-900 flex items-center tracking-tight">
-          <Type className="mr-3 text-emerald-500" size={32} /> 사용자 추가 폰트 관리
+          <Type className="mr-3 text-emerald-500" size={32} /> 사용자 폰트 관리 (Drag & Drop)
         </h3>
         <p className="text-lg font-medium leading-relaxed text-zinc-600 mt-3">
-          프로그램 폴더 내의 <code>user_fonts</code> 폴더에 들어있는 폰트 목록입니다. <br/>
-          선택한 폰트는 자동으로 <code>user_fonts</code> 폴더로 복사되어 목록에 표시됩니다.
+          사용자가 별도로 추가한 폰트 목록입니다. <br/>
+          <strong>별도의 '추가' 버튼은 없습니다.</strong> 폰트 파일을 <strong>이 화면으로 직접 끌어다 놓으세요.</strong>
         </p>
         <div className="mt-4 flex flex-col space-y-3">
+          <div className="p-6 bg-rose-50 border-2 border-rose-100 rounded-2xl text-rose-900 shadow-sm">
+            <h4 className="text-xl font-black flex items-center gap-2 mb-2">
+              <AlertCircle size={24} className="text-rose-500" /> 폰트 추가 전 반드시 필독!
+            </h4>
+            <p className="text-base font-bold leading-relaxed">
+              1. 왼쪽 하단의 <span className="text-zinc-900">[시스템 폰트 폴더 열기]</span> 버튼을 눌러 탐색기를 엽니다.<br/>
+              2. 설치하고 싶은 폰트(.ttf, .otf)를 선택합니다.<br/>
+              3. 선택한 파일을 <strong>이 화면(설명서 창이 아닌 메인 프로그램 폰트 목록 화면)</strong>으로 드래그 앤 드롭 하세요!
+            </p>
+          </div>
           <div className="p-5 bg-emerald-50 border-2 border-emerald-100 rounded-2xl text-emerald-900 shadow-sm relative overflow-hidden group">
             <div className="absolute top-0 right-0 p-3 opacity-10 group-hover:scale-110 transition-transform">
               <Download size={80} />
             </div>
             <div className="relative z-10 flex items-start space-x-4">
-              <div className="bg-emerald-500 text-white p-3 rounded-xl shadow-lg animate-bounce">
+              <div className="bg-emerald-500 text-white p-3 rounded-xl shadow-lg animate-pulse">
                 <MousePointer2 size={24} />
               </div>
               <div className="flex-1">
-                <h4 className="text-xl font-black mb-1">드래그 앤 드롭으로 폰트 추가</h4>
+                <h4 className="text-xl font-black mb-1">드래그 앤 드롭 전용 (마우스로 끌기)</h4>
                 <p className="text-sm font-bold opacity-75 leading-snug">
-                  아래 [시스템 폰트 폴더 열기] 버튼을 눌러 탐색기 창을 띄운 후,<br/>
-                  원하는 폰트 파일을 <strong>이 화면의 점선 박스 안으로</strong> 끌어다 놓으세요!
+                  파일을 창 위로 끌어오면 중앙에 '여기에 놓으세요'라는 안내가 뜹니다.<br/>
+                  그때 마우스 버튼을 놓으면 자동 설치됩니다.
                 </p>
               </div>
             </div>
@@ -1867,6 +2004,7 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
       case 'trim-bleed': return renderTrimBleedGuide();
       case 'ppt': return renderPptGuide();
       case 'pdf-merge': return renderPdfMergeGuide();
+      case 'text-editor': return renderTextEditorGuide();
       case 'blankpage': return renderBlankPageGuide();
       case 'numbering': return renderNumberingGuide();
       case 'pagenum': return renderPageNumGuide();

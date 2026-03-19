@@ -34,10 +34,15 @@ export const calculateFinalRotation = (params: RotationParams): { angle: number;
   // 3. Content Auto-Rotation (Standard Head-Left 270° offset)
   let autoRotation = 0;
   let isAuto = false;
-  if (settings.enableAutoRotate) {
-    const isImgLandscape = pageWidth > (pageHeight + 0.1); 
+  // [HARD BYPASS] 반복 배열 모드에서는 사용자가 직접 방향을 제어하도록 자동 회전을 비활성화합니다.
+  if (settings.enableAutoRotate && settings.mode !== ImpositionMode.StepAndRepeat) {
+    const isBaseLandscape = pageWidth > (pageHeight + 0.1); 
     const isSlotLandscape = slotWidth > (slotHeight + 0.1);
-    if (isImgLandscape !== isSlotLandscape) {
+    const manualSwap = (settings.contentRotation === 90 || settings.contentRotation === 270);
+    // [REFINED] 수동 회전이 이미 적용된 후의 방향을 기준으로 자동 회전 필요 여부 판단
+    const effectiveIsLandscape = manualSwap ? !isBaseLandscape : isBaseLandscape;
+
+    if (effectiveIsLandscape !== isSlotLandscape) {
       isAuto = true;
       autoRotation = 270; 
     }

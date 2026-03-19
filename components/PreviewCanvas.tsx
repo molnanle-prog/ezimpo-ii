@@ -446,32 +446,37 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                     const copyIndicator = numVal !== null ? ` (#${numVal})` : '';
                     const labelTxt = pageNumber ? `P${pageNumber}${copyIndicator}` : `P${virtualPageNumber} (V)`;
                     
+                    const labelSize = Math.min(trimBox.width, trimBox.height) * 0.15;
+                    const safePadding = 7; 
+
+                    // [REVISED] Truly Relative Logic:
+                    // 1. Labels are anchored to the UNROTATED trimBox grid for stability.
+                    // 2. Only if slotRot is 180, move to Bottom-Right and flip.
+                    const isFlipped = slotRot === 180;
+                    const lRot = isFlipped ? 180 : 0;
+                    
+                    let anchorX = isFlipped ? (trimBox.x + trimBox.width - safePadding) : (trimBox.x + safePadding);
+                    let anchorY = isFlipped ? (trimBox.y + trimBox.height - safePadding) : (trimBox.y + safePadding);
+
                     if (twoPageLayout) {
                         twoPageLayout.slides.forEach((slide, sIdx) => {
                             const { sourcePage, box, isAutoRotated: slideAuto } = slide;
-                            // Status Badges at visual top-left of the slide image
                             badgeLayer += renderStatusBadges(box, sourcePage, !!slideAuto);
                             
-                            // Page Label: Movement and Rotation synchronized with content corner
-                            const anchor = getVisualPoint(box.x + box.width * 0.05, box.y + box.height * 0.05);
-                            const gTrans = `transform="rotate(${slotRot}, ${anchor.x}, ${anchor.y})"`;
+                            const saX = isFlipped ? (box.x + box.width - safePadding*0.8) : (box.x + safePadding*0.8);
+                            const saY = isFlipped ? (box.y + box.height - safePadding*0.8) : (box.y + safePadding*0.8);
                             
-                            // [REFINED] 복제 표시는 첫 번째 슬라이드(#1P 쪽)에만 표시하여 가독성 유지
                             const finalLabel = sIdx === 0 ? `P${sourcePage}${copyIndicator}` : `P${sourcePage}`;
-                            badgeLayer += `<g ${gTrans}><text x="${anchor.x}" y="${anchor.y}" text-anchor="start" dominant-baseline="hanging" font-size="${Math.min(box.width, box.height) * 0.16}" fill="#fff" stroke="#000" stroke-width="0.3" font-weight="900" font-family="sans-serif" pointer-events="none">${finalLabel}</text></g>`;
+                            const gTrans = `transform="rotate(${lRot}, ${saX}, ${saY})"`;
+                            badgeLayer += `<g ${gTrans}><text x="${saX}" y="${saY}" text-anchor="start" dominant-baseline="hanging" font-size="${Math.min(box.width, box.height) * 0.16}" fill="#fff" stroke="#000" stroke-width="0.3" font-weight="900" font-family="sans-serif" pointer-events="none">${finalLabel}</text></g>`;
                         });
                     } else if (pageNumber) {
-                        // Single Page Slots: Anchor to contentBox (the actual image)
-                        badgeLayer += renderStatusBadges(contentBox, pageNumber, !!slot.isAutoRotated);
-                        
-                        const anchor = getVisualPoint(contentBox.x + contentBox.width * 0.05, contentBox.y + contentBox.height * 0.05);
-                        const gTrans = `transform="rotate(${slotRot}, ${anchor.x}, ${anchor.y})"`;
-                        badgeLayer += `<g ${gTrans}><text x="${anchor.x}" y="${anchor.y}" text-anchor="start" dominant-baseline="hanging" font-size="${Math.min(contentBox.width, contentBox.height) * 0.15}" fill="#fff" stroke="#000" stroke-width="0.3" font-weight="900" font-family="sans-serif" pointer-events="none">${labelTxt}</text></g>`;
+                        badgeLayer += renderStatusBadges(trimBox, pageNumber, !!slot.isAutoRotated);
+                        const gTrans = `transform="rotate(${lRot}, ${anchorX}, ${anchorY})"`;
+                        badgeLayer += `<g ${gTrans}><text x="${anchorX}" y="${anchorY}" text-anchor="start" dominant-baseline="hanging" font-size="${labelSize}" fill="#fff" stroke="#000" stroke-width="0.3" font-weight="900" font-family="sans-serif" pointer-events="none">${labelTxt}</text></g>`;
                     } else {
-                        // Virtual Page
-                        const anchor = getVisualPoint(contentBox.x + contentBox.width * 0.05, contentBox.y + contentBox.height * 0.05);
-                        const gTrans = `transform="rotate(${slotRot}, ${anchor.x}, ${anchor.y})"`;
-                        badgeLayer += `<g ${gTrans}><text x="${anchor.x}" y="${anchor.y}" font-size="${Math.min(contentBox.width, contentBox.height) * 0.15}" fill="#fb7185" stroke="#fff" stroke-width="0.3" font-weight="900" font-family="sans-serif" pointer-events="none" dominant-baseline="hanging">P${virtualPageNumber}</text></g>`;
+                        const gTrans = `transform="rotate(${lRot}, ${anchorX}, ${anchorY})"`;
+                        badgeLayer += `<g ${gTrans}><text x="${anchorX}" y="${anchorY}" text-anchor="start" dominant-baseline="hanging" font-size="${labelSize}" fill="#fb7185" stroke="#fff" stroke-width="0.3" font-weight="900" font-family="sans-serif" pointer-events="none">P${virtualPageNumber}</text></g>`;
                     }
                 }
 

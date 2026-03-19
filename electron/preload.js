@@ -41,8 +41,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Optimize PDF (Rasterize/Downsample) for Export
   createOptimizedPdf: (filePath, dpi, quality) => ipcRenderer.invoke('create-optimized-pdf', { filePath, dpi, quality }),
 
-  // [NEW] Preflight Scan
+  // [NEW] Preflight Scan & Native Normalize
   performPreflightScan: (filePath) => ipcRenderer.invoke('perform-preflight-scan', filePath),
+  nativeNormalizePdf: (data) => ipcRenderer.invoke('native-normalize-pdf', data),
 
   // Native Imposition Processor
   processImpositionChunk: (data) => ipcRenderer.invoke('process-imposition-chunk', data),

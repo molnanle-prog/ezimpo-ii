@@ -95,10 +95,14 @@ export const calculateSheetContext = (settings: JobSettings & UIState): SheetCon
     // 자동 회전(AutoRotate)이 활성화된 경우, 원본 페이지와 슬롯의 방향이 다르면 90도 회전이 추가로 발생합니다.
     // 이 회전까지 고려하여 targetWidth/Height를 스왑해야 contentBox 가이드가 정확하게 보입니다.
     let autoRotateSwap = false;
-    if (settings.enableAutoRotate && originalSize) {
-        const isPageLandscape = originalSize.width > originalSize.height;
+    // [HARD BYPASS] 반복 배열 모드에서는 사용자의 수동 레이아웃 제어권을 보장하기 위해 자동 회전을 차단합니다.
+    if (settings.enableAutoRotate && settings.mode !== ImpositionMode.StepAndRepeat && originalSize) {
+        const isBaseLandscape = originalSize.width > originalSize.height;
         const isSlotLandscape = trimWidth > trimHeight;
-        if (isPageLandscape !== isSlotLandscape) {
+        const manualSwap = (contentRotation === 90 || contentRotation === 270);
+        const effectiveIsLandscape = manualSwap ? !isBaseLandscape : isBaseLandscape;
+        
+        if (effectiveIsLandscape !== isSlotLandscape) {
             autoRotateSwap = true;
         }
     }
@@ -144,8 +148,10 @@ export const calculateSheetContext = (settings: JobSettings & UIState): SheetCon
     if (isSaddle && creepMargin > 0) {
         const physicalSheetIdx = Math.floor((currentSheet - 1) / 2);
         const totalPhysicalSheets = Math.ceil((totalPageCount || 0) / 4);
-        if (totalPhysicalSheets > 1) {
+        if (totalPhysicalSheets > 1 && (totalPageCount || 0) <= 100) {
             currentCreep = (physicalSheetIdx / (totalPhysicalSheets - 1)) * creepMargin;
+        } else {
+            currentCreep = 0; // Disable creep for extremely thick books (>100 pages)
         }
     }
 
@@ -262,8 +268,15 @@ export const getSlotGeometry = (
 
     // 2. Rotation & Scaling (Unified Single Source of Truth)
     let autoRotateSwap = false;
-    if (enableAutoRotate) {
-        if ((pageSize.width > pageSize.height) !== (trimWidth > trimHeight)) autoRotateSwap = true;
+    if (enableAutoRotate && mode !== ImpositionMode.StepAndRepeat) {
+        const isBaseLandscape = pageSize.width > pageSize.height;
+        const isSlotLandscape = trimWidth > trimHeight;
+        const manualSwap = (contentRotation === 90 || contentRotation === 270);
+        const effectiveIsLandscape = manualSwap ? !isBaseLandscape : isBaseLandscape;
+        
+        if (effectiveIsLandscape !== isSlotLandscape) {
+            autoRotateSwap = true;
+        }
     }
     const isRotated90or270_manual = (contentRotation === 90 || contentRotation === 270);
     const totalSwap = isRotated90or270_manual !== autoRotateSwap;

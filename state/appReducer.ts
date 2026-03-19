@@ -342,12 +342,14 @@ function determineSmartSettings(
     // settings.isLearned = true; // This flag is not part of JobSettings
 
     // [New] 사이즈별 세부 설정 (subConfigs) 확인 - 명함 등
+    let hasSubConfigMatched = false;
     if ((matchedKeyword as any).subConfigs) {
       const sub = (matchedKeyword as any).subConfigs.find((s: any) =>
-        (Math.abs(s.matchWidth - width) <= 2 && Math.abs(s.matchHeight - height) <= 2) ||
-        (Math.abs(s.matchWidth - height) <= 2 && Math.abs(s.matchHeight - width) <= 2)
+        (Math.abs(s.matchWidth - width) <= 5 && Math.abs(s.matchHeight - height) <= 5) ||
+        (Math.abs(s.matchWidth - height) <= 5 && Math.abs(s.matchHeight - width) <= 5)
       );
       if (sub) {
+        hasSubConfigMatched = true;
         if (sub.gutterHorizontal !== undefined) settings.gutterHorizontal = sub.gutterHorizontal;
         if (sub.gutterVertical !== undefined) settings.gutterVertical = sub.gutterVertical;
         if (sub.rows !== undefined) settings.rows = sub.rows;
@@ -371,9 +373,11 @@ function determineSmartSettings(
       settings.mode = ImpositionMode.StepAndRepeat;
     }
 
-    // [FIX] Keyword Defaulting: If keyword doesn't specify trim, default to ORIGINAL size
+    // [FIX] Keyword Defaulting: If keyword group doesn't specify trim, default to ORIGINAL size
     // This prevents 'leaking' settings from a previous job (e.g. A4 -> Ticket)
-    const hasTrimOverride = (matchedKeyword as any).trimWidth !== undefined || (matchedKeyword as any).subConfigs;
+    const topLevelTrimOverride = (matchedKeyword as any).trimWidth !== undefined;
+    const hasTrimOverride = topLevelTrimOverride || hasSubConfigMatched;
+
     if (!hasTrimOverride) {
       settings.trimWidth = width;
       settings.trimHeight = height;
@@ -393,7 +397,7 @@ function determineSmartSettings(
   else if (isBizCardLike(width, height)) fuzzySizeKey = '90x50';
 
   const categoryKey = isShortValue ? 'Short' : 'Long';
-  const learningKey = `smart_v361_${fuzzySizeKey}_${categoryKey}`; // v3.6.1 전용 키로 확장
+  const learningKey = `smart_v362_${fuzzySizeKey}_${categoryKey}`; // v3.6.2 전용 키로 확장
 
   /* [DISABLED] 2순위: 사용자 이전 내보내기 학습 이력 적용 (사용자 요청으로 잠시 중단)
   try {

@@ -28,7 +28,9 @@ export const calculateTotalSheets = (settings: JobSettings, pageCount: number): 
         } else if (settings.mode === ImpositionMode.SaddleStitch) {
             const paddedPages = Math.ceil(logicalTotalPages / 4) * 4;
             const spreadsPerSheet = Math.floor(itemsPerSheet / 2);
-            contentSheets = spreadsPerSheet > 0 ? Math.ceil(Math.ceil(paddedPages / 4) / spreadsPerSheet) * 2 : 1;
+            // [FIX] 복제(Copy) 모드일 경우 시트당 1개의 고유 스프레드만 소모하므로 계산식 조정
+            const effectiveSpreads = settings.saddleStitchCopy ? 1 : spreadsPerSheet;
+            contentSheets = effectiveSpreads > 0 ? Math.ceil(Math.ceil(paddedPages / 4) / effectiveSpreads) * 2 : 1;
 
         } else if (settings.mode === ImpositionMode.StepAndRepeat && settings.numbering?.enabled) {
             const totalItems = (settings.numbering?.endNumber || 0) - (settings.numbering?.startNumber || 0) + 1;

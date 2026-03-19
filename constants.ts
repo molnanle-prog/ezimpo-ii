@@ -10,16 +10,15 @@ export const SMART_KEYWORDS = [
   {
     keyword: '명함',
     mode: ImpositionMode.StepAndRepeat,
-    rows: 3,
-    cols: 8,
+    autoFlow: true, // 자동 계산 활성화
     paper: '46 4절',
-    enableAutoRotate: true,
-    description: '명함 전용 8x3 배열 및 사이즈별 자동 간격 적용 (도련 2mm, 오프셋 2mm)',
+    enableAutoRotate: false, // 명함은 수동 제어 선호
+    description: '명함 전용 8x3(추천) 또는 자동 최적 배열 (도련 2mm, 오프셋 2mm)',
     subConfigs: [
-      { matchWidth: 92, matchHeight: 52, trimWidth: 90, trimHeight: 50, contentRotation: 0, gutterHorizontal: 5, gutterVertical: 7, bleed: 2, cropMarkOffset: 2, rows: 3, cols: 8, stepAndRepeatRotateBackside: true },
-      { matchWidth: 52, matchHeight: 92, trimWidth: 90, trimHeight: 50, contentRotation: 90, gutterHorizontal: 5, gutterVertical: 7, bleed: 2, cropMarkOffset: 2, rows: 3, cols: 8, stepAndRepeatRotateBackside: true },
-      { matchWidth: 88, matchHeight: 54, trimWidth: 86, trimHeight: 52, contentRotation: 0, gutterHorizontal: 3, gutterVertical: 7, bleed: 2, cropMarkOffset: 2, rows: 3, cols: 8, stepAndRepeatRotateBackside: true },
-      { matchWidth: 54, matchHeight: 88, trimWidth: 86, trimHeight: 52, contentRotation: 90, gutterHorizontal: 3, gutterVertical: 7, bleed: 2, cropMarkOffset: 2, rows: 3, cols: 8, stepAndRepeatRotateBackside: true },
+      { matchWidth: 92, matchHeight: 52, trimWidth: 50, trimHeight: 90, contentRotation: 270, gutterHorizontal: 5, gutterVertical: 7, bleed: 2, cropMarkOffset: 2, rows: 3, cols: 8, stepAndRepeatRotateBackside: true },
+      { matchWidth: 52, matchHeight: 92, trimWidth: 50, trimHeight: 90, contentRotation: 0, gutterHorizontal: 5, gutterVertical: 7, bleed: 2, cropMarkOffset: 2, rows: 3, cols: 8, stepAndRepeatRotateBackside: true },
+      { matchWidth: 88, matchHeight: 54, trimWidth: 52, trimHeight: 86, contentRotation: 270, gutterHorizontal: 3, gutterVertical: 7, bleed: 2, cropMarkOffset: 2, rows: 3, cols: 8, stepAndRepeatRotateBackside: true },
+      { matchWidth: 54, matchHeight: 88, trimWidth: 52, trimHeight: 86, contentRotation: 0, gutterHorizontal: 3, gutterVertical: 7, bleed: 2, cropMarkOffset: 2, rows: 3, cols: 8, stepAndRepeatRotateBackside: true },
     ]
   },
   { keyword: '전단', mode: ImpositionMode.StepAndRepeat, rows: 1, cols: 2, paper: '46 4절', description: 'A4 전단 2합 배열' },

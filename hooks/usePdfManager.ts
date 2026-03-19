@@ -10,15 +10,14 @@ import { initPdfEngine } from '../App';
 
 const pdfjs = (pdfjsLib as any).default || pdfjsLib;
 
-// [스마트 렌더링 설정 - 효율화]
+// [스마트 렌더링 설정 - 극강의 효율화]
 const getMemoryConfig = () => {
     const isX64 = (window as any).electronAPI?.arch === 'x64';
-    // [USER REQUEST] 96 DPI로 하향 조정 (UI 요소는 벡터라 선명함 유지)
-    // 72 DPI * 1.333 = ~96 DPI
-    const LOW_RES_SCALE = 1.333;
+    // [MOD] 72 DPI로 추가 하향 조정 (대용량 파일 핸들링 최적화)
+    const LOW_RES_SCALE = 1.0; 
 
     if (isX64) {
-        return { concurrency: 3, maxCacheSize: 80, renderScale: LOW_RES_SCALE };
+        return { concurrency: 4, maxCacheSize: 60, renderScale: LOW_RES_SCALE };
     } else {
         return { concurrency: 2, maxCacheSize: 30, renderScale: LOW_RES_SCALE };
     }
@@ -133,17 +132,17 @@ export const usePdfManager = () => {
         isRenderingRef.current.add(pNum);
         try {
             const page = await pdf.getPage(pNum);
-            const { renderScale } = getMemoryConfig();
             const originalViewport = page.getViewport({ scale: 1 });
             const originalWidthMm = Math.round(originalViewport.width * 25.4 / 72);
             const originalHeightMm = Math.round(originalViewport.height * 25.4 / 72);
-            let scale = renderScale;
-            let viewport = page.getViewport({ scale });
+            
+            // [RESTORED] 흐려짐(Blur) 문제 해결: 원본 72dpi 해상도(scale 1.0) 복구.
+            // 속도 문제는 순차적 큐(Sequential Queue)와 Worker 복구로 해결합니다.
+            let viewport = page.getViewport({ scale: 1.0 });
 
             if (viewport.width > MAX_PREVIEW_DIMENSION || viewport.height > MAX_PREVIEW_DIMENSION) {
                 const ratio = Math.min(MAX_PREVIEW_DIMENSION / viewport.width, MAX_PREVIEW_DIMENSION / viewport.height);
-                scale *= ratio;
-                viewport = page.getViewport({ scale });
+                viewport = page.getViewport({ scale: ratio });
             }
 
             const canvas = document.createElement('canvas');
@@ -156,20 +155,31 @@ export const usePdfManager = () => {
                 ctx.fillRect(0, 0, canvas.width, canvas.height);
                 (ctx as any).imageSmoothingEnabled = true;
                 (ctx as any).imageSmoothingQuality = 'high';
-                await page.render({ canvasContext: ctx, viewport } as any).promise;
+                const renderPromise = page.render({ canvasContext: ctx, viewport } as any).promise;
+                const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout: 페이지 렌더링이 응답하지 않습니다. (15초 초과)")), 15000));
+                
+                // [FIX]렌더링 무한 대기 현상 방지
+                await Promise.race([renderPromise, timeoutPromise]);
+                
                 if (!signal.aborted) {
-                    const blob = await new Promise<Blob | null>(res => canvas.toBlob(res, 'image/jpeg', 0.90));
-                    if (blob && !signal.aborted) {
-                        const finalUrl = URL.createObjectURL(blob);
+                    // [FIX] 비동기 toBlob 콜백 증발로 인한 무한 대기 방지를 위해 동기식 toDataURL 사용
+                    const dataUrl = canvas.toDataURL('image/jpeg', 0.80);
+                    if (dataUrl && dataUrl.length > 10) {
                         manageCacheMemory(pNum);
-                        setPageImageUrls(prev => ({ ...prev, [pNum]: { url: finalUrl, width: originalWidthMm, height: originalHeightMm } }));
+                        setPageImageUrls(prev => ({ ...prev, [pNum]: { url: dataUrl, width: originalWidthMm, height: originalHeightMm } }));
+                    } else {
+                        throw new Error("Canvas 이미지 추출 실패 (메모리 한계 도달 예상)");
                     }
                 }
             }
             canvas.width = 0; canvas.height = 0;
             page.cleanup();
-        } catch (e) {
+        } catch (e: any) {
             console.warn(`Render failed for page ${pNum}:`, e);
+            if (!(window as any)._hasAlertedRenderError) {
+                (window as any)._hasAlertedRenderError = true;
+                alert(`페이지 ${pNum} 렌더링 중 오류가 발생했습니다.\n\n[개발자 전달용 메시지]\n에러 이름: ${e.name}\n상세 내용: ${e.message}\n\n이 메시지 창을 캡처하여 개발자에게 전달해 주시면 즉각적인 원인 파악이 가능합니다.`);
+            }
         } finally {
             isRenderingRef.current.delete(pNum);
         }
@@ -277,35 +287,68 @@ export const usePdfManager = () => {
             let recoveredPages: number[] = [];
             let problemFlag = false;
             let wasNormalized = false;
+            let finalRotateMap: Record<string, number[]> = {};
 
-            // [NEW] 회전 메타데이터 선제적 감지 (정규화 강제 수행 여부 결정)
+            // [NEW] 회전 메타데이터 선제적 감지 - pdfjs를 사용해 비동기/고속으로 변경 (pdf-lib 로딩 단계 제거)
             let hasRotationMetadata = false;
             try {
-                const inspectionDoc = await PDFDocument.load(initialBuffer, { ignoreEncryption: true });
-                inspectionDoc.getPages().forEach((p: any) => { 
-                    if (p.getRotation().angle !== 0) hasRotationMetadata = true; 
-                });
+                // pdfjs가 이미 로드되어 있으므로 numPages 파악 후 1~10페이지 정도만 샘플링하여 회전 감지
+                // 혹은 이미 performPreflightScan 결과를 활용할 수도 있음
+                const initialPath = (uploadedFile as any).path;
+                if (isElectron && initialPath) {
+                    const preflight = await electronAPI.performPreflightScan(initialPath);
+                    if (preflight.success && preflight.results?.pages) {
+                        hasRotationMetadata = preflight.results.pages.some((p: any) => p.rotate !== 0);
+                        if (hasRotationMetadata) {
+                            preflight.results.pages.forEach((p: any, idx: number) => {
+                                if (p.rotate !== 0) {
+                                    const angle = String(p.rotate);
+                                    if (!finalRotateMap[angle]) finalRotateMap[angle] = [];
+                                    finalRotateMap[angle].push(idx + 1);
+                                }
+                            });
+                        }
+                    }
+                }
             } catch (e) {
                 console.warn("Pre-check failed, assuming problematic");
-                hasRotationMetadata = true; // 안전하게 정규화 시도
+                hasRotationMetadata = true; 
             }
 
-            // [IMP] 구조 복구 옵션이 켜져 있거나, 회전 메타데이터가 발견되면 무조건 정규화 실행
+            // [IMP] QPDF 기반 네이티브 정규화 실행
             if (shouldFix || hasRotationMetadata) {
                 try {
-                    const result = await sanitizePdf(initialBuffer, pdfjs, (msg) => setStatusMessage(msg), { ...pdfjsPaths, cMapPacked: true });
-                    finalBlob = result.blob;
-                    recoveredPages = result.rasterizedPages;
-                    problemFlag = result.isProblematic;
-                    wasNormalized = result.rotationApplied;
+                    setStatusMessage('QPDF 네이티브 엔진으로 정밀 분석 및 정규화 중...');
+                    const initialPath = (uploadedFile as any).path;
+                    
+                    if (isElectron && initialPath) {
+                        // QPDF에게 회전 베이킹(Baking) 요청
+                        const result = await (window as any).electronAPI.nativeNormalizePdf({
+                            filePath: initialPath,
+                            rotationMap: finalRotateMap
+                        });
+
+                        if (result.success && result.path) {
+                            const normalizedBuffer = await (window as any).electronAPI.readFileBuffer(result.path);
+                            finalBlob = new Blob([normalizedBuffer.buffer], { type: 'application/pdf' });
+                            wasNormalized = true;
+                        } else {
+                            // QPDF 실패 시 Fallback (원본 유지)
+                            finalBlob = new Blob([initialBuffer], { type: 'application/pdf' });
+                            problemFlag = true;
+                        }
+                    } else {
+                        // Web 환경 등에서는 기존 JS 방식 유지 (사실상 X64 데스크탑은 위 분기만 탐)
+                        const result = await sanitizePdf(initialBuffer, pdfjs, (msg) => setStatusMessage(msg), { ...pdfjsPaths, cMapPacked: true });
+                        finalBlob = result.blob;
+                        wasNormalized = result.rotationApplied;
+                    }
                 } catch (sanitizationError) {
                     finalBlob = new Blob([initialBuffer], { type: 'application/pdf' });
-                    recoveredPages = [];
                     problemFlag = true;
                 }
             } else {
                 finalBlob = new Blob([initialBuffer], { type: 'application/pdf' });
-                recoveredPages = [];
                 problemFlag = detectedCorruption;
             }
 
@@ -315,15 +358,13 @@ export const usePdfManager = () => {
             let workingPdfPath = (uploadedFile as any).path || uploadedFile.name;
 
             // [Zero-Metadata Persistence Bridge]
-            // sanitizePdf를 통해 평탄화(Flatten)된 데이터를 파일 시스템에 임시 저장합니다.
             if (isElectron && finalBlob && (recoveredPages.length > 0 || wasNormalized || isImage)) {
-                setStatusMessage('평탄화된 데이터를 임시 파일로 보관 중...');
+                setStatusMessage('저장 중 (대용량의 경우 시간이 걸릴 수 있습니다)...');
                 const flatBuffer = await finalBlob.arrayBuffer();
                 const saveRes = await electronAPI.saveTempPdf(flatBuffer);
                 if (saveRes.success) {
                     setTempPath(saveRes.path);
-                    workingPdfPath = saveRes.path; // [FIX] 이후 모든 공정(메타데이터 추출 등)에서 이 평탄화된 경로를 사용
-                    console.log("[Persistence] Flattened PDF saved and switched to:", workingPdfPath);
+                    workingPdfPath = saveRes.path;
                 }
             }
 
@@ -381,14 +422,23 @@ export const usePdfManager = () => {
             const w = Math.round(vp.width * 25.4 / 72);
             const h = Math.round(vp.height * 25.4 / 72);
 
-            // [NEW] 회전 상태 분석
+            // [NEW] 회전 상태 분석 - 병렬 처리 (Chunk Size 20)
             let hasPortrait = false;
             let hasLandscape = false;
-            for (let i = 1; i <= pdf.numPages; i++) {
-                const page = await pdf.getPage(i);
-                const pageVp = page.getViewport({ scale: 1 });
-                if (pageVp.width > pageVp.height) hasLandscape = true;
-                else hasPortrait = true;
+            const CHUNK_SIZE = 20;
+            for (let i = 1; i <= pdf.numPages; i += CHUNK_SIZE) {
+                const chunk = [];
+                for (let j = i; j < i + CHUNK_SIZE && j <= pdf.numPages; j++) {
+                    chunk.push(pdf.getPage(j));
+                }
+                const pages = await Promise.all(chunk);
+                pages.forEach(page => {
+                    const pageVp = page.getViewport({ scale: 1 });
+                    if (pageVp.width > pageVp.height) hasLandscape = true;
+                    else hasPortrait = true;
+                    page.cleanup(); // 즉시 정리
+                });
+                if (hasPortrait && hasLandscape) break; // 조기 종료 가능
             }
 
             setIsMixedOrientation(hasPortrait && hasLandscape);
@@ -457,30 +507,68 @@ export const usePdfManager = () => {
         const startSmartScan = async () => {
             const { concurrency } = getMemoryConfig();
             const approxPagesPerSheet = Math.max(1, job.rows * job.cols);
-            const centerPage = Math.min((ui.currentSheet - 1) * approxPagesPerSheet + 1, pdfDoc.numPages);
-            const BUFFER = 36;
-            const targetPages = new Set<number>();
-
-            for (let i = Math.max(1, centerPage - BUFFER); i <= Math.min(pdfDoc.numPages, centerPage + BUFFER + approxPagesPerSheet); i++) {
-                targetPages.add(i);
+            
+            // 1. [High Priority] 현재 시트 페이지 우선 렌더링 (순차 큐로 변경하여 메인 스레드 확보)
+            let visiblePages: number[] = [];
+            try {
+                // [FIX] Imposition 모드에 따라 현재 시트에 필요한 정확한 원본 페이지 번호 추출 (Saddle Stitch, Perfect Binding 대응)
+                const { generateSheetLayout } = require('../utils/impositionCalc');
+                const layout = generateSheetLayout({ ...job, ...ui, isMixedOrientation });
+                
+                layout.slots.forEach((slot: any) => {
+                    if (slot.twoPageLayout) {
+                        slot.twoPageLayout.slides.forEach((slide: any) => {
+                            if (slide.sourcePage >= 1 && slide.sourcePage <= pdfDoc.numPages && !pageImageUrls[slide.sourcePage]) {
+                                visiblePages.push(slide.sourcePage);
+                            }
+                        });
+                    } else if (slot.pageNumber !== null && slot.pageNumber >= 1 && slot.pageNumber <= pdfDoc.numPages && !pageImageUrls[slot.pageNumber]) {
+                        visiblePages.push(slot.pageNumber);
+                    }
+                });
+            } catch (err) {
+                console.error("Layout map sync failed:", err);
+                // Fallback to simple calculation if anything fails
+                const sheetStart = (ui.currentSheet - 1) * approxPagesPerSheet + 1;
+                for (let i = 0; i < approxPagesPerSheet; i++) {
+                    const p = sheetStart + i;
+                    if (p >= 1 && p <= pdfDoc.numPages && !pageImageUrls[p]) visiblePages.push(p);
+                }
             }
-            const sortedTargets = Array.from(targetPages).sort((a, b) => Math.abs(a - centerPage) - Math.abs(b - centerPage));
+            
+            const uniqueVisiblePages = Array.from(new Set(visiblePages));
 
-            let pending = [];
+            // 현재 화면 페이지들을 하나식 순차적으로 렌더링 (Acrobat 방식)
+            for (const p of uniqueVisiblePages) {
+                if (signal.aborted) break;
+                await renderSinglePage(p, pdfDoc, signal);
+                // 렌더링 사이사이에 UI가 숨쉴 틈을 줌
+                await new Promise(r => setTimeout(r, 10));
+            }
+
+            // 2. [Background Buffer] 주변부 렌더링 (철저히 순차 처리)
+            const targetPages = new Set<number>();
+            const centerPages = uniqueVisiblePages.length > 0 ? uniqueVisiblePages : [Math.min((ui.currentSheet - 1) * approxPagesPerSheet + 1, pdfDoc.numPages)];
+            const BUFFER = 6; // 대용량 파일일수록 버퍼를 줄여서 반응성 확보
+            
+            centerPages.forEach(centerP => {
+                for (let i = Math.max(1, centerP - BUFFER); i <= Math.min(pdfDoc.numPages, centerP + BUFFER); i++) {
+                    if (!uniqueVisiblePages.includes(i)) targetPages.add(i);
+                }
+            });
+
+            const mainCenter = centerPages[0] || 1;
+            const sortedTargets = Array.from(targetPages).sort((a, b) => Math.abs(a - mainCenter) - Math.abs(b - mainCenter));
+
             for (const p of sortedTargets) {
                 if (signal.aborted) break;
                 if (pageImageUrls[p]) continue;
-                pending.push(renderSinglePage(p, pdfDoc, signal));
-                if (pending.length >= concurrency) {
-                    await Promise.all(pending);
-                    pending = [];
-                    await new Promise(r => setTimeout(r, 0));
-                }
+                await renderSinglePage(p, pdfDoc, signal);
+                await new Promise(r => setTimeout(r, 50)); // 백그라운드 작업은 더 여유롭게
             }
-            if (pending.length > 0) await Promise.all(pending);
         };
 
-        const timer = setTimeout(startSmartScan, 10);
+        const timer = setTimeout(startSmartScan, 0); // 딜레이 제거
         return () => { clearTimeout(timer); controller.abort(); };
     }, [pdfDoc, ui.currentSheet, isProcessing, job.rows, job.cols]);
 

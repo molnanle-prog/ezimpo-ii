@@ -451,8 +451,8 @@ ipcMain.handle('license-verify', async (event, { key, company, pin, userName, co
 });
 ipcMain.handle('license-check-status-and-version', async (event, { key }) => {
     // if (isDev && key === DEBUG_BYPASS_KEY) {
-    //     const currentVersion = app ? app.getVersion() : "3.6.1";
-    //     return { success: true, licenseValid: true, currentVersion, latestVersion: "3.6.1" };
+    //     const currentVersion = app ? app.getVersion() : "3.6.2";
+    //     return { success: true, licenseValid: true, currentVersion, latestVersion: "3.6.2" };
     // }
     return await licenseFactory.checkStatusAndVersion(key);
 });
@@ -1411,6 +1411,76 @@ ipcMain.handle('create-optimized-pdf', async (event, { filePath, dpi, quality, p
 
 ipcMain.handle('perform-preflight-scan', async (event, filePath) => {
     return await pdfInspector.scan(filePath);
+});
+
+// [NEW] QPDF 기반 초고속 네이티브 정규화 (페이지 회전 물리적 고정)
+ipcMain.handle('native-normalize-pdf', async (event, { filePath, rotationMap }) => {
+    const qpdfPath = resolveBinaryPath('qpdf.exe');
+    if (!qpdfPath) return { success: false, error: "QPDF 엔진을 찾을 수 없습니다." };
+
+    const safeInputPath = await ensureSafePath(filePath);
+    const outPath = path.join(TEMP_DIR, `native_norm_${Date.now()}.pdf`);
+    const cwd = path.dirname(qpdfPath);
+
+    return new Promise((resolve) => {
+        // [HARD FLATTENING] qpdf --empty --pages input.pdf 1-z -- out.pdf
+        // 이 방식은 새로운 PDF 컨테이너를 만들고 본문 페이지만 복사하기 때문에, 
+        // 기존의 잘못된 PageLabels, Metadata, StructTree 등을 완전히 제거합니다.
+        const args = ['--empty', '--pages', safeInputPath, '1-z', '--', '--decrypt', '--linearize', '--object-streams=disable'];
+        
+        if (rotationMap) {
+            Object.entries(rotationMap).forEach(([angle, pages]) => {
+                const angleNum = parseInt(angle);
+                if (angleNum !== 0 && Array.isArray(pages) && pages.length > 0) {
+                    // 페이지 회전을 물리적으로 0도로 중화
+                    args.push(`--rotate=-${angleNum}:${pages.join(',')}`);
+                }
+            });
+        }
+        
+        args.push(outPath);
+
+        console.log("[NativeNormalize] Running QPDF:", args.join(' '));
+        execFile(qpdfPath, args, { cwd }, async (error, stdout, stderr) => {
+            if (safeInputPath !== filePath) { try { fs.unlinkSync(safeInputPath); } catch (e) { } }
+            
+            if (error) {
+                console.error("[NativeNormalize] Failed:", stderr || error.message);
+                resolve({ success: false, error: stderr || error.message });
+            } else if (fs.existsSync(outPath)) {
+                // [DEEP METADATA STRIPPING: pdf-lib pass for UI rendering safety]
+                try {
+                    console.log("[NativeNormalize] Running Deep Metadata Stripping...");
+                    const qpdfBytes = await fs.promises.readFile(outPath);
+                    const { PDFDocument, PDFName } = require('pdf-lib');
+                    
+                    const doc = await PDFDocument.load(qpdfBytes, { ignoreEncryption: true });
+                    const catalog = doc.catalog;
+                    
+                    // 악성/무거운 메타데이터 딕셔너리 전면 파기 (pdf.js 프리징 차단)
+                    const junkKeys = ['StructTreeRoot', 'AcroForm', 'MarkInfo', 'Metadata', 'Outlines', 'OpenAction', 'PageLabels', 'Names', 'Threads', 'ViewerPreferences', 'OCProperties', 'PieceInfo'];
+                    
+                    junkKeys.forEach(k => catalog.delete(PDFName.of(k)));
+                    
+                    for (const page of doc.getPages()) {
+                        page.node.delete(PDFName.of('Annots'));
+                        page.node.delete(PDFName.of('StructParents'));
+                        page.node.delete(PDFName.of('PieceInfo'));
+                    }
+                    
+                    const cleanBytes = await doc.save({ useObjectStreams: false });
+                    await fs.promises.writeFile(outPath, cleanBytes);
+                    console.log("[NativeNormalize] Deep Stripping Successful.");
+                } catch (cleanErr) {
+                    console.error("[NativeNormalize] Deep Stripping Failed, continuing with QPDF output:", cleanErr);
+                }
+
+                resolve({ success: true, path: outPath });
+            } else {
+                resolve({ success: false, error: "출력 파일 생성 실패" });
+            }
+        });
+    });
 });
 
 ipcMain.on('window-minimize', () => mainWindow.minimize());

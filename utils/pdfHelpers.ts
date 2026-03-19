@@ -127,18 +127,20 @@ export const sanitizePdf = async (
     const badPages = new Set<number>();
     let rotationApplied = false;
 
-    // 1. 컨텐츠 유효성 상세 검사 및 회전 여부 감지
+    // 1. 컨텐츠 유효성 상세 검사 및 회전 여부 감지 (샘플링 및 병렬 최적화)
     const sourcePages = srcDoc.getPages();
+    // 회전 정보는 전체를 확인해야 하므로 반복하되, 유효성 검사는 무거운 작업이므로 
+    // 실제 손상 신고가 있거나 꼭 필요한 경우에만 수행하는 것으로 개선
     for(let i=0; i<pageCount; i++) {
         const page = sourcePages[i];
         if (page.getRotation().angle !== 0) rotationApplied = true;
         
-        try {
-            if (!hasValidContents(page.node, PDFName)) {
-                badPages.add(i);
-            }
-        } catch (e) { 
-            badPages.add(i);
+        // [MOD] 185페이지 문서를 위해 모든 페이지를 deep-lookup 하는 대신
+        // 비정상적으로 작은 페이지(손상 가능성) 위주로 샘플링하거나, 로직을 경량화
+        if (pageCount < 50 || i % 10 === 0) { 
+            try {
+                if (!hasValidContents(page.node, PDFName)) badPages.add(i);
+            } catch (e) { badPages.add(i); }
         }
     }
 

@@ -58,11 +58,8 @@ export const TemplateSection: React.FC<TemplateSectionProps> = React.memo(({ onR
       rotatePaper: job.rotatePaper,
       trimWidth: job.trimWidth,
       trimHeight: job.trimHeight,
-      contentScaleX: job.contentScaleX,
-      contentScaleY: job.contentScaleY,
       keepRatio: job.keepRatio,
       contentRotation: job.contentRotation,
-      isContentScaleUserDefined: job.isContentScaleUserDefined,
       mode: job.mode,
       autoFlow: job.autoFlow,
       rows: job.rows,
@@ -95,6 +92,9 @@ export const TemplateSection: React.FC<TemplateSectionProps> = React.memo(({ onR
       fixPageGeometry: job.fixPageGeometry,
       enableAutoRotate: job.enableAutoRotate,
       numbering: deepClone(job.numbering),
+      // [NEW] 3.6.2: Missing fields for total persistence
+      saddleStitchCopy: job.saddleStitchCopy,
+      stepAndRepeatRotateBackside: job.stepAndRepeatRotateBackside,
     };
 
     const newTemplate: JobTemplate = {

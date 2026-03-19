@@ -54,7 +54,11 @@ export const initPdfEngine = async () => {
     try {
       const result = await (window as any).electronAPI.getPdfjsPaths();
       if (result.success && result.workerSrc) {
-        paths = result;
+        // [FIX] 강제로 Vite가 번들링한 worker 사용. file:// 프로토콜에서의 CORS 문제 및 로딩 지연 방지.
+        paths = { 
+            ...result, 
+            workerSrc: pdfWorker 
+        };
       } else {
         throw new Error(result.error || "Failed to get PDF.js paths from main process.");
       }

@@ -35,7 +35,7 @@ const getAppVersion = () => {
         }
     } catch (e) { }
 
-    return "3.6.1"; // Default for this build
+    return "3.6.2"; // Default for this build
 };
 
 let machineIdCache = null; // [PERFORMANCE] In-memory cache for the machine ID
