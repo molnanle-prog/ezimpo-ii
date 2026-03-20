@@ -55,6 +55,15 @@ export const usePdfExport = (
                     throw new Error("Failed to save memory blob to temp path.");
                 }
             }
+            
+            // [DUAL-TRACK RESCUE OVERRIDE]
+            // 만약 화면 로딩용으로 PDFium Rescue 과정을 거쳤더라도,
+            // 실제 엔진 합성(Export)에는 컬러(CMYK/별색)가 보존된 '진짜 원본 에러 파일'을 넘깁니다. 
+            // (백엔드 C# 엔진은 통과할 가능성이 매우 높음)
+            if (isElectron && originalFile && (originalFile as any).isTrueOriginal && (originalFile as any).path) {
+                workingSourcePath = (originalFile as any).path;
+                console.log("[Dual-Track] Using True CMYK Original Source for Export:", workingSourcePath);
+            }
 
             // [Zero-Metadata] 정규화된 데이터를 기반으로 시각적 크기 정보만 추출합니다.
             setExportStatus('원본 파일 분석: 정규화된 크기 정보 추출 중...');

@@ -191,7 +191,7 @@ export const initialState: AppState = {
     twoPageBorderThickness: sticky.twoPageBorderThickness !== undefined ? sticky.twoPageBorderThickness : FACTORY_INITIAL_JOB.twoPageBorderThickness,
     twoPageBorderColor: sticky.twoPageBorderColor || FACTORY_INITIAL_JOB.twoPageBorderColor,
     pageNumbering: sticky.pageNumbering || FACTORY_INITIAL_JOB.pageNumbering,
-    blankPageConfig: sticky.blankPageConfig || FACTORY_INITIAL_JOB.blankPageConfig,
+    blankPageConfig: sticky.blankPageConfig ? { ...sticky.blankPageConfig, enabled: false } : FACTORY_INITIAL_JOB.blankPageConfig,
   },
   ui: {
     totalPageCount: 1,

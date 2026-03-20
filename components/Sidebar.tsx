@@ -13,7 +13,10 @@ import { MarksSection } from './sidebar/MarksSection';
 interface SidebarProps {
   onFileLoad: (file: File, isReplacement: boolean) => void;
   onReset: () => void;
+  onRescue: () => void;
   fileName: string | null;
+  isRescued: boolean;
+  isProblematic: boolean;
 }
 
 // 각 섹션의 고유 ID 정의
@@ -40,7 +43,7 @@ const DEFAULT_ORDER = [
 
 const STORAGE_KEY = 'ezimpo_sidebar_order_v1';
 
-export const Sidebar: React.FC<SidebarProps> = React.memo(({ onFileLoad, onReset, fileName }) => {
+export const Sidebar: React.FC<SidebarProps> = React.memo(({ onFileLoad, onReset, onRescue, fileName, isRescued, isProblematic }) => {
   const electronAPI = (window as any).electronAPI;
   const isX64 = electronAPI?.arch === 'x64';
 
@@ -135,7 +138,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({ onFileLoad, onReset
   const renderSection = (id: string) => {
     switch (id) {
       case SECTION_IDS.FILE:
-        return <FileSection onFileLoad={onFileLoad} onReset={onReset} fileName={fileName} />;
+        return <FileSection onFileLoad={onFileLoad} onReset={onReset} onRescue={onRescue} fileName={fileName} isRescued={isRescued} isProblematic={isProblematic} />;
       case SECTION_IDS.TEMPLATE:
         return <TemplateSection onReset={onReset} />;
       case SECTION_IDS.PAPER:

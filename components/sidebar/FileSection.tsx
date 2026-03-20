@@ -1,14 +1,18 @@
 import React, { useState } from 'react';
-import { FileText, RefreshCcw, Upload, FileUp } from 'lucide-react';
+import { FileText, RefreshCcw, Upload, FileUp, ShieldAlert } from 'lucide-react';
 
 interface FileSectionProps {
   onFileLoad: (file: File, isReplacement: boolean) => void;
   onReset: () => void;
+  onRescue: () => void;
   fileName: string | null;
+  isRescued: boolean;
+  isProblematic: boolean;
 }
 
-export const FileSection: React.FC<FileSectionProps> = ({ onFileLoad, onReset, fileName }) => {
+export const FileSection: React.FC<FileSectionProps> = ({ onFileLoad, onReset, onRescue, fileName, isRescued, isProblematic }) => {
   const [isDragOver, setIsDragOver] = useState(false);
+  const [showOptionalRescue, setShowOptionalRescue] = useState(false);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>, isReplacement: boolean) => {
     const file = e.target.files?.[0];
@@ -63,6 +67,40 @@ export const FileSection: React.FC<FileSectionProps> = ({ onFileLoad, onReset, f
                 <span className="hidden sm:inline">RESET</span>
               </button>
             </div>
+            {/* [ADAPTIVE UI] 문제가 있거나 이미 복구된 경우가 아니면 기본적으로 숨김 */}
+            {((isProblematic && !isRescued) || showOptionalRescue) ? (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRescue();
+                }}
+                className={`w-full py-[clamp(6px,1vh,12px)] border rounded-lg cursor-pointer transition-all flex flex-col items-center justify-center space-y-1 shadow-lg ${
+                    isProblematic 
+                        ? 'bg-blue-600 hover:bg-blue-500 border-blue-400 shadow-blue-900/40 animate-in zoom-in duration-300' 
+                        : 'bg-zinc-800 hover:bg-zinc-700 border-zinc-600 shadow-black/20'
+                }`}
+                title="Acrobat의 '다른 이름으로 저장' 효과: 파일 구조를 재구성하여 렌더링 오류를 해결합니다."
+              >
+                <div className="flex items-center space-x-1.5">
+                  <ShieldAlert size={14} className={isProblematic ? "text-white animate-pulse" : "text-zinc-400"} />
+                  <span className={`text-[clamp(10px,1.1vh,12px)] font-bold uppercase tracking-tighter ${isProblematic ? "text-white" : "text-zinc-300"}`}>
+                    인쇄 최적화 및 파일 복구
+                  </span>
+                </div>
+                <span className={`text-[9px] font-medium ${isProblematic ? "text-blue-100/60" : "text-zinc-500"}`}>
+                  Flatten / PDF-X 스타일 변환
+                </span>
+              </button>
+            ) : !isRescued && (
+               <div className="w-full flex justify-center mt-1">
+                  <button 
+                    onClick={(e) => { e.stopPropagation(); setShowOptionalRescue(true); }}
+                    className="text-[9px] text-zinc-600 hover:text-zinc-400 font-bold flex items-center space-x-1 py-1 px-2 rounded-md hover:bg-zinc-800/50 transition-all"
+                  >
+                     <span>파일에 문제가 있나요? (수동 복구)</span>
+                  </button>
+               </div>
+            )}
             <div
               onClick={() => document.getElementById('replacement-file-upload')?.click()}
               className="w-full py-[clamp(6px,1vh,12px)] bg-zinc-800/50 hover:bg-blue-600/20 border border-zinc-700 hover:border-blue-500/50 rounded-lg cursor-pointer transition-all flex flex-col items-center justify-center group/btn min-h-[clamp(30px,4vh,44px)]"

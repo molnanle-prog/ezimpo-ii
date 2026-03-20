@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect, useMemo } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { PreviewCanvas } from './components/PreviewCanvas';
@@ -11,8 +10,10 @@ import { ProcessingModal } from './components/ProcessingModal';
 import { SuccessToast } from './components/SuccessToast';
 import { ExportModal } from './components/ExportModal';
 import { PasswordModal } from './components/PasswordModal'; // [NEW]
+import { RescueModal } from './components/RescueModal'; // [NEW]
 import { DownloadModal } from './components/DownloadModal'; // [NEW]
 import { PreflightModal } from './components/PreflightModal'; // [NEW]
+import { FlattenProgressModal } from './components/FlattenProgressModal'; // [NEW]
 import { ImpositionMode } from './types';
 import { SettingsProvider, useSettings } from './state/AppContext';
 import { useLicense } from './hooks/useLicense';
@@ -246,9 +247,13 @@ const AppContent: React.FC = () => {
     originalFile, file, pdfDoc, rasterizedPages, pageImageUrls,
     isMixedOrientation, isAllRotated, isPartiallyRotated, // [NEW] Enhanced Rotation Status
     isProblematic, isDecrypted,
+    handleFlatten, // Added
+    flattenProgress, // Added
+    setFlattenProgress, // Added
     isProcessing: isPdfProcessing, statusMessage: pdfStatus,
-    handleFileLoad, handleReset, tempPath,
-    passwordRequest, respondToPasswordRequest
+    handleFileLoad, handleReset, handleForceRescue, tempPath, // handleDeepFix removed
+    passwordRequest, respondToPasswordRequest,
+    rescueRequest, respondToRescueRequest
   } = usePdfManager();
 
   const totalSheets = useMemo(() => calculateTotalSheets(job, pdfDoc ? job.sourcePageCount : 0), [job, pdfDoc, job.sourcePageCount]);
@@ -387,7 +392,20 @@ const AppContent: React.FC = () => {
           handleReset();
           preflight.resetResults();
         }}
-        fileName={originalFile?.name || null}
+        onRescue={handleFlatten}
+        fileName={job.fileName || null}
+        isRescued={!!(originalFile as any)?.isTrueOriginal}
+        isProblematic={isProblematic}
+      />
+
+      <FlattenProgressModal 
+        isOpen={flattenProgress.isOpen} 
+        current={flattenProgress.current} 
+        total={flattenProgress.total} 
+        stage={flattenProgress.stage}
+        error={flattenProgress.error}
+        savePath={flattenProgress.savePath}
+        onClose={() => setFlattenProgress(prev => ({ ...prev, isOpen: false }))}
       />
 
       <main className="flex-1 flex flex-col relative overflow-hidden">
@@ -469,6 +487,14 @@ const AppContent: React.FC = () => {
           isOpen={passwordRequest.isOpen}
           message={passwordRequest.message}
           onSubmit={respondToPasswordRequest}
+        />
+
+        {/* [NEW] Rescue Modal Implementation */}
+        <RescueModal
+          isOpen={rescueRequest.isOpen}
+          message={rescueRequest.message}
+          originalFileName={rescueRequest.originalFileName}
+          onSubmit={respondToRescueRequest}
         />
 
         {(showManual || showSystemModal) && (

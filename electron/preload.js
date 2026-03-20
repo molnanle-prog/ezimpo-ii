@@ -25,17 +25,22 @@ contextBridge.exposeInMainWorld('electronAPI', {
   sanitizePdf: (filePath) => ipcRenderer.invoke('sanitize-pdf', filePath),
   // [NEW] Decrypt PDF (with password support)
   decryptPdf: (filePath, password) => ipcRenderer.invoke('decrypt-pdf', filePath, password),
+  // [NEW] Robust Save-As Flattening Utility
+  showSaveDialog: (defaultName) => ipcRenderer.invoke('show-save-dialog', defaultName),
+  flattenPdf: (filePath, targetPath) => ipcRenderer.invoke('flatten-pdf', filePath, targetPath),
+  onFlattenProgress: (callback) => ipcRenderer.on('flatten-progress', (event, data) => callback(data)),
+  rescuePdfPage: (filePath, pageIndex) => ipcRenderer.invoke('rescue-pdf-page', filePath, pageIndex),
 
   readFileBuffer: (filePath) => ipcRenderer.invoke('read-file-buffer', filePath),
   saveTempPdf: (buffer) => ipcRenderer.invoke('save-temp-pdf', buffer),
   normalizePdfRotation: (filePath) => ipcRenderer.invoke('normalize-pdf-rotation', filePath),
-  flattenPdf: (filePath) => ipcRenderer.invoke('flatten-pdf', filePath),
   mergePdfChunks: (chunkPaths, originalFileName, options) => ipcRenderer.invoke('merge-pdf-chunks', chunkPaths, originalFileName, options),
 
   // [NEW] Native PDF Merge offloading to prevent Renderer OOM
   mergePdfsNative: (options) => ipcRenderer.invoke('merge-pdfs-native', options),
   onMergeProgress: (callback) => ipcRenderer.on('merge-progress', (_event, data) => callback(data)),
 
+  openPath: (filePath) => ipcRenderer.invoke('open-path', filePath),
   clearTempFiles: () => ipcRenderer.send('clear-temp-files'),
 
   // Optimize PDF (Rasterize/Downsample) for Export

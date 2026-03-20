@@ -785,6 +785,200 @@ ipcMain.handle('read-file-buffer', async (event, filePath) => {
     }
 });
 
+// [NEW] PDFium Rescue (Force Restore)
+// [NEW] 파일 저장 대화상자
+ipcMain.handle('show-save-dialog', async (event, defaultName) => {
+    const { filePath, canceled } = await dialog.showSaveDialog({
+        title: '변환된 파일 저장',
+        defaultPath: defaultName || 'fixed_file.pdf',
+        filters: [{ name: 'PDF Files', extensions: ['pdf'] }]
+    });
+    return { filePath, canceled };
+});
+
+ipcMain.handle('flatten-pdf', async (event, filePath, targetPath) => {
+    const webContents = event.sender;
+    const TEMP_ID = `flatten_${Date.now()}`;
+    const pageFiles = [];
+    const qpdfPath = resolveBinaryPath('qpdf.exe');
+
+    try {
+        const safePath = await ensureSafePath(filePath);
+        const repairPath = path.join(TEMP_DIR, `repair_${TEMP_ID}_base.pdf`);
+        let inputToProcess = safePath;
+
+        // 0. 초력(Aggressive Pre-Repair): 구조적 수동 재건
+        // QPDF의 --empty --pages 방식을 사용하면 손상된 헤더/크로스레퍼런스를 무시하고 유효한 페이지만 추출하여 새 파일을 만듭니다.
+        try {
+            webContents.send('flatten-progress', { current: 0, total: 100, stage: 'repairing' });
+            await new Promise((res, rej) => {
+                // --empty --pages 는 가장 강력한 수리 방식 중 하나입니다.
+                execFile(qpdfPath, ['--empty', '--pages', safePath, '1-z', '--', '--decrypt', '--linearize', repairPath], (err) => {
+                    if (err) return rej(err);
+                    res();
+                });
+            });
+            if (fs.existsSync(repairPath) && fs.statSync(repairPath).size > 0) {
+                inputToProcess = repairPath;
+                console.log("[Flatten] Pre-repair successful, using rebuilt PDF.");
+            }
+        } catch (repairErr) {
+            console.warn("[Flatten] Pre-repair failed, proceeding with original (might be partially readable):", repairErr.message);
+        }
+        
+        // 1. 페이지 수 확인
+        const pageCount = await new Promise((resolve, reject) => {
+            execFile(qpdfPath, ['--show-npages', inputToProcess], (err, stdout) => {
+                if (err) return reject(new Error("PDF 페이지 수를 읽을 수 없습니다. 파일이 심각하게 손상되었습니다."));
+                resolve(parseInt(stdout.trim()));
+            });
+        });
+
+        // 2. 각 페이지별 개별 렌더링 (PDFium)
+        for (let i = 1; i <= pageCount; i++) {
+            if (webContents.isDestroyed()) break;
+            webContents.send('flatten-progress', { current: i, total: pageCount, stage: 'rendering' });
+            
+            const pageOutputPath = path.join(TEMP_DIR, `${TEMP_ID}_p${i}.pdf`);
+            const res = await renderSinglePageToPdf(inputToProcess, i, pageOutputPath);
+            if (res.success) {
+                pageFiles.push(pageOutputPath);
+            } else {
+                throw new Error(`Page ${i} 처리 실패: ${res.error}`);
+            }
+        }
+
+        // 3. QPDF 병합
+        webContents.send('flatten-progress', { current: pageCount, total: pageCount, stage: 'merging' });
+        const finalOutputPath = targetPath || path.join(TEMP_DIR, `flattened_${Date.now()}.pdf`);
+        
+        await new Promise((resolve, reject) => {
+            // qpdf --empty --pages p1.pdf p2.pdf ... -- out.pdf
+            const args = ['--empty', '--pages', ...pageFiles, '--', finalOutputPath];
+            execFile(qpdfPath, args, (err) => {
+                if (err) return reject(err);
+                resolve();
+            });
+        });
+
+        // 4. 임시 페이지 파일 삭제
+        pageFiles.forEach(f => { try { fs.unlinkSync(f); } catch(e){} });
+        if (safePath !== filePath) { try { fs.unlinkSync(safePath); } catch(e){} }
+        if (repairPath && fs.existsSync(repairPath)) { try { fs.unlinkSync(repairPath); } catch(e){} }
+
+        return { success: true, path: finalOutputPath };
+    } catch (e) {
+        pageFiles.forEach(f => { try { fs.unlinkSync(f); } catch(e){} });
+        if (repairPath && fs.existsSync(repairPath)) { try { fs.unlinkSync(repairPath); } catch(e){} }
+        return { success: false, error: e.message };
+    }
+});
+
+// [Helper] 단일 페이지 PDFium 렌더링 함수 분리 (안정성 강화)
+async function renderSinglePageToPdf(inputPath, pageIndex, outputPath) {
+    const qpdfPath = resolveBinaryPath('qpdf.exe');
+    const tempExtractPath = outputPath.replace('.pdf', '_extract.pdf');
+    
+    return new Promise(async (resolve) => {
+        try {
+            // 1. QPDF로 해당 페이지만 단독 추출 (1-page PDF 생성)
+            // 이를 통해 Chromium이 전체 파일의 오류 때문에 뒤쪽 페이지를 못 읽는 문제를 방지합니다.
+            await new Promise((res, rej) => {
+                execFile(qpdfPath, ['--empty', '--pages', inputPath, String(pageIndex), '--', tempExtractPath], (err) => {
+                    if (err) return rej(err);
+                    res();
+                });
+            });
+
+            const hiddenWin = new BrowserWindow({
+                show: false,
+                width: 1200, height: 1600,
+                webPreferences: { plugins: true }
+            });
+            
+            // 2. 단독 추출된 1페이지짜리 파일을 로드
+            const url = `file://${tempExtractPath.replace(/\\/g, '/')}#toolbar=0&navpanes=0&scrollbar=0&view=FitH`;
+            hiddenWin.loadURL(url);
+            
+            // 복잡한 파일 대응을 위해 2.5초 대기
+            setTimeout(async () => {
+                try {
+                    if (hiddenWin.isDestroyed()) return;
+                    // 이제 문서가 1페이지뿐이므로 pageRanges는 항상 '1'입니다.
+                    const pdfBuffer = await hiddenWin.webContents.printToPDF({
+                        pageRanges: '1',
+                        printBackground: true,
+                        margins: { marginType: 'none' }
+                    });
+                    fs.writeFileSync(outputPath, pdfBuffer);
+                    hiddenWin.destroy();
+                    
+                    // 추출용 임시 파일 삭제
+                    try { fs.unlinkSync(tempExtractPath); } catch(e){}
+                    
+                    resolve({ success: true });
+                } catch (e) {
+                    if (tempExtractPath) { try { fs.unlinkSync(tempExtractPath); } catch(e){} }
+                    if (!hiddenWin.isDestroyed()) hiddenWin.destroy();
+                    resolve({ success: false, error: e.message });
+                }
+            }, 2500);
+        } catch (e) {
+            if (tempExtractPath && fs.existsSync(tempExtractPath)) { try { fs.unlinkSync(tempExtractPath); } catch(e){} }
+            resolve({ success: false, error: `페이지 추출 실패: ${e.message}` });
+        }
+    });
+}
+
+ipcMain.handle('rescue-pdf-page', async (event, filePath, pageIndex) => {
+    const qpdfPath = resolveBinaryPath('qpdf.exe');
+    const TEMP_EXTRACT = path.join(TEMP_DIR, `rescue_extract_${Date.now()}.pdf`);
+    
+    try {
+        const safePath = await ensureSafePath(filePath);
+        
+        // 1. QPDF로 해당 페이지만 단독 추출
+        await new Promise((res, rej) => {
+            execFile(qpdfPath, ['--empty', '--pages', safePath, String(pageIndex), '--', TEMP_EXTRACT], (err) => {
+                if (err) return rej(err);
+                res();
+            });
+        });
+
+        const win = new BrowserWindow({ show: false, width: 1200, height: 1600, webPreferences: { plugins: true } });
+        await win.loadURL(`file://${TEMP_EXTRACT.replace(/\\/g, '/')}#toolbar=0&navpanes=0&scrollbar=0`);
+        
+        const result = await new Promise((resolve) => {
+            setTimeout(async () => {
+                try {
+                    if (win.isDestroyed()) return resolve({ success: false, error: "Window destroyed" });
+                    
+                    const pdfBuffer = await win.webContents.printToPDF({
+                        printBackground: true,
+                        margins: { marginType: 'none' },
+                        pageRanges: '1'
+                    });
+                    
+                    win.destroy();
+                    resolve({ success: true, buffer: pdfBuffer });
+                } catch (e) {
+                    if (!win.isDestroyed()) win.destroy();
+                    resolve({ success: false, error: e.message });
+                }
+            }, 3000); 
+        });
+
+        // 청소
+        try { fs.unlinkSync(TEMP_EXTRACT); } catch(e){}
+        if (safePath !== filePath) { try { fs.unlinkSync(safePath); } catch(e){} }
+
+        return result;
+    } catch (e) { 
+        if (fs.existsSync(TEMP_EXTRACT)) { try { fs.unlinkSync(TEMP_EXTRACT); } catch(e){} }
+        return { success: false, error: e.message }; 
+    }
+});
+
 ipcMain.handle('scan-target-directory', async () => { foundFilesMap.clear(); if (fs.existsSync(TARGET_ROOT)) { scanDirectoryRecursively(TARGET_ROOT); return { success: true, count: foundFilesMap.size, root: TARGET_ROOT }; } return { success: false, error: 'Target directory not found' }; });
 
 ipcMain.handle('scan-user-fonts', async () => {
@@ -942,6 +1136,18 @@ ipcMain.handle('fix-pdf', async (event, filePath) => {
             resolve({ success: true, path: error ? filePath : outPath });
         });
     });
+});
+ipcMain.handle('open-path', async (event, filePath) => {
+    try {
+        const { shell } = require('electron');
+        if (fs.existsSync(filePath)) {
+            shell.showItemInFolder(filePath);
+            return { success: true };
+        }
+        return { success: false, error: 'File not found' };
+    } catch (e) {
+        return { success: false, error: e.message };
+    }
 });
 ipcMain.handle('decrypt-pdf', async (event, filePath, password = '') => {
     const qpdfPath = resolveBinaryPath('qpdf.exe');
@@ -1219,139 +1425,7 @@ ipcMain.handle('merge-pdfs-native', async (event, options) => {
     }
 });
 
-// [SMART HYBRID FLATTEN]
-// - 회전 없는 페이지: Vector Copy
-// - 회전 있는 페이지: 300 DPI Rasterization (Visual Normalization)
-ipcMain.handle('flatten-pdf', async (event, filePath) => {
-    try {
-        const outPath = path.join(TEMP_DIR, `smart_flat_${Date.now()}_${path.basename(filePath)}`);
-        const pdfBytes = await fs.promises.readFile(filePath);
-        const srcDoc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
-
-        const pageCount = srcDoc.getPageCount();
-        const pages = srcDoc.getPages();
-        const pagesToRasterize = []; // 1-based indices for rasterizer
-
-        // 1. 회전 여부 스캔
-        for (let i = 0; i < pageCount; i++) {
-            const rot = pages[i].getRotation().angle % 360;
-            if (rot !== 0) {
-                pagesToRasterize.push(i + 1); // PDF.js uses 1-based
-            }
-        }
-
-        // [CASE A] 회전된 페이지가 하나도 없음 -> 원본 유지 (벡터)
-        if (pagesToRasterize.length === 0) {
-            console.log("[Smart Flatten] No rotation detected. Preserving original vectors.");
-            // 단순히 원본 반환 (이미 보정된 상태라면)
-            // 혹시 모르니 copyPages로 한번 정제
-            const finalDoc = await PDFDocument.create();
-            const copiedPages = await finalDoc.copyPages(srcDoc, srcDoc.getPageIndices());
-            copiedPages.forEach(p => finalDoc.addPage(p));
-            const savedBytes = await finalDoc.save({ useObjectStreams: false });
-            await fs.promises.writeFile(outPath, savedBytes);
-            return { success: true, path: outPath };
-        }
-
-        // [CASE B] 전체 페이지가 회전됨 -> 전체 300 DPI 변환 (createOptimizedPdf 호출)
-        if (pagesToRasterize.length === pageCount) {
-            console.log("[Smart Flatten] All pages rotated. Forcing full 300DPI optimization.");
-            // UI에 알릴 수 있다면 좋겠지만, 여기서는 처리만 함 (UI쪽에서 toast 표시)
-            // 내부적으로 createOptimizedPdf 로직 수행
-            const jobId = Date.now().toString();
-            rasterizerWindow.webContents.send('start-optimization-bulk', { jobId, pdfPath: filePath, dpi: 300, quality: 0.85, tempDir: TEMP_DIR });
-
-            const result = await new Promise((resolve) => {
-                const handler = (event, res) => resolve(res);
-                ipcMain.once(`optimization-complete-${jobId}`, handler);
-            });
-
-            if (result.success && result.chunkPaths.length > 0) {
-                // 병합
-                // result.chunkPaths는 객체 배열이 아니라 경로 배열일 수 있음 (createOptimizedPdf 로직상)
-                // rasterizer 수정본은 객체 {pageIndex, path}를 반환하도록 수정했으므로 호환성 체크 필요
-                // 여기서는 단순히 경로 배열로 추출해서 mergePdfFiles 사용
-                const paths = result.chunkPaths.map(c => (typeof c === 'string' ? c : c.path));
-                await mergePdfFiles(paths, outPath);
-                return { success: true, path: outPath, warning: "ALL_ROTATED" };
-            } else {
-                throw new Error("Full rasterization failed: " + result.error);
-            }
-        }
-
-        // [CASE C] 하이브리드 (일부 페이지만 변환)
-        console.log(`[Smart Flatten] Hybrid Mode: Rasterizing ${pagesToRasterize.length} pages.`);
-        const jobId = Date.now().toString();
-
-        // 1. 필요한 페이지만 래스터화 요청
-        rasterizerWindow.webContents.send('start-optimization-bulk', {
-            jobId,
-            pdfPath: filePath,
-            dpi: 300,
-            quality: 0.85,
-            tempDir: TEMP_DIR,
-            pagesToProcess: pagesToRasterize
-        });
-
-        const result = await new Promise((resolve) => {
-            const handler = (event, res) => resolve(res);
-            ipcMain.once(`optimization-complete-${jobId}`, handler);
-        });
-
-        if (!result.success) throw new Error("Partial rasterization failed: " + result.error);
-
-        // 2. 청크 맵 생성 (pageIndex -> path)
-        const rasterMap = new Map(); // 1-based index -> chunk path
-        result.chunkPaths.forEach(item => {
-            rasterMap.set(item.pageIndex, item.path);
-        });
-
-        // 3. 최종 병합 (Merge)
-        // pdf-lib를 사용하여 벡터 페이지와 이미지 페이지(청크)를 합칩니다.
-        const finalDoc = await PDFDocument.create();
-
-        // 벡터 페이지 복사 준비
-        const vectorIndices = [];
-        for (let i = 0; i < pageCount; i++) {
-            if (!rasterMap.has(i + 1)) vectorIndices.push(i);
-        }
-
-        // 원본에서 벡터 페이지들 한 번에 복사 (성능 최적화)
-        let vectorPages = [];
-        if (vectorIndices.length > 0) {
-            vectorPages = await finalDoc.copyPages(srcDoc, vectorIndices);
-        }
-
-        let vecPtr = 0;
-
-        for (let i = 0; i < pageCount; i++) {
-            const pageNum = i + 1;
-            if (rasterMap.has(pageNum)) {
-                // 래스터화된 청크(이미지) 로드
-                const chunkPath = rasterMap.get(pageNum);
-                const chunkBytes = await fs.promises.readFile(chunkPath);
-                const chunkDoc = await PDFDocument.load(chunkBytes);
-                const [chunkPage] = await finalDoc.copyPages(chunkDoc, [0]);
-                finalDoc.addPage(chunkPage);
-            } else {
-                // 벡터 페이지 추가
-                if (vecPtr < vectorPages.length) {
-                    finalDoc.addPage(vectorPages[vecPtr]);
-                    vecPtr++;
-                }
-            }
-        }
-
-        const savedBytes = await finalDoc.save({ useObjectStreams: false });
-        await fs.promises.writeFile(outPath, savedBytes);
-
-        return { success: true, path: outPath, warning: "PARTIAL_ROTATED" };
-
-    } catch (e) {
-        console.error(`[Smart Flatten] Failed: ${e.message}`);
-        return { success: false, error: e.message, path: filePath };
-    }
-});
+// [End of Smart Hybrid Flatten Cleanup]
 
 ipcMain.handle('sanitize-pdf', async (event, filePath) => {
     try {

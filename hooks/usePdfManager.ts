@@ -48,6 +48,13 @@ export const usePdfManager = () => {
         resolve: ((value: string | null) => void) | null;
     }>({ isOpen: false, message: '', resolve: null });
 
+    const [rescueRequest, setRescueRequest] = useState<{
+        isOpen: boolean;
+        message: string;
+        originalFileName: string;
+        resolve: ((value: boolean) => void) | null;
+    }>({ isOpen: false, message: '', originalFileName: '', resolve: null });
+
     const accessHistory = useRef<number[]>([]);
     const isRenderingRef = useRef<Set<number>>(new Set());
     const renderAbortControllerRef = useRef<AbortController | null>(null);
@@ -68,6 +75,17 @@ export const usePdfManager = () => {
             passwordRequest.resolve(password);
         }
         setPasswordRequest({ isOpen: false, message: '', resolve: null });
+    };
+
+    const askRescue = (message: string, originalFileName: string): Promise<boolean> => {
+        return new Promise((resolve) => {
+            setRescueRequest({ isOpen: true, message, originalFileName, resolve });
+        });
+    };
+
+    const respondToRescueRequest = (confirm: boolean) => {
+        if (rescueRequest.resolve) rescueRequest.resolve(confirm);
+        setRescueRequest(prev => ({ ...prev, isOpen: false, resolve: null }));
     };
 
     useEffect(() => {
@@ -96,6 +114,16 @@ export const usePdfManager = () => {
         setIsDecrypted(false);
         if (docUrlRef.current && docUrlRef.current.startsWith('blob:')) URL.revokeObjectURL(docUrlRef.current);
         docUrlRef.current = null;
+        
+        // Reset global alert flags
+        (window as any)._hasAlertedRenderError = false;
+        (window as any)._hasPromptedRenderRescue = false;
+        
+        // Modal reset
+        if (passwordRequest.resolve) passwordRequest.resolve(null);
+        if (rescueRequest.resolve) rescueRequest.resolve(false);
+        setPasswordRequest({ isOpen: false, message: '', resolve: null });
+        setRescueRequest({ isOpen: false, message: '', originalFileName: '', resolve: null });
     };
 
     const handleReset = () => {
@@ -125,74 +153,149 @@ export const usePdfManager = () => {
     };
 
     const renderSinglePage = async (pNum: number, pdf: PDFDocumentProxy, signal: AbortSignal) => {
-        if (signal.aborted) return;
+        if (signal?.aborted) return;
         if (pageImageUrls[pNum]) { manageCacheMemory(pNum); return; }
         if (isRenderingRef.current.has(pNum)) return;
 
         isRenderingRef.current.add(pNum);
+        let currentCanvas: HTMLCanvasElement | null = null;
+        let originalWidthMm = 0;
+        let originalHeightMm = 0;
+
         try {
             const page = await pdf.getPage(pNum);
-            const originalViewport = page.getViewport({ scale: 1 });
-            const originalWidthMm = Math.round(originalViewport.width * 25.4 / 72);
-            const originalHeightMm = Math.round(originalViewport.height * 25.4 / 72);
-            
-            // [RESTORED] 흐려짐(Blur) 문제 해결: 원본 72dpi 해상도(scale 1.0) 복구.
-            // 속도 문제는 순차적 큐(Sequential Queue)와 Worker 복구로 해결합니다.
-            let viewport = page.getViewport({ scale: 1.0 });
+            const originalVp = page.getViewport({ scale: 1 });
+            originalWidthMm = (originalVp.width / 72) * 25.4;
+            originalHeightMm = (originalVp.height / 72) * 25.4;
 
-            if (viewport.width > MAX_PREVIEW_DIMENSION || viewport.height > MAX_PREVIEW_DIMENSION) {
-                const ratio = Math.min(MAX_PREVIEW_DIMENSION / viewport.width, MAX_PREVIEW_DIMENSION / viewport.height);
+            // [RESTORED] 원본 72dpi 해상도(scale 1.0) 기준 렌더링.
+            // 너무 크면 스케일 조정 (MAX_PREVIEW_DIMENSION: 4096 등)
+            let viewport = page.getViewport({ scale: 1.0 });
+            if (viewport.width > 4096 || viewport.height > 4096) {
+                const ratio = Math.min(4096 / viewport.width, 4096 / viewport.height);
                 viewport = page.getViewport({ scale: ratio });
             }
-
+            
             const canvas = document.createElement('canvas');
+            currentCanvas = canvas;
             canvas.width = viewport.width;
             canvas.height = viewport.height;
-            const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
+            const ctx = canvas.getContext('2d', { alpha: false });
+            if (!ctx) throw new Error("Canvas Context 생성 실패");
 
-            if (ctx) {
-                ctx.fillStyle = '#ffffff';
-                ctx.fillRect(0, 0, canvas.width, canvas.height);
-                (ctx as any).imageSmoothingEnabled = true;
-                (ctx as any).imageSmoothingQuality = 'high';
-                const renderPromise = page.render({ canvasContext: ctx, viewport } as any).promise;
-                const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout: 페이지 렌더링이 응답하지 않습니다. (15초 초과)")), 15000));
-                
-                // [FIX]렌더링 무한 대기 현상 방지
-                await Promise.race([renderPromise, timeoutPromise]);
-                
-                if (!signal.aborted) {
-                    // [FIX] 비동기 toBlob 콜백 증발로 인한 무한 대기 방지를 위해 동기식 toDataURL 사용
-                    const dataUrl = canvas.toDataURL('image/jpeg', 0.80);
-                    if (dataUrl && dataUrl.length > 10) {
-                        manageCacheMemory(pNum);
-                        setPageImageUrls(prev => ({ ...prev, [pNum]: { url: dataUrl, width: originalWidthMm, height: originalHeightMm } }));
-                    } else {
-                        throw new Error("Canvas 이미지 추출 실패 (메모리 한계 도달 예상)");
-                    }
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            (ctx as any).imageSmoothingEnabled = true;
+            (ctx as any).imageSmoothingQuality = 'high';
+            
+            const renderPromise = page.render({ canvasContext: ctx, viewport } as any).promise;
+            const timeoutPromise = new Promise((_, reject) => 
+                setTimeout(() => reject(new Error("Timeout: 페이지 렌더링이 응답하지 않습니다. (7초 초과)")), 7000)
+            );
+            
+            await Promise.race([renderPromise, timeoutPromise]);
+            
+            if (!signal?.aborted) {
+                const dataUrl = canvas.toDataURL('image/jpeg', 0.80);
+                if (dataUrl && dataUrl.length > 10) {
+                    manageCacheMemory(pNum);
+                    setPageImageUrls(prev => ({ 
+                        ...prev, 
+                        [pNum]: { url: dataUrl, width: originalWidthMm, height: originalHeightMm } 
+                    }));
+                } else {
+                    throw new Error("Canvas 이미지 추출 실패");
                 }
             }
             canvas.width = 0; canvas.height = 0;
             page.cleanup();
         } catch (e: any) {
             console.warn(`Render failed for page ${pNum}:`, e);
-            if (!(window as any)._hasAlertedRenderError) {
-                (window as any)._hasAlertedRenderError = true;
-                alert(`페이지 ${pNum} 렌더링 중 오류가 발생했습니다.\n\n[개발자 전달용 메시지]\n에러 이름: ${e.name}\n상세 내용: ${e.message}\n\n이 메시지 창을 캡처하여 개발자에게 전달해 주시면 즉각적인 원인 파악이 가능합니다.`);
+            const electronAPI = (window as any).electronAPI;
+            
+            if (electronAPI && originalFile && (originalFile as any).path) {
+                // [HYBRID RESCUE] 특정 페이지만 PDFium으로 긴급 복구 시도
+                if (!(originalFile as any).isTrueOriginal && !signal?.aborted) {
+                    try {
+                        console.log(`[Rescue] Attempting single-page hybrid rescue for P.${pNum}...`);
+                        const res = await electronAPI.rescuePdfPage((originalFile as any).path, pNum);
+                        if (res.success && res.buffer) {
+                             const rescuedDoc = await pdfjs.getDocument({ 
+                                 data: res.buffer,
+                                 cMapUrl: pdfjs.GlobalWorkerOptions.cMapUrl,
+                                 cMapPacked: true,
+                                 standardFontDataUrl: pdfjs.GlobalWorkerOptions.standardFontDataUrl
+                             }).promise;
+                             const rescuedPage = await rescuedDoc.getPage(1);
+                             const rVp = rescuedPage.getViewport({ scale: 2.0 });
+                             
+                             const rCanvas = document.createElement('canvas');
+                             rCanvas.width = rVp.width; rCanvas.height = rVp.height;
+                             const rCtx = rCanvas.getContext('2d', { alpha: false });
+                             if (rCtx) {
+                                 rCtx.fillStyle = '#ffffff';
+                                 rCtx.fillRect(0, 0, rCanvas.width, rCanvas.height);
+                                 await rescuedPage.render({ canvasContext: rCtx, viewport: rVp }).promise;
+                                 const rDataUrl = rCanvas.toDataURL('image/jpeg', 0.85);
+                                 
+                                 setPageImageUrls(prev => ({ 
+                                     ...prev, 
+                                     [pNum]: { url: rDataUrl, width: originalWidthMm || 210, height: originalHeightMm || 297 } 
+                                 }));
+                                 console.log(`[Rescue] Successfully recovered P.${pNum} via PDFium Hybrid Track.`);
+                                 return;
+                             }
+                        }
+                    } catch (resErr) {
+                        console.warn(`[Rescue] Single-page hybrid rescue failed for P.${pNum}`, resErr);
+                    }
+                }
+
+                if ((originalFile as any).isTrueOriginal) {
+                    if (!(window as any)._hasAlertedRenderError) {
+                        (window as any)._hasAlertedRenderError = true;
+                        alert(`페이지 ${pNum} 렌더링 중 오류가 발생했습니다.\n이미 복원된 파일이므로 더 이상 복구할 수 없습니다.`);
+                    }
+                    return;
+                }
+                
+                if (!(window as any)._hasPromptedRenderRescue && !signal?.aborted) {
+                    (window as any)._hasPromptedRenderRescue = true;
+                    askRescue(
+                        `특정 페이지(P.${pNum})의 화면 렌더링에 실패했습니다. (폰트/데이터 결함)\n\n내장 웹 엔진(PDFium)을 통해 화면 표시용으로 파일을 강제로 세탁(Flattening) 하시겠습니까?\n\n※ 화면을 보며 작업하셔도, 실제 인쇄(내보내기)는 원래의 '원본 파일(CMYK)'로 안전하게 조립됩니다!`,
+                        originalFile.name
+                    ).then(async (doRescue) => {
+                        if (doRescue) {
+                            handleFlatten();
+                        }
+                    });
+                }
+            } else {
+                if (!(window as any)._hasAlertedRenderError) {
+                    (window as any)._hasAlertedRenderError = true;
+                    alert(`페이지 ${pNum} 렌더링 중 오류가 발생했습니다.\n\n[개발자 전달용 메시지]\n에러 이름: ${e.name}\n상세 내용: ${e.message}`);
+                }
             }
         } finally {
+            if (currentCanvas) { currentCanvas.width = 0; currentCanvas.height = 0; }
             isRenderingRef.current.delete(pNum);
         }
     };
 
-    const handleFileLoad = async (uploadedFile: File, isReplacement: boolean) => {
+    const handleFileLoad = async (uploadedFile: File, isReplacement: boolean, trueOriginalFile?: File) => {
         const pdfjsPaths = await initPdfEngine();
         cleanupResources();
         setFile(null);
         setPdfDoc(null);
         setIsProcessing(true);
         setStatusMessage('초기 구조 분석 중...');
-        setOriginalFile(uploadedFile);
+        
+        // [DUAL-TRACK] Preserve original CMYK file
+        if (trueOriginalFile) {
+            Object.defineProperty(trueOriginalFile, 'isTrueOriginal', { value: true, writable: true });
+        }
+        setOriginalFile(trueOriginalFile || uploadedFile);
+        
         lastReadErrorRef.current = null;
 
         const electronAPI = (window as any).electronAPI;
@@ -349,11 +452,22 @@ export const usePdfManager = () => {
                 }
             } else {
                 finalBlob = new Blob([initialBuffer], { type: 'application/pdf' });
-                problemFlag = detectedCorruption;
+                let detectedCorruption = false;
+                if (isElectron && !isImage) {
+                    try {
+                        const checkResult = await electronAPI.checkPdf((uploadedFile as any).path);
+                        if (checkResult && checkResult.needsRepair) {
+                            detectedCorruption = true;
+                            console.warn("[PdfManager] Structural issues detected in PDF.");
+                        }
+                    } catch (checkErr) {
+                        console.warn("[PdfManager] Preflight check error:", checkErr);
+                    }
+                }
+                setIsProblematic(problemFlag || detectedCorruption);
             }
 
             setRasterizedPages(recoveredPages);
-            setIsProblematic(problemFlag);
 
             let workingPdfPath = (uploadedFile as any).path || uploadedFile.name;
 
@@ -471,15 +585,19 @@ export const usePdfManager = () => {
 
             setFile(finalBlob);
             setPdfDoc(pdf);
+            setOriginalFile(trueOriginalFile || uploadedFile);
             if (finalBlob) docUrlRef.current = URL.createObjectURL(finalBlob);
 
         } catch (e: any) {
+            let shouldReset = true;
             if (e.name === "ActionCancelled") {
                 console.log("[PdfManager] Operation cancelled by user.");
             } else {
                 console.error("[PdfManager] Load Error:", e);
                 let friendlyMsg = e.message;
                 const lastError = lastReadErrorRef.current as string | null;
+                const uploadedPath = (uploadedFile as any).path;
+
                 if (lastError) {
                     if (lastError.includes('EBUSY') || lastError.includes('PERMISSION_DENIED')) {
                         friendlyMsg = "파일이 다른 프로그램(PDF 뷰어 등)에서 열려 있거나 접근이 차단되었습니다. 다른 프로그램을 모두 닫고 다시 시도해 주세요.";
@@ -489,12 +607,33 @@ export const usePdfManager = () => {
                         friendlyMsg += `\n(시스템 상세 오류: ${lastError})`;
                     }
                 }
-                alert(`로드 실패: ${friendlyMsg}`);
+
+                // [NEW] Rescue Logic Fallback (Dual-Track)
+                if (isElectron && uploadedPath && !friendlyMsg.includes('비밀번호') && !friendlyMsg.includes('열려 있거나')) {
+                    setIsProcessing(false); // Prompt를 위해 Loading 잠시 해제
+                    const doRescue = await askRescue(
+                        "이 PDF 문서 구조에 복잡한 오류가 있어 일반적인 방식으로 로딩할 수 없습니다.\n내장 PDFium 엔진을 통해 화면 표시용으로 강제 복원(Flattening) 하시겠습니까?\n\n※ '예'를 눌러 화면을 보며 작업하셔도, 최종 내보내기 시에는 원래의 '원본 파일(CMYK)'로 안전하게 인쇄물이 생성됩니다!",
+                        uploadedFile.name
+                    );
+
+                    if (doRescue) {
+                        handleFlatten();
+                    } else {
+                        // User cancelled rescue or it failed
+                        setIsProcessing(true); // reset back for finally block
+                    }
+                }
+                
+                if (shouldReset) alert(`로드 실패: ${friendlyMsg}`);
             }
-            handleReset();
+            if (shouldReset) handleReset();
         } finally {
             setIsProcessing(false); setStatusMessage('');
         }
+    };
+
+    const handleForceRescue = async () => {
+        handleFlatten();
     };
 
     useEffect(() => {
@@ -505,13 +644,11 @@ export const usePdfManager = () => {
         const signal = controller.signal;
 
         const startSmartScan = async () => {
-            const { concurrency } = getMemoryConfig();
             const approxPagesPerSheet = Math.max(1, job.rows * job.cols);
             
-            // 1. [High Priority] 현재 시트 페이지 우선 렌더링 (순차 큐로 변경하여 메인 스레드 확보)
+            // 1. [High Priority] 현재 시트 페이지 우선 렌더링
             let visiblePages: number[] = [];
             try {
-                // [FIX] Imposition 모드에 따라 현재 시트에 필요한 정확한 원본 페이지 번호 추출 (Saddle Stitch, Perfect Binding 대응)
                 const { generateSheetLayout } = require('../utils/impositionCalc');
                 const layout = generateSheetLayout({ ...job, ...ui, isMixedOrientation });
                 
@@ -528,7 +665,6 @@ export const usePdfManager = () => {
                 });
             } catch (err) {
                 console.error("Layout map sync failed:", err);
-                // Fallback to simple calculation if anything fails
                 const sheetStart = (ui.currentSheet - 1) * approxPagesPerSheet + 1;
                 for (let i = 0; i < approxPagesPerSheet; i++) {
                     const p = sheetStart + i;
@@ -538,18 +674,16 @@ export const usePdfManager = () => {
             
             const uniqueVisiblePages = Array.from(new Set(visiblePages));
 
-            // 현재 화면 페이지들을 하나식 순차적으로 렌더링 (Acrobat 방식)
             for (const p of uniqueVisiblePages) {
                 if (signal.aborted) break;
                 await renderSinglePage(p, pdfDoc, signal);
-                // 렌더링 사이사이에 UI가 숨쉴 틈을 줌
                 await new Promise(r => setTimeout(r, 10));
             }
 
-            // 2. [Background Buffer] 주변부 렌더링 (철저히 순차 처리)
+            // 2. [Background Buffer] 주변부 렌더링
             const targetPages = new Set<number>();
             const centerPages = uniqueVisiblePages.length > 0 ? uniqueVisiblePages : [Math.min((ui.currentSheet - 1) * approxPagesPerSheet + 1, pdfDoc.numPages)];
-            const BUFFER = 6; // 대용량 파일일수록 버퍼를 줄여서 반응성 확보
+            const BUFFER = 6;
             
             centerPages.forEach(centerP => {
                 for (let i = Math.max(1, centerP - BUFFER); i <= Math.min(pdfDoc.numPages, centerP + BUFFER); i++) {
@@ -564,18 +698,89 @@ export const usePdfManager = () => {
                 if (signal.aborted) break;
                 if (pageImageUrls[p]) continue;
                 await renderSinglePage(p, pdfDoc, signal);
-                await new Promise(r => setTimeout(r, 50)); // 백그라운드 작업은 더 여유롭게
+                await new Promise(r => setTimeout(r, 50));
             }
         };
 
-        const timer = setTimeout(startSmartScan, 0); // 딜레이 제거
+        const timer = setTimeout(startSmartScan, 0);
         return () => { clearTimeout(timer); controller.abort(); };
-    }, [pdfDoc, ui.currentSheet, isProcessing, job.rows, job.cols]);
+    }, [pdfDoc, ui.currentSheet, isProcessing, job.rows, job.cols, pageImageUrls]);
+
+    const [flattenProgress, setFlattenProgress] = useState({ 
+        isOpen: false, current: 0, total: 0, stage: 'rendering' as 'rendering' | 'merging' | 'completed' | 'error', error: '', savePath: ''
+    });
+
+    useEffect(() => {
+        const electronAPI = (window as any).electronAPI;
+        if (electronAPI && electronAPI.onFlattenProgress) {
+            electronAPI.onFlattenProgress((data: any) => {
+                setFlattenProgress(prev => ({ ...prev, ...data }));
+            });
+        }
+    }, []);
+
+    const handleFlatten = async () => {
+        const electronAPI = (window as any).electronAPI;
+        if (!electronAPI || !electronAPI.flattenPdf) {
+          alert("오류: PDF 처리 엔진(Electron API)이 아직 활성화되지 않았거나 구버전입니다. 프로그램을 완전히 종료 후 다시 시작해주세요.");
+          return;
+        }
+
+        const originalPath = (originalFile as any)?.path || job.filePath;
+        const activeFileName = (originalFile as any)?.name || job.fileName || "document.pdf";
+
+        if (!originalPath) {
+          alert("오류: 현재 불러온 파일의 경로 정보를 찾을 수 없습니다. 파일을 다시 한 번 드래그해서 넣어주세요.");
+          return;
+        }
+        
+        const cleanName = activeFileName.replace(/\.pdf$/i, '');
+        const defaultSaveName = `${cleanName}_PDF_X로_변환됨.pdf`;
+
+        // 원본과 같은 폴더를 기본값으로 제안 (경로 구분자 \ 또는 / 대응)
+        const lastSlashIndex = Math.max(originalPath.lastIndexOf('\\'), originalPath.lastIndexOf('/'));
+        const originalDir = lastSlashIndex !== -1 ? originalPath.substring(0, lastSlashIndex + 1) : '';
+        const defaultSavePath = originalDir + defaultSaveName;
+
+        // 1. 저장 위치 먼저 묻기
+        const { filePath, canceled } = await electronAPI.showSaveDialog(defaultSavePath);
+        if (canceled || !filePath) return;
+
+        setFlattenProgress({ isOpen: true, current: 0, total: 0, stage: 'rendering', error: '', savePath: '' });
+        try {
+            // 2. 변환 실행
+            const res = await electronAPI.flattenPdf(originalPath, filePath);
+            if (res.success && res.path) {
+                // [FIX] 성공 시 경로 저장 및 상태 업데이트 (모달 유지)
+                setFlattenProgress(prev => ({ 
+                    ...prev, 
+                    stage: 'completed', 
+                    savePath: res.path 
+                }));
+                
+                // 3. 새 파일 개체 생성 (자동 로드용)
+                const baseName = filePath.split(/[\\/]/).pop() || "fixed.pdf";
+                const newName = `[PDF_X로 변환됨] ${baseName}`;
+                const newFile = new File([""], newName, { type: "application/pdf" });
+                Object.defineProperty(newFile, 'path', { value: res.path });
+                
+                // 4. 리로드 (모달은 열어둔 채로 백그라운드 로드)
+                await handleFileLoad(newFile, true, originalFile || undefined);
+            } else {
+                setFlattenProgress(prev => ({ ...prev, stage: 'error', error: res.error }));
+            }
+        } catch (e: any) {
+            setFlattenProgress(prev => ({ ...prev, stage: 'error', error: e.message }));
+        }
+    };
 
     return {
         originalFile, file, tempPath, pdfDoc, rasterizedPages, pageImageUrls,
-        isMixedOrientation, isAllRotated, isPartiallyRotated, // [EXPORT]
-        isProcessing, statusMessage, handleFileLoad, handleReset, isProblematic, isDecrypted,
-        passwordRequest, respondToPasswordRequest
+        isMixedOrientation, isAllRotated, isPartiallyRotated, 
+        isProcessing, statusMessage, handleFileLoad, handleReset, handleForceRescue, handleFlatten, 
+        flattenProgress, setFlattenProgress,
+        isProblematic, isDecrypted,
+        passwordRequest, respondToPasswordRequest,
+        rescueRequest, respondToRescueRequest
     };
 };
