@@ -56,14 +56,15 @@ export const usePdfExport = (
                 }
             }
             
-            // [DUAL-TRACK RESCUE OVERRIDE]
-            // 만약 화면 로딩용으로 PDFium Rescue 과정을 거쳤더라도,
-            // 실제 엔진 합성(Export)에는 컬러(CMYK/별색)가 보존된 '진짜 원본 에러 파일'을 넘깁니다. 
-            // (백엔드 C# 엔진은 통과할 가능성이 매우 높음)
+            // [DUAL-TRACK RESCUE OVERRIDE] - REMOVED TO ENSURE PREVIEW PARITY
+            // 만약 화면 로딩용으로 PDFium Rescue 과정을 거쳤다면, 
+            // 이제는 해당 복원된 파일을 그대로 내보내기에 사용하여 미리보기와 100% 일치하도록 합니다.
+            /*
             if (isElectron && originalFile && (originalFile as any).isTrueOriginal && (originalFile as any).path) {
                 workingSourcePath = (originalFile as any).path;
                 console.log("[Dual-Track] Using True CMYK Original Source for Export:", workingSourcePath);
             }
+            */
 
             // [Zero-Metadata] 정규화된 데이터를 기반으로 시각적 크기 정보만 추출합니다.
             setExportStatus('원본 파일 분석: 정규화된 크기 정보 추출 중...');

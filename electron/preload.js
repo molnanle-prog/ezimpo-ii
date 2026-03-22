@@ -27,7 +27,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   decryptPdf: (filePath, password) => ipcRenderer.invoke('decrypt-pdf', filePath, password),
   // [NEW] Robust Save-As Flattening Utility
   showSaveDialog: (defaultName) => ipcRenderer.invoke('show-save-dialog', defaultName),
-  flattenPdf: (filePath, targetPath) => ipcRenderer.invoke('flatten-pdf', filePath, targetPath),
+  imageToPdfStart: (targetPath) => ipcRenderer.invoke('image-to-pdf-start', targetPath),
+  imageToPdfAdd: (sessionId, imgData) => ipcRenderer.invoke('image-to-pdf-add', sessionId, imgData),
+  imageToPdfFinalize: (sessionId) => ipcRenderer.invoke('image-to-pdf-finalize', sessionId),
   onFlattenProgress: (callback) => ipcRenderer.on('flatten-progress', (event, data) => callback(data)),
   rescuePdfPage: (filePath, pageIndex) => ipcRenderer.invoke('rescue-pdf-page', filePath, pageIndex),
 

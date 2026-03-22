@@ -301,10 +301,15 @@ export const usePdfManager = () => {
         const electronAPI = (window as any).electronAPI;
         const isElectron = !!electronAPI;
         const shouldFix = job.fixPageGeometry;
-        let detectedCorruption = false;
-
-        try {
+        
+           try {
             let initialBuffer: ArrayBuffer | null = null;
+            let finalBlob: Blob | null = null;
+            let workingPdfPath: string = (uploadedFile as any).path || uploadedFile.name;
+            let recoveredPages: number[] = [];
+            let problemFlag = false;
+            let wasNormalized = false;
+            let detectedCorruption = false;
 
             // [NEW] 이미지 파일인 경우 PDF로 가상 변환
             const isImage = uploadedFile.type.startsWith('image/') || /\.(jpg|jpeg|png|webp)$/i.test(uploadedFile.name);
@@ -313,166 +318,156 @@ export const usePdfManager = () => {
                 setStatusMessage('이미지를 PDF로 변환하는 중...');
                 const pdfBytes = await convertImageToPdf(uploadedFile);
                 initialBuffer = pdfBytes.buffer as ArrayBuffer;
+                finalBlob = new Blob([initialBuffer], { type: 'application/pdf' });
             } else if (isElectron && (uploadedFile as any).path) {
                 const filePath = (uploadedFile as any).path;
                 let pathForSanitization = filePath;
 
-                setStatusMessage('1단계: 파일 무결성 및 암호화 진단...');
-                const checkResult = await electronAPI.checkPdf(filePath);
-
-                if (checkResult.needsRepair) {
-                    detectedCorruption = true;
-                    if (shouldFix) {
-                        setStatusMessage('오류 발견: 구조 자동 복구 실행 중...');
-                        const fixResult = await electronAPI.fixPdf(filePath);
-                        if (!fixResult.success) console.warn("Fix failed");
-                        else pathForSanitization = fixResult.path;
-                    }
-                }
-
-                setStatusMessage('보안 설정 확인 중...');
-                let decryptRes = await electronAPI.decryptPdf(pathForSanitization, '');
-
-                if (!decryptRes.success) {
-                    if (decryptRes.error === 'ENGINE_NOT_FOUND') {
-                        throw new Error(decryptRes.message || "PDF 처리 엔진을 찾을 수 없습니다.");
-                    }
-
-                    const userPass = await askPassword("이 파일은 암호화되어 있습니다.\n비밀번호를 입력해주세요.");
-                    if (userPass) {
-                        setStatusMessage('입력된 비밀번호로 해제 시도 중...');
-                        decryptRes = await electronAPI.decryptPdf(pathForSanitization, userPass);
+                // [OPTIMIZATION] 만약 이미 '복원된' 파일(Dual-Track의 UI용 파일)이라면 모든 검사를 생략합니다.
+                if (trueOriginalFile) {
+                    console.log("[PdfManager] Auto-loading 'Rescued' UI file:", filePath);
+                    setStatusMessage('복원된 데이터 로드 중...');
+                    const readResult = await electronAPI.readFileBuffer(filePath);
+                    if (readResult.success) {
+                        initialBuffer = readResult.buffer;
+                        setTempPath(filePath);
+                        if (initialBuffer) {
+                            finalBlob = new Blob([initialBuffer], { type: 'application/pdf' });
+                        }
+                        workingPdfPath = filePath;
+                        console.log("[PdfManager] Bypass all normalization for rescued file.");
                     } else {
-                        const err = new Error("비밀번호 입력이 취소되었습니다.");
-                        err.name = "ActionCancelled";
-                        throw err;
-                    }
-                }
-
-                if (decryptRes.success && decryptRes.decrypted) {
-                    pathForSanitization = decryptRes.path;
-                    setIsDecrypted(true);
-                }
-
-                if (shouldFix) {
-                    setStatusMessage('2단계: 데이터 스트림 교정 (Sanitize)...');
-                    const result = await electronAPI.sanitizePdf(pathForSanitization);
-                    if (result.success) {
-                        setTempPath(result.tempPath);
-                        const readResult = await electronAPI.readFileBuffer(result.tempPath);
-                        if (readResult.success) initialBuffer = readResult.buffer;
-                        else (lastReadErrorRef.current as any) = readResult.error;
-                    } else {
-                        (lastReadErrorRef.current as any) = result.error;
-                        const readResult = await electronAPI.readFileBuffer(pathForSanitization);
-                        if (readResult.success) initialBuffer = readResult.buffer;
-                        else (lastReadErrorRef.current as any) = readResult.error;
+                        throw new Error(`파일 읽기 실패: ${readResult.error}`);
                     }
                 } else {
-                    const readResult = await electronAPI.readFileBuffer(pathForSanitization);
-                    if (readResult.success) initialBuffer = readResult.buffer;
-                    else (lastReadErrorRef.current as any) = readResult.error;
-                    setTempPath(pathForSanitization);
-                }
+                    setStatusMessage('1단계: 파일 무결성 및 암호화 진단...');
+                    const checkResult = await electronAPI.checkPdf(filePath);
 
-            } else {
-                setStatusMessage('웹 전용 데이터 버퍼링 중...');
-                initialBuffer = await uploadedFile.arrayBuffer();
-            }
-
-            if (!initialBuffer) {
-                const errMsg = (isElectron && lastReadErrorRef.current) ? `데이터 생성 실패 (${lastReadErrorRef.current})` : "데이터 생성 실패";
-                throw new Error(errMsg);
-            }
-
-            setStatusMessage('3단계: 페이지 정밀 검사...');
-            let finalBlob: Blob;
-            let recoveredPages: number[] = [];
-            let problemFlag = false;
-            let wasNormalized = false;
-            let finalRotateMap: Record<string, number[]> = {};
-
-            // [NEW] 회전 메타데이터 선제적 감지 - pdfjs를 사용해 비동기/고속으로 변경 (pdf-lib 로딩 단계 제거)
-            let hasRotationMetadata = false;
-            try {
-                // pdfjs가 이미 로드되어 있으므로 numPages 파악 후 1~10페이지 정도만 샘플링하여 회전 감지
-                // 혹은 이미 performPreflightScan 결과를 활용할 수도 있음
-                const initialPath = (uploadedFile as any).path;
-                if (isElectron && initialPath) {
-                    const preflight = await electronAPI.performPreflightScan(initialPath);
-                    if (preflight.success && preflight.results?.pages) {
-                        hasRotationMetadata = preflight.results.pages.some((p: any) => p.rotate !== 0);
-                        if (hasRotationMetadata) {
-                            preflight.results.pages.forEach((p: any, idx: number) => {
-                                if (p.rotate !== 0) {
-                                    const angle = String(p.rotate);
-                                    if (!finalRotateMap[angle]) finalRotateMap[angle] = [];
-                                    finalRotateMap[angle].push(idx + 1);
-                                }
-                            });
+                    if (checkResult.needsRepair) {
+                        detectedCorruption = true;
+                        if (shouldFix) {
+                            setStatusMessage('오류 발견: 구조 자동 복구 실행 중...');
+                            const fixResult = await electronAPI.fixPdf(filePath);
+                            if (!fixResult.success) console.warn("Fix failed");
+                            else pathForSanitization = fixResult.path;
                         }
                     }
-                }
-            } catch (e) {
-                console.warn("Pre-check failed, assuming problematic");
-                hasRotationMetadata = true; 
-            }
 
-            // [IMP] QPDF 기반 네이티브 정규화 실행
-            if (shouldFix || hasRotationMetadata) {
-                try {
-                    setStatusMessage('QPDF 네이티브 엔진으로 정밀 분석 및 정규화 중...');
-                    const initialPath = (uploadedFile as any).path;
-                    
-                    if (isElectron && initialPath) {
-                        // QPDF에게 회전 베이킹(Baking) 요청
-                        const result = await (window as any).electronAPI.nativeNormalizePdf({
-                            filePath: initialPath,
-                            rotationMap: finalRotateMap
-                        });
+                    setStatusMessage('보안 설정 확인 중...');
+                    let decryptRes = await electronAPI.decryptPdf(pathForSanitization, '');
 
-                        if (result.success && result.path) {
-                            const normalizedBuffer = await (window as any).electronAPI.readFileBuffer(result.path);
-                            finalBlob = new Blob([normalizedBuffer.buffer], { type: 'application/pdf' });
-                            wasNormalized = true;
+                    if (!decryptRes.success) {
+                        if (decryptRes.error === 'ENGINE_NOT_FOUND') {
+                            throw new Error(decryptRes.message || "PDF 처리 엔진을 찾을 수 없습니다.");
+                        }
+
+                        const userPass = await askPassword("이 파일은 암호화되어 있습니다.\n비밀번호를 입력해주세요.");
+                        if (userPass) {
+                            setStatusMessage('입력된 비밀번호로 해제 시도 중...');
+                            decryptRes = await electronAPI.decryptPdf(pathForSanitization, userPass);
                         } else {
-                            // QPDF 실패 시 Fallback (원본 유지)
+                            const err = new Error("비밀번호 입력이 취소되었습니다.");
+                            err.name = "ActionCancelled";
+                            throw err;
+                        }
+                    }
+
+                    if (decryptRes.success && decryptRes.decrypted) {
+                        pathForSanitization = decryptRes.path;
+                        setIsDecrypted(true);
+                    }
+
+                    if (shouldFix) {
+                        setStatusMessage('2단계: 데이터 스트림 교정 (Sanitize)...');
+                        const result = await electronAPI.sanitizePdf(pathForSanitization);
+                        if (result.success) {
+                            setTempPath(result.tempPath);
+                            const readResult = await electronAPI.readFileBuffer(result.tempPath);
+                            if (readResult.success) initialBuffer = readResult.buffer;
+                            else lastReadErrorRef.current = readResult.error;
+                        } else {
+                            lastReadErrorRef.current = result.error;
+                            const readResult = await electronAPI.readFileBuffer(pathForSanitization);
+                            if (readResult.success) initialBuffer = readResult.buffer;
+                            else lastReadErrorRef.current = readResult.error;
+                        }
+                    } else {
+                        const readResult = await electronAPI.readFileBuffer(pathForSanitization);
+                        if (readResult.success) initialBuffer = readResult.buffer;
+                        else lastReadErrorRef.current = readResult.error;
+                        setTempPath(pathForSanitization);
+                    }
+
+                    if (!initialBuffer) {
+                        const errMsg = (isElectron && lastReadErrorRef.current) ? `데이터 생성 실패 (${lastReadErrorRef.current})` : "데이터 생성 실패";
+                        throw new Error(errMsg);
+                    }
+
+                    setStatusMessage('3단계: 페이지 정밀 검사...');
+                    let finalRotateMap: Record<string, number[]> = {};
+                    let hasRotationMetadata = false;
+
+                    try {
+                        const preflight = await electronAPI.performPreflightScan(pathForSanitization);
+                        if (preflight.success && preflight.results?.pages) {
+                            hasRotationMetadata = preflight.results.pages.some((p: any) => p.rotate !== 0);
+                            if (hasRotationMetadata) {
+                                preflight.results.pages.forEach((p: any, idx: number) => {
+                                    if (p.rotate !== 0) {
+                                        const angle = String(p.rotate);
+                                        if (!finalRotateMap[angle]) finalRotateMap[angle] = [];
+                                        finalRotateMap[angle].push(idx + 1);
+                                    }
+                                });
+                            }
+                        }
+                    } catch (e) {
+                        console.warn("Pre-check failed, assuming problematic");
+                        hasRotationMetadata = true; 
+                    }
+
+                    if (shouldFix || hasRotationMetadata) {
+                        try {
+                            setStatusMessage('QPDF 네이티브 엔진으로 정밀 분석 및 정규화 중...');
+                            const result = await electronAPI.nativeNormalizePdf({
+                                filePath: pathForSanitization,
+                                rotationMap: finalRotateMap
+                            });
+
+                            if (result.success && result.path) {
+                                const normalizedBuffer = await (window as any).electronAPI.readFileBuffer(result.path);
+                                finalBlob = new Blob([normalizedBuffer.buffer], { type: 'application/pdf' });
+                                workingPdfPath = result.path;
+                                wasNormalized = true;
+                            } else {
+                                finalBlob = new Blob([initialBuffer], { type: 'application/pdf' });
+                                workingPdfPath = pathForSanitization;
+                                problemFlag = true;
+                            }
+                        } catch (sanitizationError) {
                             finalBlob = new Blob([initialBuffer], { type: 'application/pdf' });
+                            workingPdfPath = pathForSanitization;
                             problemFlag = true;
                         }
                     } else {
-                        // Web 환경 등에서는 기존 JS 방식 유지 (사실상 X64 데스크탑은 위 분기만 탐)
-                        const result = await sanitizePdf(initialBuffer, pdfjs, (msg) => setStatusMessage(msg), { ...pdfjsPaths, cMapPacked: true });
-                        finalBlob = result.blob;
-                        wasNormalized = result.rotationApplied;
+                        finalBlob = new Blob([initialBuffer], { type: 'application/pdf' });
+                        workingPdfPath = pathForSanitization;
                     }
-                } catch (sanitizationError) {
-                    finalBlob = new Blob([initialBuffer], { type: 'application/pdf' });
-                    problemFlag = true;
                 }
             } else {
+                setStatusMessage('웹 전용 데이터 버퍼링 중...');
+                initialBuffer = await uploadedFile.arrayBuffer();
                 finalBlob = new Blob([initialBuffer], { type: 'application/pdf' });
-                let detectedCorruption = false;
-                if (isElectron && !isImage) {
-                    try {
-                        const checkResult = await electronAPI.checkPdf((uploadedFile as any).path);
-                        if (checkResult && checkResult.needsRepair) {
-                            detectedCorruption = true;
-                            console.warn("[PdfManager] Structural issues detected in PDF.");
-                        }
-                    } catch (checkErr) {
-                        console.warn("[PdfManager] Preflight check error:", checkErr);
-                    }
-                }
-                setIsProblematic(problemFlag || detectedCorruption);
+                workingPdfPath = uploadedFile.name;
             }
 
-            setRasterizedPages(recoveredPages);
+            if (!finalBlob) throw new Error("PDF 로딩 데이터 생성 실패");
 
-            let workingPdfPath = (uploadedFile as any).path || uploadedFile.name;
+            setRasterizedPages(recoveredPages);
+            setIsProblematic(problemFlag || detectedCorruption);
 
             // [Zero-Metadata Persistence Bridge]
-            if (isElectron && finalBlob && (recoveredPages.length > 0 || wasNormalized || isImage)) {
+            if (isElectron && (recoveredPages.length > 0 || wasNormalized || isImage)) {
                 setStatusMessage('저장 중 (대용량의 경우 시간이 걸릴 수 있습니다)...');
                 const flatBuffer = await finalBlob.arrayBuffer();
                 const saveRes = await electronAPI.saveTempPdf(flatBuffer);
@@ -482,61 +477,54 @@ export const usePdfManager = () => {
                 }
             }
 
-            // [Zero-Metadata] 메타데이터 추출 및 무결성 검사
-            let remotePageCount = 0;
-            if (isElectron) {
-                const preflight = await electronAPI.performPreflightScan(workingPdfPath);
-                remotePageCount = (preflight.success && preflight.results && preflight.results.summary) 
-                    ? preflight.results.summary.pageCount 
-                    : 0;
-            }
-
             setStatusMessage('고화질 렌더링 엔진 초기화...');
 
-            let pdf: PDFDocumentProxy;
-            const loadPdf = async (pwd?: string) => {
-                const freshBuffer = await finalBlob.arrayBuffer();
-                return await pdfjs.getDocument({
-                    data: new Uint8Array(freshBuffer),
-                    password: pwd,
-                    disableRange: true, disableStream: true,
-                    cMapUrl: pdfjsPaths.cMapUrl, cMapPacked: true,
-                    standardFontDataUrl: pdfjsPaths.standardFontDataUrl,
-                }).promise;
-            };
-
-            try {
-                pdf = await loadPdf();
-            } catch (e: any) {
-                if (e.name === 'PasswordException' || e.message.includes('No password given') || e.message.includes('Incorrect Password')) {
-                    const userPass = await askPassword("PDF 뷰어 로드 중 암호가 필요합니다.\n비밀번호를 입력해주세요:");
-                    if (userPass) {
-                        try {
-                            pdf = await loadPdf(userPass);
-                            setIsDecrypted(true);
-                        } catch (retryE: any) {
-                            if (retryE.name === 'PasswordException' || retryE.message.includes('Incorrect Password')) {
-                                throw new Error("비밀번호가 일치하지 않습니다.");
+            const pdf: PDFDocumentProxy = await (async () => {
+                const freshBuffer = await finalBlob!.arrayBuffer();
+                let loadedPdf: PDFDocumentProxy;
+                try {
+                    loadedPdf = await pdfjs.getDocument({
+                        data: new Uint8Array(freshBuffer),
+                        disableRange: true, disableStream: true,
+                        cMapUrl: pdfjsPaths.cMapUrl, cMapPacked: true,
+                        standardFontDataUrl: pdfjsPaths.standardFontDataUrl,
+                    }).promise;
+                } catch (e: any) {
+                    if (e.name === 'PasswordException' || e.message.includes('No password given') || e.message.includes('Incorrect Password')) {
+                        const userPass = await askPassword("PDF 뷰어 로드 중 암호가 필요합니다.\n비밀번호를 입력해주세요:");
+                        if (userPass) {
+                            try {
+                                loadedPdf = await pdfjs.getDocument({
+                                    data: new Uint8Array(freshBuffer),
+                                    password: userPass,
+                                    disableRange: true, disableStream: true,
+                                    cMapUrl: pdfjsPaths.cMapUrl, cMapPacked: true,
+                                    standardFontDataUrl: pdfjsPaths.standardFontDataUrl,
+                                }).promise;
+                                setIsDecrypted(true);
+                            } catch (retryE: any) {
+                                if (retryE.name === 'PasswordException' || retryE.message.includes('Incorrect Password')) {
+                                    throw new Error("비밀번호가 일치하지 않습니다.");
+                                }
+                                throw retryE;
                             }
-                            throw retryE;
+                        } else {
+                            const err = new Error("비밀번호 입력이 취소되었습니다.");
+                            err.name = "ActionCancelled";
+                            throw err;
                         }
                     } else {
-                        const err = new Error("비밀번호 입력이 취소되었습니다.");
-                        err.name = "ActionCancelled";
-                        throw err;
+                        throw e;
                     }
-                } else {
-                    throw e;
                 }
-            }
+                return loadedPdf;
+            })();
 
             const page1 = await pdf.getPage(1);
             const vp = page1.getViewport({ scale: 1 });
-            // [Zero-Metadata] 이 w, h는 평탄화가 완료된 Blob을 읽은 것이므로 '보이는 크기'와 완벽히 일치합니다.
             const w = Math.round(vp.width * 25.4 / 72);
             const h = Math.round(vp.height * 25.4 / 72);
 
-            // [NEW] 회전 상태 분석 - 병렬 처리 (Chunk Size 20)
             let hasPortrait = false;
             let hasLandscape = false;
             const CHUNK_SIZE = 20;
@@ -550,9 +538,9 @@ export const usePdfManager = () => {
                     const pageVp = page.getViewport({ scale: 1 });
                     if (pageVp.width > pageVp.height) hasLandscape = true;
                     else hasPortrait = true;
-                    page.cleanup(); // 즉시 정리
+                    page.cleanup();
                 });
-                if (hasPortrait && hasLandscape) break; // 조기 종료 가능
+                if (hasPortrait && hasLandscape) break;
             }
 
             setIsMixedOrientation(hasPortrait && hasLandscape);
@@ -721,7 +709,7 @@ export const usePdfManager = () => {
 
     const handleFlatten = async () => {
         const electronAPI = (window as any).electronAPI;
-        if (!electronAPI || !electronAPI.flattenPdf) {
+        if (!electronAPI || !electronAPI.imageToPdfStart) {
           alert("오류: PDF 처리 엔진(Electron API)이 아직 활성화되지 않았거나 구버전입니다. 프로그램을 완전히 종료 후 다시 시작해주세요.");
           return;
         }
@@ -746,12 +734,64 @@ export const usePdfManager = () => {
         const { filePath, canceled } = await electronAPI.showSaveDialog(defaultSavePath);
         if (canceled || !filePath) return;
 
-        setFlattenProgress({ isOpen: true, current: 0, total: 0, stage: 'rendering', error: '', savePath: '' });
+        setFlattenProgress({ isOpen: true, current: 0, total: pdfDoc!.numPages, stage: 'rendering', error: '', savePath: '' });
+        
         try {
-            // 2. 변환 실행
-            const res = await electronAPI.flattenPdf(originalPath, filePath);
+            setFlattenProgress(prev => ({ ...prev, stage: 'rendering' }));
+            const pageCount = pdfDoc!.numPages;
+
+            // 1. 세션 시작
+            const sessionId = await (window as any).electronAPI.imageToPdfStart(filePath);
+
+            for (let i = 1; i <= pageCount; i++) {
+                setFlattenProgress(prev => ({ ...prev, current: i, total: pageCount }));
+                
+                const page = await pdfDoc!.getPage(i);
+                const scale = 3.0; // 216 DPI (High Quality)
+                const viewport = page.getViewport({ scale });
+                
+                const canvas = document.createElement('canvas');
+                canvas.width = viewport.width;
+                canvas.height = viewport.height;
+                const canvasCtx = canvas.getContext('2d');
+                
+                if (!canvasCtx) throw new Error("Canvas context creation failed");
+                canvasCtx.fillStyle = 'white';
+                canvasCtx.fillRect(0, 0, canvas.width, canvas.height);
+
+                await page.render({
+                    canvasContext: canvasCtx,
+                    viewport: viewport
+                }).promise;
+
+                // JPEG 90% Quality로 캡처
+                const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
+                const base64Data = dataUrl.split(',')[1];
+                const buffer = Uint8Array.from(atob(base64Data), c => c.charCodeAt(0)).buffer;
+
+                // 원본 사이즈 (72dpi 기준 포인트) 정보 계산
+                const originalViewport = page.getViewport({ scale: 1.0 });
+
+                // 2. 개별 페이지 전송 (순차적)
+                await (window as any).electronAPI.imageToPdfAdd(sessionId, {
+                    buffer,
+                    type: 'image/jpeg',
+                    width: originalViewport.width,   // 포인트 단위 원본 너비
+                    height: originalViewport.height, // 포인트 단위 원본 높이
+                    pixelWidth: viewport.width,      // 렌더링된 실제 픽셀 너비
+                    pixelHeight: viewport.height     // 렌더링된 실제 픽셀 높이
+                });
+                
+                page.cleanup();
+            }
+
+            setFlattenProgress(prev => ({ ...prev, stage: 'merging' }));
+
+            // 3. 최종 병합 및 파일 저장
+            const res = await (window as any).electronAPI.imageToPdfFinalize(sessionId);
+            
             if (res.success && res.path) {
-                // [FIX] 성공 시 경로 저장 및 상태 업데이트 (모달 유지)
+                // [FIX] 성공 시 '완료' 상태로 전이하고 잠시 대기 후 자동 로드 시작
                 setFlattenProgress(prev => ({ 
                     ...prev, 
                     stage: 'completed', 
@@ -760,16 +800,28 @@ export const usePdfManager = () => {
                 
                 // 3. 새 파일 개체 생성 (자동 로드용)
                 const baseName = filePath.split(/[\\/]/).pop() || "fixed.pdf";
-                const newName = `[PDF_X로 변환됨] ${baseName}`;
+                const newName = `[복원됨] ${baseName}`;
                 const newFile = new File([""], newName, { type: "application/pdf" });
                 Object.defineProperty(newFile, 'path', { value: res.path });
                 
-                // 4. 리로드 (모달은 열어둔 채로 백그라운드 로드)
-                await handleFileLoad(newFile, true, originalFile || undefined);
+                // 4. 리로드 (잠시 시각적 완료를 보여준 뒤 로드 시작)
+                setTimeout(async () => {
+                    // 로딩 단계 메시지 전환
+                    setStatusMessage('새로 저장된 파일을 불러오는 중...');
+                    
+                    // handleFileLoad 내부에서 setStatusMessage 등이 호출되므로 
+                    // 로딩이 끝나면 자연스럽게 UI가 전환됩니다.
+                    await handleFileLoad(newFile, true, (originalFile as any)?.isTrueOriginal ? (originalFile as any) : (originalFile || undefined));
+                    
+                    // 5. 로딩 성공 시 모달 자동 닫기
+                    setFlattenProgress(prev => ({ ...prev, isOpen: false }));
+                }, 1000);
+
             } else {
                 setFlattenProgress(prev => ({ ...prev, stage: 'error', error: res.error }));
             }
         } catch (e: any) {
+            console.error("[HandleFlatten] Error:", e);
             setFlattenProgress(prev => ({ ...prev, stage: 'error', error: e.message }));
         }
     };

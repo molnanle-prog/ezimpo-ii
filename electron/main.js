@@ -796,6 +796,66 @@ ipcMain.handle('show-save-dialog', async (event, defaultName) => {
     return { filePath, canceled };
 });
 
+const pdfSessions = {};
+
+ipcMain.handle('image-to-pdf-start', async (event, targetPath) => {
+    try {
+        const { PDFDocument } = require('pdf-lib');
+        const pdfDoc = await PDFDocument.create();
+        const sessionId = `sess_${Date.now()}`;
+        pdfSessions[sessionId] = { doc: pdfDoc, path: targetPath };
+        return sessionId;
+    } catch (e) {
+        console.error("[ImageToPdfStart] Error:", e);
+        throw e;
+    }
+});
+
+ipcMain.handle('image-to-pdf-add', async (event, sessionId, imgData) => {
+    try {
+        const session = pdfSessions[sessionId];
+        if (!session) throw new Error("Image-to-PDF session not found or expired.");
+        
+        const buffer = Buffer.from(imgData.buffer);
+        let image;
+        if (imgData.type === 'image/jpeg') {
+            image = await session.doc.embedJpg(buffer);
+        } else {
+            image = await session.doc.embedPng(buffer);
+        }
+        
+        // 페이지 추가 (원본 포인트 사이즈 사용 - 72dpi 기준)
+        const page = session.doc.addPage([imgData.width, imgData.height]);
+        page.drawImage(image, {
+            x: 0, y: 0,
+            width: imgData.width,
+            height: imgData.height,
+        });
+        return true;
+    } catch (e) {
+        console.error("[ImageToPdfAdd] Error:", e);
+        throw e;
+    }
+});
+
+ipcMain.handle('image-to-pdf-finalize', async (event, sessionId) => {
+    try {
+        const session = pdfSessions[sessionId];
+        if (!session) throw new Error("Image-to-PDF session not found or expired.");
+        
+        const pdfBytes = await session.doc.save();
+        fs.writeFileSync(session.path, pdfBytes);
+        const savedPath = session.path;
+        delete pdfSessions[sessionId];
+        
+        return { success: true, path: savedPath };
+    } catch (e) {
+        console.error("[ImageToPdfFinalize] Error:", e);
+        if (pdfSessions[sessionId]) delete pdfSessions[sessionId];
+        return { success: false, error: e.message };
+    }
+});
+
 ipcMain.handle('flatten-pdf', async (event, filePath, targetPath) => {
     const webContents = event.sender;
     const TEMP_ID = `flatten_${Date.now()}`;
@@ -893,11 +953,22 @@ async function renderSinglePageToPdf(inputPath, pageIndex, outputPath) {
             const hiddenWin = new BrowserWindow({
                 show: false,
                 width: 1200, height: 1600,
-                webPreferences: { plugins: true }
+                backgroundColor: '#ffffff',
+                webPreferences: { 
+                    plugins: true,
+                    offscreen: true // 성능 및 화면 캡처 안정성 향상
+                }
             });
             
             // 2. 단독 추출된 1페이지짜리 파일을 로드
             const url = `file://${tempExtractPath.replace(/\\/g, '/')}#toolbar=0&navpanes=0&scrollbar=0&view=FitH`;
+            
+            // [Fix] PDF 뷰어의 배경색이 어두울 경우 캡처 시 검은색으로 나올 수 있으므로 
+            // 강제로 흰색 배경을 주입합니다 (크롬 내부 PDF 뷰어용)
+            hiddenWin.webContents.on('did-finish-load', () => {
+                hiddenWin.webContents.insertCSS('body { background-color: white !important; }');
+            });
+
             hiddenWin.loadURL(url);
             
             // 복잡한 파일 대응을 위해 2.5초 대기
@@ -945,7 +1016,20 @@ ipcMain.handle('rescue-pdf-page', async (event, filePath, pageIndex) => {
             });
         });
 
-        const win = new BrowserWindow({ show: false, width: 1200, height: 1600, webPreferences: { plugins: true } });
+        const win = new BrowserWindow({ 
+            show: false, 
+            width: 1200, height: 1600, 
+            backgroundColor: '#ffffff',
+            webPreferences: { 
+                plugins: true,
+                offscreen: true
+            } 
+        });
+
+        win.webContents.on('did-finish-load', () => {
+            win.webContents.insertCSS('body { background-color: white !important; }');
+        });
+
         await win.loadURL(`file://${TEMP_EXTRACT.replace(/\\/g, '/')}#toolbar=0&navpanes=0&scrollbar=0`);
         
         const result = await new Promise((resolve) => {
@@ -1532,9 +1616,14 @@ ipcMain.handle('native-normalize-pdf', async (event, { filePath, rotationMap }) 
                     const catalog = doc.catalog;
                     
                     // 악성/무거운 메타데이터 딕셔너리 전면 파기 (pdf.js 프리징 차단)
-                    const junkKeys = ['StructTreeRoot', 'AcroForm', 'MarkInfo', 'Metadata', 'Outlines', 'OpenAction', 'PageLabels', 'Names', 'Threads', 'ViewerPreferences', 'OCProperties', 'PieceInfo'];
+                    // [REFINED STRIPPING] 가급적이면 내용물과 연관된 구조는 보존합니다.
+                    // pdf.js를 멈추게 하는 주요 원인인 구조 트리와 메타데이터만 제거합니다.
+                    const junkKeys = ['StructTreeRoot', 'Metadata', 'PieceInfo']; 
                     
-                    junkKeys.forEach(k => catalog.delete(PDFName.of(k)));
+                    junkKeys.forEach(k => {
+                        const key = PDFName.of(k);
+                        if (catalog.has(key)) catalog.delete(key);
+                    });
                     
                     for (const page of doc.getPages()) {
                         page.node.delete(PDFName.of('Annots'));
