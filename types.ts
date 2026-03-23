@@ -82,6 +82,7 @@ export interface UIState {
   showTwoPageInspector?: boolean; // 2P 상하배치 패널
   showBlankPageInspector?: boolean; // [New] 빈페이지 삽입 패널
   isMixedOrientation: boolean; // [NEW] Added for conditional scaling logic
+  showKeywordManager?: boolean; // [NEW] 스마트 키워드 관리 모달
 }
 
 export type JobSettingField = keyof Omit<JobSettings, 'numbering' | 'pageNumbering' | 'blankPageConfig'>;
@@ -177,6 +178,18 @@ export type StorableJobSettings = Pick<JobSettings,
   'showCropMarks' | 'showBleedMarks' | 'showJobInfo' | 'fixPageGeometry' | 'enableAutoRotate' | 'saddleStitchCopy' | 'stepAndRepeatRotateBackside' |
   'numbering'
 >;
+
+export interface UserKeyword {
+  keyword: string;
+  description?: string; // [NEW] 키워드에 대한 설명
+  settings: StorableJobSettings;
+}
+
+export interface ExportHistoryItem {
+  timestamp: number;
+  settings: StorableJobSettings;
+  originalSize: { width: number; height: number };
+}
 
 export interface SlotLayout {
   pageNumber: number | null;

@@ -9,6 +9,7 @@ import { PaperSection } from './sidebar/PaperSection';
 import { TrimBleedSection } from './sidebar/TrimBleedSection';
 import { GutterSection } from './sidebar/GutterSection';
 import { MarksSection } from './sidebar/MarksSection';
+import { KeywordManager } from './KeywordManager';
 
 interface SidebarProps {
   onFileLoad: (file: File, isReplacement: boolean) => void;
@@ -190,6 +191,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({ onFileLoad, onReset
 
       {/* Content Area with Drag & Drop */}
       <div className="flex-1 overflow-y-auto p-[clamp(2px,0.5vh,10px)] custom-scrollbar flex flex-col gap-[clamp(4px,0.8vh,8px)]">
+        <KeywordManager />
         {sectionOrder.map((id) => (
           <div
             key={id}

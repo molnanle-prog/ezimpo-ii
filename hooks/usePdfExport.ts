@@ -3,7 +3,7 @@ import { useState, useCallback } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import { PDFDocument, degrees } from 'pdf-lib';
 import { useSettings } from '../state/AppContext';
-import { LicenseInfo, ImpositionMode, ExportSettings, SheetLayout } from '../types';
+import { LicenseInfo, ImpositionMode, ExportSettings, SheetLayout, StorableJobSettings, ExportHistoryItem } from '../types';
 import { generateSheetLayout } from '../utils/impositionCalc';
 import { calculateContentScale } from '../utils/modules/scalingLogic';
 import { calculateTotalSheets } from '../utils/sheetCalc';
@@ -18,7 +18,7 @@ export const usePdfExport = (
     rotationStatus: 'none' | 'partial' | 'all', // [CHANGED] Enum형태로 변경
     isProblematic: boolean
 ) => {
-    const { state } = useSettings();
+    const { state, dispatch } = useSettings();
     const [isExporting, setIsExporting] = useState(false);
     const [exportStatus, setExportStatus] = useState('');
     const [showSuccessToast, setShowSuccessToast] = useState(false);
@@ -289,88 +289,28 @@ export const usePdfExport = (
                 if (mergeRes.success) {
                     setShowSuccessToast(true);
 
-                    // ✨ 스마트 세팅(학습형) 지능형 학습 로직 (내보내기 성공 시 기록)
+                    // ✨ [NEW] 스마트 세팅 이력 기록 (사용자 정의 키워드용)
                     try {
-                        const { width: ow, height: oh } = job.originalSize || { width: job.trimWidth, height: job.trimHeight };
-                        const isShort = job.sourcePageCount <= 2;
-                        const lowerName = job.fileName?.toLowerCase() || "";
+                        const { 
+                          userPresets, jobTemplates, fileName, filePath, 
+                          preTwoPageTrimWidth, preTwoPageTrimHeight, 
+                          originalSize, sourcePageCount, ...storableRest 
+                        } = job as any;
+                        const storableSettings: StorableJobSettings = storableRest;
 
-                        // 1. 키워드 매칭 확인 및 적응형 학습(Override)
-                        const matchedKeyword = SMART_KEYWORDS.find(sk => lowerName.includes(sk.keyword));
-                        if (matchedKeyword) {
-                            const overrideKey = `keyword_override_${matchedKeyword.keyword}`;
-                            const currentSettings = {
-                                mode: job.mode,
-                                rows: job.rows,
-                                cols: job.cols,
-                                paper: job.paperName,
-                                trimWidth: job.trimWidth,
-                                trimHeight: job.trimHeight,
-                                gutterHorizontal: job.gutterHorizontal,
-                                gutterVertical: job.gutterVertical,
-                                contentRotation: job.contentRotation,
-                                enableAutoRotate: job.enableAutoRotate,
-                                doubleSided: job.doubleSided,
-                                rotatePage1: job.rotatePage1,
-                                nUpStackOrder: job.nUpStackOrder,
-                                nUpReverseOrder: job.nUpReverseOrder,
-                                twoPageLayoutMode: job.twoPageLayoutMode,
-                                numbering: job.numbering // Save full numbering config
-                            };
-
-                            // 기존 오버라이드 데이터 로드
-                            const existingJson = localStorage.getItem(overrideKey);
-                            let overrideData = existingJson ? JSON.parse(existingJson) : { settings: currentSettings, consistencyCount: 0 };
-
-                            // 현재 설정이 저장된(혹은 기본) 설정과 일치하는지 확인 (객체 비교를 위해 JSON.stringify 사용)
-                            const isSameAsStored = JSON.stringify(overrideData.settings) === JSON.stringify(currentSettings);
-
-                            if (isSameAsStored) {
-                                // 5회 이상 동일하게 사용하면 고착화
-                                overrideData.consistencyCount += 1;
-                            } else {
-                                // 설정이 바뀌면 카운트 초기화 및 새로운 설정으로 교체 준비
-                                overrideData = { settings: currentSettings, consistencyCount: 1 };
+                        const historyItem: ExportHistoryItem = {
+                            timestamp: Date.now(),
+                            settings: storableSettings,
+                            originalSize: { 
+                                width: job.originalSize?.width ?? job.trimWidth, 
+                                height: job.originalSize?.height ?? job.trimHeight 
                             }
-
-                            localStorage.setItem(overrideKey, JSON.stringify(overrideData));
-                            console.log(`[Adaptive Learning] Updated consistency for "${matchedKeyword.keyword}": ${overrideData.consistencyCount}/5`, overrideData.settings);
-                        }
-
-                        // 2. 일반 규격별 학습 (기존 로직 확장)
-                        const isA4Like = (w: number, h: number) => (Math.abs(w - 210) <= 15 && Math.abs(h - 297) <= 15) || (Math.abs(w - 297) <= 15 && Math.abs(h - 210) <= 15);
-                        const isBizCardLike = (w: number, h: number) => (Math.abs(w - 90) <= 15 && Math.abs(h - 50) <= 15) || (Math.abs(w - 50) <= 15 && Math.abs(h - 90) <= 15);
-
-                        let fuzzySizeKey = 'custom';
-                        if (isA4Like(ow, oh)) fuzzySizeKey = '210x297';
-                        else if (isBizCardLike(ow, oh)) fuzzySizeKey = '90x50';
-
-                        const categoryKey = isShort ? 'Short' : 'Long';
-                        const learningKey = `smart_v361_${fuzzySizeKey}_${categoryKey}`;
-
-                        const learnedData = {
-                            mode: job.mode,
-                            rows: job.rows,
-                            cols: job.cols,
-                            width: job.paperWidth,
-                            height: job.paperHeight,
-                            trimWidth: job.trimWidth,
-                            trimHeight: job.trimHeight,
-                            gutterHorizontal: job.gutterHorizontal,
-                            gutterVertical: job.gutterVertical,
-                            contentRotation: job.contentRotation,
-                            enableAutoRotate: job.enableAutoRotate,
-                            doubleSided: job.doubleSided,
-                            rotatePage1: job.rotatePage1,
-                            nUpStackOrder: job.nUpStackOrder,
-                            nUpReverseOrder: job.nUpReverseOrder,
-                            twoPageLayoutMode: job.twoPageLayoutMode,
-                            numbering: job.numbering,
-                            timestamp: Date.now()
                         };
-                        localStorage.setItem(learningKey, JSON.stringify(learnedData));
+
+                        dispatch({ type: 'PUSH_EXPORT_HISTORY', payload: historyItem });
+                        console.log("[Smart Setting] Export history pushed:", historyItem);
                     } catch (learnErr) {
-                        console.warn("Failed to learn expanded settings:", learnErr);
+                        console.warn("Failed to push export history:", learnErr);
                     }
 
                     setTimeout(() => setShowSuccessToast(false), 3000);

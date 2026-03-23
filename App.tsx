@@ -14,6 +14,7 @@ import { RescueModal } from './components/RescueModal'; // [NEW]
 import { DownloadModal } from './components/DownloadModal'; // [NEW]
 import { PreflightModal } from './components/PreflightModal'; // [NEW]
 import { FlattenProgressModal } from './components/FlattenProgressModal'; // [NEW]
+import { KeywordManagerModal } from './components/KeywordManagerModal';
 import { ImpositionMode } from './types';
 import { SettingsProvider, useSettings } from './state/AppContext';
 import { useLicense } from './hooks/useLicense';
@@ -490,6 +491,7 @@ const AppContent: React.FC = () => {
         />
 
         {/* [NEW] Rescue Modal Implementation */}
+        <KeywordManagerModal />
         <RescueModal
           isOpen={rescueRequest.isOpen}
           message={rescueRequest.message}
