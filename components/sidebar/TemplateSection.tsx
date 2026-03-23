@@ -60,6 +60,9 @@ export const TemplateSection: React.FC<TemplateSectionProps> = React.memo(({ onR
       trimHeight: job.trimHeight,
       keepRatio: job.keepRatio,
       contentRotation: job.contentRotation,
+      contentScaleX: job.contentScaleX,
+      contentScaleY: job.contentScaleY,
+      isContentScaleUserDefined: job.isContentScaleUserDefined,
       mode: job.mode,
       autoFlow: job.autoFlow,
       rows: job.rows,
@@ -118,7 +121,13 @@ export const TemplateSection: React.FC<TemplateSectionProps> = React.memo(({ onR
     dispatch({ type: 'SET_SELECTED_TEMPLATE', payload: val });
     const template = jobTemplates.find(t => String(t.createdAt) === val);
     if (template) {
-      dispatch({ type: 'APPLY_TEMPLATE', payload: { templateSettings: deepClone(template.settings), sourcePageCount: job.sourcePageCount, originalSize: job.originalSize } });
+      dispatch({ type: 'APPLY_TEMPLATE', payload: { 
+        templateSettings: deepClone(template.settings), 
+        sourcePageCount: job.sourcePageCount, 
+        originalSize: job.originalSize,
+        fileName: job.fileName,
+        filePath: job.filePath
+      } });
     }
   };
 

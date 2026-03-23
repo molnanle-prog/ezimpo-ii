@@ -24,7 +24,7 @@ export type Action =
   | { type: 'DELETE_JOB_TEMPLATE'; payload: { createdAt: number } }
   | { type: 'SET_SELECTED_PAPER'; payload: string }
   | { type: 'SET_SELECTED_TEMPLATE'; payload: string }
-  | { type: 'APPLY_TEMPLATE'; payload: { templateSettings: StorableJobSettings; sourcePageCount: number; originalSize?: { width: number; height: number } } }
+  | { type: 'APPLY_TEMPLATE', payload: { templateSettings: StorableJobSettings; sourcePageCount: number; originalSize?: { width: number; height: number }; fileName?: string; filePath?: string } }
   | { type: 'LOAD_FILE_SUCCESS'; payload: { numPages: number; width: number; height: number; filePath?: string; originalFileName?: string; isMixedOrientation?: boolean } }
   | { type: 'REPLACE_FILE_SUCCESS'; payload: { numPages: number; width: number; height: number; filePath?: string; originalFileName?: string; isMixedOrientation?: boolean } }
   | { type: 'TOGGLE_TWO_PAGE_LAYOUT'; payload: { enabled: boolean } }
@@ -281,7 +281,11 @@ function determineSmartSettings(
   };
 
   // 1순위: [중앙 집중식] 파일명 키워드 감지 (가장 강력한 의도 파악)
-  const matchedKeyword = SMART_KEYWORDS.find(sk => lowerName.includes(sk.keyword));
+  const matchedKeyword = SMART_KEYWORDS.find(sk => {
+    const keywords = Array.isArray(sk.keyword) ? sk.keyword : [sk.keyword];
+    return keywords.every(k => lowerName.includes(k.toLowerCase()));
+  });
+
   if (matchedKeyword) {
     /* [DISABLED] Adaptive Logic: 사용자 요청으로 개별 키워드 학습 일시 중단
     const overrideKey = `keyword_override_${matchedKeyword.keyword}`;
@@ -336,6 +340,10 @@ function determineSmartSettings(
     if (baseSettings.trimWidth !== undefined) settings.trimWidth = baseSettings.trimWidth;
     if (baseSettings.trimHeight !== undefined) settings.trimHeight = baseSettings.trimHeight;
     if (baseSettings.contentRotation !== undefined) settings.contentRotation = baseSettings.contentRotation;
+    if (baseSettings.paperWidth !== undefined) settings.paperWidth = baseSettings.paperWidth;
+    if (baseSettings.paperHeight !== undefined) settings.paperHeight = baseSettings.paperHeight;
+    if (baseSettings.paperName !== undefined) settings.paperName = baseSettings.paperName;
+    if (baseSettings.stepAndRepeatRotateBackside !== undefined) settings.stepAndRepeatRotateBackside = baseSettings.stepAndRepeatRotateBackside;
     if (baseSettings.doubleSided !== undefined) settings.doubleSided = baseSettings.doubleSided;
     if (baseSettings.rotatePage1 !== undefined) settings.rotatePage1 = baseSettings.rotatePage1;
     if (baseSettings.numbering !== undefined) settings.numbering = ensureNumberingValidity(baseSettings.numbering);
@@ -364,7 +372,11 @@ function determineSmartSettings(
     }
 
     // [New] 명함 키워드이면서 2페이지면 자동 양면 체크
-    if (matchedKeyword.keyword === '명함' && numPages === 2) {
+    const isBizCard = Array.isArray(matchedKeyword.keyword) 
+      ? matchedKeyword.keyword.includes('명함') 
+      : matchedKeyword.keyword === '명함';
+      
+    if (isBizCard && numPages === 2) {
       settings.doubleSided = true;
     }
 
@@ -594,8 +606,8 @@ function rawReducer(state: AppState, action: Action): AppState {
         nextJob.isContentScaleUserDefined = true;
 
         // [USER REQUEST] 재단 사이즈도 자동으로 입력받은 스케일에 맞춤 (사용자가 원하면 나중에 수정 가능)
-        nextJob.trimWidth = nextJob.contentScaleX;
-        nextJob.trimHeight = nextJob.contentScaleY;
+        nextJob.trimWidth = nextJob.contentScaleX || 0;
+        nextJob.trimHeight = nextJob.contentScaleY || 0;
       }
 
       if (field === 'rotatePage1') {
@@ -797,7 +809,7 @@ function rawReducer(state: AppState, action: Action): AppState {
     case 'SET_SELECTED_TEMPLATE': return { ...state, ui: { ...state.ui, selectedTemplateId: action.payload } };
     case 'SET_USER_FONTS': return { ...state, userFonts: action.payload };
     case 'APPLY_TEMPLATE': {
-      const { templateSettings, sourcePageCount, originalSize } = action.payload;
+      const { templateSettings, sourcePageCount, originalSize, fileName, filePath } = action.payload;
       const allPresets = [...PAPER_PRESETS, ...state.job.userPresets];
       const matchedPreset = allPresets.find(p => p.width === templateSettings.paperWidth && p.height === templateSettings.paperHeight);
       const newSelectedPaperId = matchedPreset ? (matchedPreset.isCustom ? String(matchedPreset.id) : matchedPreset.name) : 'custom';
@@ -821,7 +833,14 @@ function rawReducer(state: AppState, action: Action): AppState {
           blankPageConfig: fixedBlankPage,
           pageNumbering: fixedPageNumbering,
           sourcePageCount,
-          originalSize
+          originalSize,
+          // [FIX] 프리셋 적용 시 파일 정보(fileName, filePath) 유지
+          fileName: fileName || state.job.fileName,
+          filePath: filePath || state.job.filePath,
+          // [FIX] 프리셋 적용 시 원본 스케일 처리: 프리셋에 저장된 값이 없으면 현재 파일의 실제 크기를 사용 (A4 리셋 방지)
+          contentScaleX: templateSettings.contentScaleX ?? (originalSize?.width ?? initialState.job.contentScaleX),
+          contentScaleY: templateSettings.contentScaleY ?? (originalSize?.height ?? initialState.job.contentScaleY),
+          isContentScaleUserDefined: templateSettings.isContentScaleUserDefined ?? false
         },
         ui: { ...state.ui, currentSheet: 1, selectedPaperId: newSelectedPaperId, showBlankPageInspector: false }
       };

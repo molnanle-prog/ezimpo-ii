@@ -556,7 +556,7 @@ export const usePdfManager = () => {
             
             if (recoveredPages.length === pdf.numPages && pdf.numPages > 0) {
                 setIsAllRotated(true);
-            } else if (recoveredPages.length > 0 || wasNormalized) {
+            } else if (recoveredPages.length > 0) {
                 setIsPartiallyRotated(true);
             } else {
                 setIsAllRotated(false);
