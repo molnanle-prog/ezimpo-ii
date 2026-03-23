@@ -65,13 +65,21 @@ export const KeywordManagerModal: React.FC = () => {
       return;
     }
 
+    const exists = state.userKeywords.some(k => k.keyword === formData.keyword);
+
     if (isEditing) {
+      if (isEditing !== formData.keyword && exists) {
+        if (!confirm(`'${formData.keyword}' 키워드가 이미 존재합니다. 덮어쓰시겠습니까?`)) return;
+      }
       dispatch({ 
         type: 'UPDATE_USER_KEYWORD', 
         payload: { oldKeyword: isEditing, newKeyword: formData } 
       });
       setIsEditing(null);
     } else {
+      if (exists) {
+        if (!confirm(`'${formData.keyword}' 키워드가 이미 존재합니다. 덮어쓰시겠습니까?`)) return;
+      }
       dispatch({ type: 'ADD_USER_KEYWORD', payload: formData });
       setIsAdding(false);
     }

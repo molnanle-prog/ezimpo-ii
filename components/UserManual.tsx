@@ -527,7 +527,6 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
     { id: 'history', label: `업데이트 내역 (v${APP_VERSION})`, icon: <RefreshCw size={18} /> },
     { id: 'basic', label: '메뉴별 기능 안내', icon: <FolderOpen size={18} /> },
     { id: 'preflight', label: '프리플라이트(사전검사)', icon: <CheckCircle2 size={18} className="text-blue-500" /> },
-    { id: 'smart-setting', label: '✨ 스마트 세팅', icon: <Sparkles size={18} className="text-purple-400" /> },
     { id: 'mode', label: '조판 모드 상세', icon: <Layout size={18} /> },
     { id: 'trim-bleed', label: '사이즈/도련 설정', icon: <Maximize2 size={18} /> },
     { id: 'ppt', label: '2P 상하배치', icon: <MonitorPlay size={18} /> },
@@ -1541,12 +1540,13 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
       {
         version: 'v3.6.3',
         date: '2026-03-23',
-        title: 'PDF 회전 및 내보내기 안정화 (정밀 교정)',
+        title: '키워드 시스템 고도화 및 내보내기 안정화',
         highlights: [
-          { title: '무음 자동 정규화 (Silent Auto-Normalization)', content: "PDF 로드 시 회전 메타데이터 발견 시 즉시 물리적 0도 교정(벡터 유지)을 수행하여 이중 회전 원천 차단." },
-          { title: '300DPI 회전 정합성 해결', content: "내보내기 시 래스터라이저와 엔진의 회전 로직을 동기화하여 300DPI에서도 화면과 100% 일치하는 출력 보장." },
-          { title: '메타데이터 파리티 및 페이지 라벨 보존', content: "홀짝 판정 방해 메타데이터는 삭제하되 사용자 설정 페이지 라벨(i, ii, 1...)은 완벽히 보존." },
-          { title: '재단선 중복 표시 엔진 패치', content: "내보내기 시 불필요한 중복 재단선을 제거하고 깔끔한 1줄 재단선만 출력되도록 수정." }
+          { title: '스마트 세팅 키워드 관리 기능 강화', content: "키워드 저장 시 중복 확인 팝업 추가 및 다중 키워드 조합(예: A4_명함)을 통한 자동 설정 최적화." },
+          { title: '사용설명서 구조 개편', content: "스마트 세팅 가이드를 [사용자 설정] 섹션으로 이동하고, AI 학습 상태(준비 중)를 명확히 표기했습니다." },
+          { title: 'UI 용어 직관화', content: "프로그램 전반의 '공페이지' 명칭을 '빈페이지'로 일괄 변경하여 사용자 혼선을 방지했습니다." },
+          { title: 'PDF 무음 자동 정규화', content: "로드 시 회전 메타데이터를 즉시 0도로 교정하여 이중 회전 문제를 원천적으로 해결했습니다." },
+          { title: '2P 테두리 계산 로직 수정', content: "PPT 상하배치 모드에서 가이드 테두리가 어긋나게 출력되던 버그를 수정했습니다." }
         ],
         isLatest: true
       },
@@ -1720,25 +1720,76 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="bg-purple-50 p-6 rounded-2xl border border-purple-100">
           <h4 className="font-bold text-xl mb-3 text-purple-900 flex items-center gap-2">
-            <Search size={24} /> 파일명 키워드 분석
+            <Search size={24} /> 1. 파일명 키워드 감지
           </h4>
-          <p className="text-zinc-700 leading-relaxed">
-            불러온 파일명에 특정 단어(명함, 전단 등)가 포함되어 있으면, 그에 맞는 <strong>조판 모드와 배열(Rows/Cols)</strong>을 즉시 적용합니다.
+          <p className="text-zinc-700 leading-relaxed text-sm">
+            불러온 파일명에 '명함', '전단' 같은 단어가 있으면 미리 정의된 <strong>최적의 조판 모드와 판형</strong>을 즉시 적용합니다.<br/>
+            <span className="text-purple-600 font-bold">* 팁: "A4_명함" 처럼 2개 이상의 키워드를 조합하면 용지 규격과 조판을 한방에 끝낼 수 있습니다.</span>
           </p>
         </div>
-        <div className="bg-blue-50 p-6 rounded-2xl border border-blue-100">
-          <h4 className="font-bold text-xl mb-3 text-blue-900 flex items-center gap-2">
-            <Cpu size={24} /> 지능형 조판 학습 (AI)
+        <div className="bg-blue-50 p-6 rounded-2xl border border-blue-100 relative overflow-hidden group">
+          <div className="absolute top-0 right-0 bg-blue-100 text-blue-600 px-3 py-1 text-[10px] font-bold uppercase tracking-widest rounded-bl-xl">Coming Soon</div>
+          <h4 className="font-bold text-xl mb-3 text-blue-900 flex items-center gap-2 opacity-50">
+            <Cpu size={24} /> 2. 지능형 조판 학습 (AI)
           </h4>
-          <p className="text-zinc-700 leading-relaxed">
-            키워드가 없더라도, 사용자가 특정 규격에서 '내보내기'를 성공하면 그 설정을 기억합니다.
-            다음에 동일한 크기의 파일을 불러올 때 <strong>마지막에 썼던 설정</strong>을 그대로 복원합니다.
+          <p className="text-zinc-700 leading-relaxed text-sm opacity-60">
+            키워드가 없는 새 파일이라도, 사용자가 설정한 조판 패턴을 인공지능이 학습합니다.
+            (현재 엔진 최적화 및 학습 정밀도 향상을 위해 <strong>업그레이드 준비 중</strong>입니다)
           </p>
         </div>
       </div>
 
+      {/* [NEW] Keyword Management Detail */}
+      <div className="bg-zinc-50 border-2 border-zinc-200 rounded-3xl p-8 shadow-sm">
+        <h4 className="text-2xl font-black text-zinc-900 mb-6 flex items-center gap-3">
+          <Wrench className="text-indigo-600" size={28} /> 키워드 마스터 가이드 (상세 관리)
+        </h4>
+        
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="space-y-3">
+            <div className="bg-white p-4 rounded-2xl border border-zinc-200 shadow-sm flex flex-col h-full">
+              <strong className="text-indigo-600 text-lg mb-2 block">수동 추가 및 편집</strong>
+              <p className="text-zinc-600 text-sm leading-relaxed flex-1">
+                사이드바의 '개인 키워드 관리' 메뉴에서 직접 키워드를 추가하거나, 기존 설정을 불러와 꼼꼼하게 수정할 수 있습니다. 
+                중복된 이름으로 저장 시 <strong>덮어쓰기 확인</strong> 창이 뜨므로 안전합니다.
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <div className="bg-white p-4 rounded-2xl border border-zinc-200 shadow-sm flex flex-col h-full">
+              <strong className="text-emerald-600 text-lg mb-2 block">키워드 조합의 마법</strong>
+              <p className="text-zinc-600 text-sm leading-relaxed flex-1">
+                키워드는 하나만 쓰는 것이 아닙니다. 파일명에 <strong>여러 키워드가 포함</strong>되면 각각의 설정이 합쳐집니다. 
+                예를 들어 'A4' 키워드에 용지 설정을, '명함' 키워드에 2P 설정을 넣으면 파일명이 'A4_명함.pdf'일 때 두 설정이 완벽하게 조합됩니다.
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <div className="bg-white p-4 rounded-2xl border border-zinc-200 shadow-sm flex flex-col h-full">
+              <strong className="text-rose-600 text-lg mb-2 block">필요 없는 키워드 삭제</strong>
+              <p className="text-zinc-600 text-sm leading-relaxed flex-1">
+                잘못 학습되었거나 더 이상 쓰지 않는 개인 키워드는 관리 화면에서 즉시 삭제할 수 있습니다. 
+                깔끔한 목록 관리로 자동 설정의 정확도를 높여보세요.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-8 p-5 bg-indigo-900 text-indigo-100 rounded-2xl flex items-start gap-4">
+          <Info size={24} className="shrink-0 mt-1" />
+          <div className="text-sm leading-relaxed">
+            <p className="font-bold text-base mb-1 text-white">똑똑한 작업 패턴 구성하기</p>
+            사용자가 자주 쓰는 판형과 용지 조합을 키워드로 미리 등록해두세요. 
+            이지임포의 핵심 기능인 <strong>'개인 키워드'</strong> 활용만으로도 수십 개의 설정이 0.1초 만에 완성됩니다.
+          </div>
+        </div>
+      </div>
+
       <div className="space-y-6">
-        <div className="bg-zinc-50 border border-zinc-200 rounded-2xl p-6">
+        <div className="bg-zinc-50 border border-zinc-200 rounded-2xl p-6 relative opacity-70">
+          <div className="absolute top-0 right-0 bg-zinc-200 text-zinc-500 px-3 py-1 text-[10px] font-bold uppercase tracking-widest rounded-bl-xl">Coming Soon</div>
           <div className="flex items-center space-x-3 mb-4">
             <div className="bg-blue-100 p-2 rounded-lg text-blue-600">
               <Sparkles size={20} />
@@ -1746,127 +1797,21 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
             <h3 className="text-lg font-bold text-zinc-900">지능형 적응 학습 (Adaptive Learning)</h3>
           </div>
           <p className="text-zinc-600 text-sm leading-relaxed mb-4">
-            EzImpo는 사용자의 습관을 실시간으로 분석합니다. 하단 테이블의 기본값이 마음에 들지 않아 반복적으로(5회 이상) 설정을 변경하는 경우,
-            시스템은 이를 <strong>'새로운 작업 표준'</strong>으로 인식하여 해당 키워드에 대한 기본값을 사용자 맞춤형으로 자동 업데이트합니다.
+            EzImpo는 사용자의 습관을 실시간으로 분석하여 기본 설정을 자동으로 업데이트할 예정입니다.
+            (지능형 적응 학습 엔진은 현재 내부 <strong>베타 테스트 중</strong>이며 곧 정식 업데이트됩니다)
           </p>
           <div className="grid grid-cols-2 gap-4">
             <div className="bg-white border border-zinc-200 rounded-xl p-4">
-              <span className="text-blue-600 font-bold text-xs uppercase block mb-1">작동 원리</span>
-              <p className="text-zinc-500 text-[11px]">동일 키워드에 대해 5회 연속 같은 설정 사용 시 자동 승격</p>
+              <span className="text-blue-600 font-bold text-xs uppercase block mb-1">개발 목표</span>
+              <p className="text-zinc-500 text-[11px]">반복되는 작업 패턴 자동 인지 및 설정 승격</p>
             </div>
             <div className="bg-white border border-zinc-200 rounded-xl p-4">
-              <span className="text-blue-600 font-bold text-xs uppercase block mb-1">학습 범위</span>
-              <p className="text-zinc-500 text-[11px]">조판 모드, 가로/세로 배열, 용지 규격 등 핵심 설정</p>
+              <span className="text-blue-600 font-bold text-xs uppercase block mb-1">대기 중</span>
+              <p className="text-zinc-500 text-[11px]">대용량 데이터 기반 학습 모듈 연동 대기</p>
             </div>
           </div>
-        </div>
-
-        <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-6 text-white">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center space-x-3">
-              <div className="bg-zinc-800 p-2 rounded-lg text-zinc-400">
-                <FolderSync size={20} />
-              </div>
-              <h3 className="text-lg font-bold">AI 학습 데이터 관리</h3>
-            </div>
-            <div className="flex space-x-2">
-              <button
-                onClick={handleExportAiData}
-                className="flex items-center space-x-2 px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl text-xs font-bold transition-colors"
-              >
-                <Download size={14} />
-                <span>백업 파일 생성</span>
-              </button>
-              <label className="flex items-center space-x-2 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer">
-                <FileUp size={14} />
-                <span>데이터 불러오기</span>
-                <input type="file" accept=".json" onChange={handleImportAiData} className="hidden" />
-              </label>
-              <button
-                onClick={handleResetAiData}
-                className="flex items-center space-x-2 px-4 py-2 bg-red-900/50 hover:bg-red-900 text-red-100 rounded-xl text-xs font-bold transition-colors"
-                title="모든 학습 데이터를 지우고 공장 초기 상태로 되돌립니다."
-              >
-                <Trash2 size={14} />
-                <span>학습 초기화</span>
-              </button>
-            </div>
-          </div>
-          <p className="text-zinc-400 text-xs leading-relaxed">
-            PC 교체나 재설치 시에도 기존의 학습 데이터를 그대로 유지할 수 있습니다.
-            정기적으로 백업 파일을 생성하여 안전하게 보관하세요. (키워드 오버라이드 및 세부 옵션 기억 포함)
-          </p>
-        </div>
-
-        <div className="border border-zinc-200 rounded-2xl overflow-hidden shadow-sm">
-          <table className="w-full text-left border-collapse">
-            <thead className="bg-zinc-50 border-b border-zinc-200 text-zinc-500 font-bold text-[10px] uppercase tracking-wider">
-              <tr>
-                <th className="px-4 py-2 w-[120px]">감지 키워드</th>
-                <th className="px-4 py-2">자동 설정 설명</th>
-                <th className="px-4 py-2 w-[220px]">시스템 기본값</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-200">
-              {SMART_KEYWORDS.map((sk, idx) => (
-                <tr key={idx} className="hover:bg-zinc-50/50 transition-colors">
-                  <td className="px-4 py-2 font-bold text-[13px] text-blue-600 bg-blue-50/20 whitespace-nowrap">#{sk.keyword}</td>
-                  <td className="px-4 py-2 text-zinc-600 text-[11px] leading-tight">{sk.description}</td>
-                  <td className="px-4 py-2">
-                    <div className="flex flex-wrap gap-1">
-                      <span className="bg-zinc-100 text-zinc-500 px-1.5 py-0.5 rounded text-[9px] font-bold border border-zinc-200 uppercase">
-                        {IMPOSITION_LABELS[sk.mode]}
-                      </span>
-                      {sk.rows && (
-                        <span className="bg-zinc-100 text-zinc-500 px-1.5 py-0.5 rounded text-[9px] font-bold border border-zinc-200">
-                          {sk.rows}x{sk.cols}
-                        </span>
-                      )}
-                      {sk.autoFlow && (
-                        <span className="bg-blue-50 text-blue-500 px-1.5 py-0.5 rounded text-[9px] font-black border border-blue-100">
-                          AUTOFIT
-                        </span>
-                      )}
-                      {sk.gutterHorizontal !== undefined && (
-                        <span className="bg-zinc-100 text-zinc-500 px-1.5 py-0.5 rounded text-[9px] font-bold border border-zinc-200">
-                          G:{sk.gutterHorizontal}/{sk.gutterVertical}
-                        </span>
-                      )}
-                      {sk.enableAutoRotate && (
-                        <span className="bg-amber-50 text-amber-600 px-1.5 py-0.5 rounded text-[9px] font-black border border-amber-100">
-                          ROTATE
-                        </span>
-                      )}
-                      {sk.keyword === '명함' && (
-                        <span className="bg-green-50 text-green-600 px-1.5 py-0.5 rounded text-[9px] font-black border border-green-100">
-                          2P DUPLEX
-                        </span>
-                      )}
-                      {sk.twoPageLayoutMode && (
-                        <span className="bg-indigo-50 text-indigo-600 px-1.5 py-0.5 rounded text-[9px] font-black border border-indigo-100">
-                          2P LAYOUT
-                        </span>
-                      )}
-                    </div>
-                    {(sk as any).subConfigs && (
-                      <div className="mt-1 space-y-0.5">
-                        {(sk as any).subConfigs.map((sub: any, sIdx: number) => (
-                          <div key={sIdx} className="text-[9px] text-zinc-400 font-medium">
-                            • {sub.matchWidth}x{sub.matchHeight} → {sub.gutterHorizontal}/{sub.gutterVertical}mm
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
         </div>
       </div>
-      <p className="mt-4 text-sm text-zinc-400 font-medium">
-        * 파일명에 여러 키워드가 섞여 있을 경우, 목록의 상단에 있는 단어가 우선권을 가집니다.
-      </p>
     </div>
   );
 
@@ -2082,6 +2027,13 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
             >
               <Type size={18} />
               <span>사용자 폰트 관리</span>
+            </button>
+            <button
+              onClick={() => setActiveTab('smart-setting')}
+              className={`w-full flex items-center space-x-3 px-4 py-2.5 text-[13px] font-bold transition-all rounded-xl ${activeTab === 'smart-setting' ? 'bg-purple-600 text-white shadow-lg shadow-purple-900/40' : 'text-zinc-500 hover:text-purple-400/80 hover:bg-purple-950/20'}`}
+            >
+              <Sparkles size={18} />
+              <span>스마트 세팅 (키워드)</span>
             </button>
           </nav>
           <div className="p-6"><button onClick={onClose} className="w-full py-3 bg-zinc-800 text-zinc-300 rounded-xl text-xs font-black border border-zinc-700">닫기</button></div>

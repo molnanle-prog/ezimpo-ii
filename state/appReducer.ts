@@ -150,29 +150,34 @@ export const FACTORY_INITIAL_JOB: JobSettings = {
 
 // [NEW] 기본 키워드 변환 헬퍼
 const convertBuiltinToUserKeywords = (builtins: any[]): UserKeyword[] => {
-  return builtins.map(sk => ({
-    keyword: Array.isArray(sk.keyword) ? sk.keyword.join(',') : sk.keyword,
-    description: sk.description || '',
-    settings: {
-      ...FACTORY_INITIAL_JOB,
-      mode: sk.mode ?? FACTORY_INITIAL_JOB.mode,
-      paperName: sk.paperName || sk.paper || FACTORY_INITIAL_JOB.paperName,
-      trimWidth: sk.trimWidth || FACTORY_INITIAL_JOB.trimWidth,
-      trimHeight: sk.trimHeight || FACTORY_INITIAL_JOB.trimHeight,
-      rows: sk.rows || FACTORY_INITIAL_JOB.rows,
-      cols: sk.cols || FACTORY_INITIAL_JOB.cols,
-      paperWidth: sk.paperWidth || FACTORY_INITIAL_JOB.paperWidth,
-      paperHeight: sk.paperHeight || FACTORY_INITIAL_JOB.paperHeight,
-      gutterHorizontal: sk.gutterHorizontal || 0,
-      gutterVertical: sk.gutterVertical || 0,
-      bleed: sk.bleed || 3,
-      cropMarkOffset: sk.cropMarkOffset || 3,
-      autoFlow: sk.autoFlow ?? true,
-      stepAndRepeatRotateBackside: sk.stepAndRepeatRotateBackside || false,
-      doubleSided: sk.doubleSided || false,
-      twoPageLayoutMode: sk.twoPageLayoutMode || false
-    }
-  }));
+  return builtins.map(sk => {
+    const paperName = sk.paperName || sk.paper || FACTORY_INITIAL_JOB.paperName;
+    const preset = PAPER_PRESETS.find(p => p.name.toLowerCase().includes(paperName.toLowerCase()));
+    
+    return {
+      keyword: Array.isArray(sk.keyword) ? sk.keyword.join(',') : sk.keyword,
+      description: sk.description || '',
+      settings: {
+        ...FACTORY_INITIAL_JOB,
+        mode: sk.mode ?? FACTORY_INITIAL_JOB.mode,
+        paperName: preset ? preset.name : paperName,
+        paperWidth: preset ? preset.width : (sk.paperWidth || FACTORY_INITIAL_JOB.paperWidth),
+        paperHeight: preset ? preset.height : (sk.paperHeight || FACTORY_INITIAL_JOB.paperHeight),
+        trimWidth: sk.trimWidth || FACTORY_INITIAL_JOB.trimWidth,
+        trimHeight: sk.trimHeight || FACTORY_INITIAL_JOB.trimHeight,
+        rows: sk.rows || FACTORY_INITIAL_JOB.rows,
+        cols: sk.cols || FACTORY_INITIAL_JOB.cols,
+        gutterHorizontal: sk.gutterHorizontal || 0,
+        gutterVertical: sk.gutterVertical || 0,
+        bleed: sk.bleed || 3,
+        cropMarkOffset: sk.cropMarkOffset || 3,
+        autoFlow: sk.autoFlow ?? true,
+        stepAndRepeatRotateBackside: sk.stepAndRepeatRotateBackside || false,
+        doubleSided: sk.doubleSided || false,
+        twoPageLayoutMode: sk.twoPageLayoutMode || false
+      }
+    };
+  });
 };
 
 const getUserKeywords = (): UserKeyword[] => {
