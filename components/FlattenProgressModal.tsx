@@ -25,7 +25,7 @@ export const FlattenProgressModal: React.FC<FlattenProgressModalProps> = ({
   };
   
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+    <div className="fixed inset-0 z-[300] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
       <div className="bg-zinc-900 border border-zinc-700 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in duration-300">
         <div className="p-8 flex flex-col items-center text-center">
           

@@ -426,9 +426,11 @@ export const usePdfManager = () => {
                         hasRotationMetadata = true; 
                     }
 
-                    if (shouldFix || hasRotationMetadata) {
+                    // [SILENT AUTO-NORMALIZE] 
+                    // 회전 메타데이터가 발견되면 사용자 개입 없이 즉시 물리적으로 0도 정규화를 수행합니다. (벡터 품질 유지)
+                    if (hasRotationMetadata) {
+                        setStatusMessage('회전 정보 자동 정규화 및 대지 세탁 중 (벡터 품질 유지)...');
                         try {
-                            setStatusMessage('QPDF 네이티브 엔진으로 정밀 분석 및 정규화 중...');
                             const result = await electronAPI.nativeNormalizePdf({
                                 filePath: pathForSanitization,
                                 rotationMap: finalRotateMap
@@ -439,6 +441,8 @@ export const usePdfManager = () => {
                                 finalBlob = new Blob([normalizedBuffer.buffer], { type: 'application/pdf' });
                                 workingPdfPath = result.path;
                                 wasNormalized = true;
+                                // 정규화로 회전 문제가 해결되었으므로 안내 메시지 초기화
+                                hasRotationMetadata = false; 
                             } else {
                                 finalBlob = new Blob([initialBuffer], { type: 'application/pdf' });
                                 workingPdfPath = pathForSanitization;
@@ -449,6 +453,11 @@ export const usePdfManager = () => {
                             workingPdfPath = pathForSanitization;
                             problemFlag = true;
                         }
+                    } else if (shouldFix) {
+                        // 회전은 없지만 구조적 오류가 있는 경우 (Rescue 버튼 유도)
+                        finalBlob = new Blob([initialBuffer], { type: 'application/pdf' });
+                        workingPdfPath = pathForSanitization;
+                        problemFlag = true;
                     } else {
                         finalBlob = new Blob([initialBuffer], { type: 'application/pdf' });
                         workingPdfPath = pathForSanitization;
@@ -464,7 +473,7 @@ export const usePdfManager = () => {
             if (!finalBlob) throw new Error("PDF 로딩 데이터 생성 실패");
 
             setRasterizedPages(recoveredPages);
-            setIsProblematic(problemFlag || detectedCorruption);
+            setIsProblematic(problemFlag || detectedCorruption); 
 
             // [Zero-Metadata Persistence Bridge]
             if (isElectron && (recoveredPages.length > 0 || wasNormalized || isImage)) {
@@ -804,18 +813,9 @@ export const usePdfManager = () => {
                 const newFile = new File([""], newName, { type: "application/pdf" });
                 Object.defineProperty(newFile, 'path', { value: res.path });
                 
-                // 4. 리로드 (잠시 시각적 완료를 보여준 뒤 로드 시작)
-                setTimeout(async () => {
-                    // 로딩 단계 메시지 전환
-                    setStatusMessage('새로 저장된 파일을 불러오는 중...');
-                    
-                    // handleFileLoad 내부에서 setStatusMessage 등이 호출되므로 
-                    // 로딩이 끝나면 자연스럽게 UI가 전환됩니다.
-                    await handleFileLoad(newFile, true, (originalFile as any)?.isTrueOriginal ? (originalFile as any) : (originalFile || undefined));
-                    
-                    // 5. 로딩 성공 시 모달 자동 닫기
-                    setFlattenProgress(prev => ({ ...prev, isOpen: false }));
-                }, 1000);
+                // 4. 리로드 (백그라운드에서 파일 로드 시작 - 창은 유지됨)
+                setStatusMessage('새로 저장된 파일을 불러오는 중...');
+                handleFileLoad(newFile, true, (originalFile as any)?.isTrueOriginal ? (originalFile as any) : (originalFile || undefined));
 
             } else {
                 setFlattenProgress(prev => ({ ...prev, stage: 'error', error: res.error }));

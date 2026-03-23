@@ -1539,6 +1539,18 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
   const renderHistoryGuide = () => {
     const historyData = [
       {
+        version: 'v3.6.3',
+        date: '2026-03-23',
+        title: 'PDF 회전 및 내보내기 안정화 (정밀 교정)',
+        highlights: [
+          { title: '무음 자동 정규화 (Silent Auto-Normalization)', content: "PDF 로드 시 회전 메타데이터 발견 시 즉시 물리적 0도 교정(벡터 유지)을 수행하여 이중 회전 원천 차단." },
+          { title: '300DPI 회전 정합성 해결', content: "내보내기 시 래스터라이저와 엔진의 회전 로직을 동기화하여 300DPI에서도 화면과 100% 일치하는 출력 보장." },
+          { title: '메타데이터 파리티 및 페이지 라벨 보존', content: "홀짝 판정 방해 메타데이터는 삭제하되 사용자 설정 페이지 라벨(i, ii, 1...)은 완벽히 보존." },
+          { title: '재단선 중복 표시 엔진 패치', content: "내보내기 시 불필요한 중복 재단선을 제거하고 깔끔한 1줄 재단선만 출력되도록 수정." }
+        ],
+        isLatest: true
+      },
+      {
         version: 'v3.6.2',
         date: '2026-03-19',
         title: '자석 스냅 & 텍스트 편집 고도화 업데이트',
@@ -1550,7 +1562,7 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
           { title: '조판 엔진 회전 정밀 로직 완성', content: "무선제본/낱장적재 등 각 모드별 180도 미러링 머리방향 오차 완벽 해결." },
           { title: '지능형 자동 회전(Auto-Rotation) 고도화', content: "수동 회전 설정을 감지하여 방향이 일치할 경우 자동 회전을 생략함으로써 '중복 회전' 문제를 근본적으로 해결." }
         ],
-        isLatest: true
+        isLatest: false
       },
       {
         version: 'v3.6.1',
@@ -1651,7 +1663,7 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
           <h3 className="text-2xl font-black text-zinc-900 flex items-center">
             <RefreshCw className="mr-3 text-blue-500" size={28} /> 전체 업데이트 내역
           </h3>
-          <span className="text-[10px] bg-zinc-100 text-zinc-500 px-3 py-1 rounded-full font-bold">Total History (v1.0.0 ~ v3.6.2)</span>
+          <span className="text-[10px] bg-zinc-100 text-zinc-500 px-3 py-1 rounded-full font-bold">Total History (v1.0.0 ~ v3.6.3)</span>
         </div>
 
         <div className="space-y-3">

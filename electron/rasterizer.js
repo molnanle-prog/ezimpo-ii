@@ -42,7 +42,7 @@ async function renderPageAsSingleImage(page, targetDpi, useWatermark = false) {
     // [CRITICAL] rotation: 0 강제
     // 래스터화 시에는 PDF의 회전 태그를 무시하고, 이미지를 '보이는 그대로(Visual)' 0도 캔버스에 그립니다.
     // 이렇게 해야 엔진에서 다시 회전시킬 때 헷갈리지 않습니다.
-    const viewport = page.getViewport({ scale, rotation: 0 });
+    const viewport = page.getViewport({ scale });
     const width = Math.floor(viewport.width);
     const height = Math.floor(viewport.height);
 

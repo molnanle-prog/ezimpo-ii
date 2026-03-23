@@ -531,12 +531,20 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             if (showCropMarks) {
                 s += `<g stroke="#000" stroke-width="0.6" shape-rendering="crispEdges">`;
                 const off = cropMarkOffset, len = 3;
-                slots.forEach(slot => {
+                const bleedVal = bleed || 0;
+                const safeDist = (Math.max(bleedVal, off) * 2) + len + 1; // Match layout.ts
+                const bindingGutter = jobSettings.bindingGutter || 0;
+                const isSpreadMode = jobSettings.mode === ImpositionMode.SaddleStitch || jobSettings.mode === ImpositionMode.PerfectBinding;
+                const isCutStack = jobSettings.mode === ImpositionMode.CutAndStack;
+                const isInternalMode = isSpreadMode || isCutStack;
+
+                slots.forEach((slot, idx) => {
                     const { x, y, width, height } = slot.trimBox;
                     if (slot.cropMarkFlags.top) s += `<line x1="${x}" y1="${y - off}" x2="${x}" y2="${y - off - len}"/><line x1="${x + width}" y1="${y - off}" x2="${x + width}" y2="${y - off - len}"/>`;
                     if (slot.cropMarkFlags.bottom) s += `<line x1="${x}" y1="${y + height + off}" x2="${x}" y2="${y + height + off + len}"/><line x1="${x + width}" y1="${y + height + off}" x2="${x + width}" y2="${y + height + off + len}"/>`;
                     if (slot.cropMarkFlags.left) s += `<line x1="${x - off}" y1="${y}" x2="${x - off - len}" y2="${y}"/><line x1="${x - off}" y1="${y + height}" x2="${x - off - len}" y2="${y + height}"/>`;
                     if (slot.cropMarkFlags.right) s += `<line x1="${x + width + off}" y1="${y}" x2="${x + width + off + len}" y2="${y}"/><line x1="${x + width + off}" y1="${y + height}" x2="${x + width + off + len}" y2="${y + height}"/>`;
+                    
                     if (slot.centerMarkX != null) {
                         s += `<line x1="${slot.centerMarkX}" y1="${slot.trimBox.y - off}" x2="${slot.centerMarkX}" y2="${slot.trimBox.y - off - len}"/>`;
                         s += `<line x1="${slot.centerMarkX}" y1="${slot.trimBox.y + slot.trimBox.height + off}" x2="${slot.centerMarkX}" y2="${slot.trimBox.y + slot.trimBox.height + off + len}"/>`;

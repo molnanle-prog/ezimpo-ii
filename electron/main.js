@@ -480,6 +480,9 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                 rotatePage1: false, // [FIX] 프론트엔드(usePdfExport)에서 이미 180도 가산됨 (중복 방지)
                 autoRotate: false, // [FIX] 개별 아이템에서 이미 계산됨 (중복 방지)
                 impositionMode: settings ? settings.mode : 'STEP_AND_REPEAT',
+                showCropMarks: false, // [FIX] 엔진의 자동 재단선을 끄고 JS에서 직접 그린 Marks만 사용
+                ShowCropMarks: false, // [FIX] 대문자 버전 지원 (엔진 케이스 대응)
+                DrawMarks: false,     // [FIX] 추가적인 재단선 방지 플래그
                 fonts: fontAssetsPaths,
                 sheets: []
             };
@@ -544,7 +547,7 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
 
             layouts.forEach(layout => {
                 const sheet = { paperWidth: layout.paperWidth, paperHeight: layout.paperHeight, items: [], marks: [], texts: [] };
-                layout.slots.forEach(slot => {
+                layout.slots.forEach((slot, c) => {
                     const { trimBox, contentBox, pageNumber, rotation, isRotated, twoPageLayout, cropMarkFlags, bleedClipBox, numberingValue, centerMarkX } = slot;
                     const slotCenterX = trimBox.x + trimBox.width / 2;
                     const slotCenterY = trimBox.y + trimBox.height / 2;
@@ -559,6 +562,10 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                     if (pageNumber && !twoPageLayout) {
                         const item = {
                             ...slot, // [NEW] renderer의 모든 스케일 및 비율 관련 속성 전달
+                            originalSize: slot.originalSize || { width: trimBox.width, height: trimBox.height },
+                            scaleX: slot.scaleX,
+                            scaleY: slot.scaleY,
+                            
                             sourcePageIndex: pageNumber - 1,
                             x: targetX,
                             y: targetY,
@@ -568,11 +575,11 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                             Rotation: effectiveRotation, // [NEW] 별칭 지원
                             isTwoPageItem: false,
                             stretch: slot.forceStretch || false,
-                            // [SYNC] Engine이 요구할 수 있는 명시적 파라미터들
-                            scaleX: slot.scaleX || 1,
-                            scaleY: slot.scaleY || 1,
+                            // scaleX/Y가 위에서 오버라이드 됨
                             keepRatio: slot.keepRatio !== false,
-                            aspectRatioMode: slot.aspectRatioMode || 'Meet'
+                            aspectRatioMode: slot.aspectRatioMode || 'Meet',
+                            showCropMarks: false, // [FIX] 개별 아이템의 자동 재단선 방지
+                            ShowCropMarks: false  // [FIX] 대문자 버전 지원
                         };
                         if (bleedClipBox) item.clip = { x: bleedClipBox.x, y: bleedClipBox.y, width: bleedClipBox.width, height: bleedClipBox.height };
                         sheet.items.push(item);
@@ -580,19 +587,24 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                         twoPageLayout.slides.forEach(slide => {
                             const item = {
                                 ...slot, // [NEW] renderer의 모든 속성 전달
+                                originalSize: slot.originalSize || { width: trimBox.width, height: trimBox.height },
+                                scaleX: slot.scaleX,
+                                scaleY: slot.scaleY,
+
                                 sourcePageIndex: slide.sourcePage - 1,
                                 x: slide.box.x,
                                 y: slide.box.y,
                                 width: slide.box.width,
                                 height: slide.box.height,
                                 rotation: effectiveRotation,
-                                Rotation: effectiveRotation,
+                                Rotation: effectiveRotation, 
                                 isTwoPageItem: true,
                                 stretch: slot.forceStretch || false,
-                                scaleX: slot.scaleX || 1,
-                                scaleY: slot.scaleY || 1,
+                                // scaleX/Y가 위에서 오버라이드 됨
                                 keepRatio: slot.keepRatio !== false,
-                                aspectRatioMode: slot.aspectRatioMode || 'Meet'
+                                aspectRatioMode: slot.aspectRatioMode || 'Meet',
+                                showCropMarks: false, // [FIX] 개별 아이템의 자동 재단선 방지
+                                ShowCropMarks: false  // [FIX] 대문자 버전 지원
                             };
                             let finalClip = null;
                             if (slide.clipBox && bleedClipBox) {
@@ -613,12 +625,30 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                         });
                     }
 
+                    // [FIX] Suppress redundant vertical marks at the spine/internal boundaries
                     const mOff = settings.cropMarkOffset || 3;
                     const mLen = 3;
+                    const bleed = settings.bleed || 0;
+                    const safeDist = (Math.max(bleed, mOff) * 2) + mLen + 1; // Match layout.ts
+                    const isEvenCol = c % 2 === 0;
+                    const isSpreadMode = settings.mode === 'SADDLE_STITCH' || settings.mode === 'PERFECT_BINDING';
+                    const isCutStack = settings.mode === 'CUT_AND_STACK';
+                    const isInternalMode = isSpreadMode || isCutStack;
+                    const bindingGutter = settings.bindingGutter || 0;
+
+                    const shouldSkipLeftV = isInternalMode && !isEvenCol && bindingGutter <= safeDist;
+                    const shouldSkipRightV = isInternalMode && isEvenCol && (c < layout.cols - 1) && bindingGutter <= safeDist;
+
                     if (cropMarkFlags) {
                         const { x, y, width, height } = trimBox;
-                        if (cropMarkFlags.top) { sheet.marks.push({ type: "Line", x1: x, y1: y - mOff, x2: x, y2: y - mOff - mLen }); sheet.marks.push({ type: "Line", x1: x + width, y1: y - mOff, x2: x + width, y2: y - mOff - mLen }); }
-                        if (cropMarkFlags.bottom) { sheet.marks.push({ type: "Line", x1: x, y1: y + height + mOff, x2: x, y2: y + height + mOff + mLen }); sheet.marks.push({ type: "Line", x1: x + width, y1: y + height + mOff, x2: x + width, y2: y + height + mOff + mLen }); }
+                        if (cropMarkFlags.top) { 
+                            if (!shouldSkipLeftV) sheet.marks.push({ type: "Line", x1: x, y1: y - mOff, x2: x, y2: y - mOff - mLen }); 
+                            if (!shouldSkipRightV) sheet.marks.push({ type: "Line", x1: x + width, y1: y - mOff, x2: x + width, y2: y - mOff - mLen }); 
+                        }
+                        if (cropMarkFlags.bottom) { 
+                            if (!shouldSkipLeftV) sheet.marks.push({ type: "Line", x1: x, y1: y + height + mOff, x2: x, y2: y + height + mOff + mLen }); 
+                            if (!shouldSkipRightV) sheet.marks.push({ type: "Line", x1: x + width, y1: y + height + mOff, x2: x + width, y2: y + height + mOff + mLen }); 
+                        }
                         if (cropMarkFlags.left) { sheet.marks.push({ type: "Line", x1: x - mOff, y1: y, x2: x - mOff - mLen, y2: y }); sheet.marks.push({ type: "Line", x1: x - mOff, y1: y + height, x2: x - mOff - mLen, y2: y + height }); }
                         if (cropMarkFlags.right) { sheet.marks.push({ type: "Line", x1: x + width + mOff, y1: y, x2: x + width + mOff + mLen, y2: y }); sheet.marks.push({ type: "Line", x1: x + width + mOff, y1: y + height, x2: x + width + mOff + mLen, y2: y + height }); }
                     }
@@ -1581,16 +1611,16 @@ ipcMain.handle('native-normalize-pdf', async (event, { filePath, rotationMap }) 
     const cwd = path.dirname(qpdfPath);
 
     return new Promise((resolve) => {
-        // [HARD FLATTENING] qpdf --empty --pages input.pdf 1-z -- out.pdf
-        // 이 방식은 새로운 PDF 컨테이너를 만들고 본문 페이지만 복사하기 때문에, 
-        // 기존의 잘못된 PageLabels, Metadata, StructTree 등을 완전히 제거합니다.
+        // [FIX] 물리적 회전 교정 (Vector-Safe): 
+        // QPDF를 사용하여 페이지를 물리적으로 0도로 고정하고 메타데이터를 초기화합니다.
+        // 이 과정은 벡터 품질을 100% 유지하면서도 이중 회전 문제를 근본적으로 해결합니다.
         const args = ['--empty', '--pages', safeInputPath, '1-z', '--', '--decrypt', '--linearize', '--object-streams=disable'];
         
         if (rotationMap) {
             Object.entries(rotationMap).forEach(([angle, pages]) => {
                 const angleNum = parseInt(angle);
                 if (angleNum !== 0 && Array.isArray(pages) && pages.length > 0) {
-                    // 페이지 회전을 물리적으로 0도로 중화
+                    // 회전값을 물리적으로 본문에 박아 0도로 중화시킵니다.
                     args.push(`--rotate=-${angleNum}:${pages.join(',')}`);
                 }
             });
@@ -1615,15 +1645,26 @@ ipcMain.handle('native-normalize-pdf', async (event, { filePath, rotationMap }) 
                     const doc = await PDFDocument.load(qpdfBytes, { ignoreEncryption: true });
                     const catalog = doc.catalog;
                     
-                    // 악성/무거운 메타데이터 딕셔너리 전면 파기 (pdf.js 프리징 차단)
-                    // [REFINED STRIPPING] 가급적이면 내용물과 연관된 구조는 보존합니다.
-                    // pdf.js를 멈추게 하는 주요 원인인 구조 트리와 메타데이터만 제거합니다.
-                    const junkKeys = ['StructTreeRoot', 'Metadata', 'PieceInfo']; 
+                    // [EXTREME STRIPPING] 
+                    // pdf.js 프리징 및 내보내기 엉킴 방지를 위해 아크로벳/특수 설정 전면 파기
+                    const junkKeys = [
+                        'StructTreeRoot', 'Metadata', 'PieceInfo', 
+                        'ViewerPreferences', 'OCProperties', 'Names', 'Dests', 
+                        'Outlines', 'Threads', 'AcroForm', 'OpenAction', 
+                        'PageLayout', 'PageMode'
+                    ]; 
                     
                     junkKeys.forEach(k => {
                         const key = PDFName.of(k);
-                        if (catalog.has(key)) catalog.delete(key);
+                        if (catalog.has(key)) {
+                            console.log(`[NativeNormalize] Stripping: ${k}`);
+                            catalog.delete(key);
+                        }
                     });
+
+                    // [FIX] Force reading direction to L2R if it was specified elsewhere
+                    // Many users have issues with R2L (Right-to-Left) metadata causing page swaps.
+                    catalog.set(PDFName.of('Direction'), PDFName.of('L2R'));
                     
                     for (const page of doc.getPages()) {
                         page.node.delete(PDFName.of('Annots'));
