@@ -190,7 +190,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({ onFileLoad, onReset
       </div>
 
       {/* Content Area with Drag & Drop */}
-      <div className="flex-1 overflow-y-auto p-[clamp(2px,0.5vh,10px)] custom-scrollbar flex flex-col gap-[clamp(4px,0.8vh,8px)]">
+      <div className="flex-1 overflow-y-auto p-[clamp(2px,0.5vh,10px)] custom-scrollbar flex flex-col gap-[clamp(2px,0.5vh,6px)]">
         <KeywordManager />
         {sectionOrder.map((id) => (
           <div

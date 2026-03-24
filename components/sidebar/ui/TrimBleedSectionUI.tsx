@@ -134,7 +134,7 @@ export const TrimBleedSectionUI: React.FC<TrimBleedSectionUIProps> = ({ settings
               value={settings.bleed}
               onChange={(val) => onSettingChange('bleed', val)}
             />
-            <span className="text-[8.5px] ml-1 text-zinc-600 font-bold uppercase tracking-tighter">mm</span>
+            <span className="text-[8.5px] ml-1 text-zinc-600 font-bold tracking-tighter">mm</span>
           </div>
         </div>
 
@@ -170,7 +170,7 @@ export const TrimBleedSectionUI: React.FC<TrimBleedSectionUIProps> = ({ settings
               onChange={(val) => onSettingChange('bindingGutter', val)}
               disabled={!isBindingMode}
             />
-            <span className="text-[8.5px] ml-1 text-zinc-600 font-bold uppercase tracking-tighter">mm</span>
+            <span className="text-[8.5px] ml-1 text-zinc-600 font-bold tracking-tighter">mm</span>
           </div>
         </div>
       </div>

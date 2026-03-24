@@ -72,8 +72,8 @@ export const FACTORY_INITIAL_JOB: JobSettings = {
   keepRatio: true,
   bleed: 3,
   cropMarkOffset: 3,
-  gutterHorizontal: 4,
-  gutterVertical: 10,
+  gutterHorizontal: 0,
+  gutterVertical: 0,
   bindingGutter: 0,
   fullBleedMode: false,
   creepMargin: 0,
@@ -85,6 +85,7 @@ export const FACTORY_INITIAL_JOB: JobSettings = {
   showJobInfo: false,
   fixPageGeometry: true,
   enableAutoRotate: true,
+  shiftModeGap: 4,
   saddleStitchCopy: false,
   stepAndRepeatRotateBackside: false,
   numbering: {
@@ -369,6 +370,7 @@ function saveStickySettings(job: JobSettings) {
     twoPageBorderThickness: job.twoPageBorderThickness,
     twoPageBorderColor: job.twoPageBorderColor,
     stepAndRepeatRotateBackside: job.stepAndRepeatRotateBackside,
+    shiftModeGap: job.shiftModeGap,
     isContentScaleUserDefined: job.isContentScaleUserDefined
   };
   localStorage.setItem(STICKY_SETTINGS_KEY, JSON.stringify(stickyData));

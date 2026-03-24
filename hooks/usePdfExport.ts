@@ -143,7 +143,7 @@ export const usePdfExport = (
                 let finalDpi = exportSettings.targetDpi;
 
                 // 1. 파일이 깨졌거나(isProblematic) -> 원본 내보내기 선택 시 300DPI로 강제 전환 (안전 모드)
-                if (isProblematic && finalDpi === 'original') {
+                if (isProblematic && finalDpi === 'original' && !job.twoPageLayoutMode) {
                     console.warn("Corruption detected. Forcing 300 DPI export.");
                     finalDpi = 300;
                     setExportStatus('안전 모드 활성화: 전체 페이지 300DPI 이미지 변환 중...');

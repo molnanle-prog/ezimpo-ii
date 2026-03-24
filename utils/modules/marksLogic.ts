@@ -18,7 +18,8 @@ export const calculateCropMarkFlags = (
         gutterHorizontal: number;
         fullBleedMode?: boolean; // [NEW] Added
     },
-    isRotated: boolean // 파라미터 유지
+    isRotated: boolean, // 파라미터 유지
+    isShiftMode?: boolean // [NEW] Shift Mode 여부 (PB/CS에서 #1 회전 OFF)
 ) => {
     const { rows, cols, gutterVertical, safeDist, mode, bindingGutter, gutterHorizontal, fullBleedMode } = context;
     const isSpreadMode = mode === ImpositionMode.SaddleStitch || mode === ImpositionMode.PerfectBinding;
@@ -34,35 +35,32 @@ export const calculateCropMarkFlags = (
         const isEvenCol = c % 2 === 0;
 
         if (mode === ImpositionMode.PerfectBinding && fullBleedMode) {
-            // [NEW] 풀블리드 모드 전용 로직
-            // 기본 설계: 안쪽(Inside)은 재단선 표시(재단용), 바깥쪽(Outside)은 숨김(종이 끝)
-            // 하지만 페이지가 180도 회전(isRotated)되면 안쪽과 바깥쪽의 물리적 위치가 반전됩니다.
             if (isEvenCol) {
-                // 왼쪽 페이지 -> 기본: 왼쪽(Outside) 숨김, 오른쪽(Inside) 표시
                 sL = false;
                 sR = true;
             } else {
-                // 오른쪽 페이지 -> 기본: 왼쪽(Inside) 표시, 오른쪽(Outside) 숨김
                 sL = true;
                 sR = false;
             }
         } else {
             // 일반 스프레드 모드 (중앙 무재단 또는 제본 간격 존재)
+            const gap = bindingGutter || 0;
             if (isEvenCol && c < cols - 1) { // 스프레드의 왼쪽 페이지인 경우
                 sL = (c === 0) || (gutterHorizontal > safeDist);
-                // 책등 간격(bindingGutter)이 충분하면 표시, 아니면 숨김
-                sR = bindingGutter > safeDist;
+                // [MOD] Shift Mode이고 간격이 있으면 개별 재단선 표시 (Two-cut)
+                // 일반 모드에서는 gap이 아무리 커도 One-cut을 위해 숨김 (CenterMark가 대신함)
+                sR = isShiftMode ? (gap > 0.1) : false;
             } else if (!isEvenCol) { // 스프레드의 오른쪽 페이지인 경우
-                // 책등 간격(bindingGutter)이 충분하면 표시, 아니면 숨김
-                sL = bindingGutter > safeDist;
+                // [MOD] 위와 동일한 논리 적용
+                sL = isShiftMode ? (gap > 0.1) : false;
                 sR = (c === cols - 1) || (gutterHorizontal > safeDist);
             }
         }
         
     } else if (mode === ImpositionMode.CutAndStack) {
-        // Cut & Stack 모드에서는 모든 가로 여백이 bindingGutter를 사용합니다.
-        sL = c === 0 || bindingGutter > safeDist;
-        sR = c === cols - 1 || bindingGutter > safeDist;
+        // Cut & Stack 모드에서도 Shift Mode일 때 간격이 있으면 개별 표시
+        sL = c === 0 || (isShiftMode ? (bindingGutter > 0.1) : (bindingGutter > safeDist));
+        sR = c === cols - 1 || (isShiftMode ? (bindingGutter > 0.1) : (bindingGutter > safeDist));
     }
 
     const { top, bottom, left, right } = { top: sT, bottom: sB, left: sL, right: sR };

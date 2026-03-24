@@ -58,15 +58,18 @@ export const calculateSheetContext = (settings: JobSettings & UIState): SheetCon
 
     const isSpreadMode = mode === ImpositionMode.SaddleStitch || mode === ImpositionMode.PerfectBinding;
 
+    const isShiftMode = (mode === ImpositionMode.PerfectBinding || mode === ImpositionMode.CutAndStack) && !rotatePage1;
+    const effectiveSpineGap = (bindingGutter || 0) + (isShiftMode ? (settings.shiftModeGap ?? 4) : 0);
+
     let gridWidth;
     if (isSpreadMode) {
         const numSpines = Math.floor(cols / 2);
         const numOuters = Math.floor((cols - 1) / 2);
-        gridWidth = (cols * trimWidth) + (numSpines * bindingGutter) + (numOuters * gutterHorizontal);
+        gridWidth = (cols * trimWidth) + (numSpines * effectiveSpineGap) + (numOuters * gutterHorizontal);
     } else if (mode === ImpositionMode.CutAndStack) {
-        gridWidth = (cols * trimWidth) + ((cols - 1) * bindingGutter);
+        gridWidth = (cols * trimWidth) + ((cols - 1) * effectiveSpineGap);
     } else {
-        gridWidth = (cols * trimWidth) + ((cols - 1) * gutterHorizontal);
+        gridWidth = (cols * trimWidth) + ((cols - 1) * (isShiftMode ? 0 : gutterHorizontal));
     }
 
     const gridHeight = (rows * trimHeight) + ((rows - 1) * gutterVertical);
@@ -206,7 +209,8 @@ export const getSlotGeometry = (
         if (mode === ImpositionMode.PerfectBinding && fullBleedMode) {
             baseX = (col % 2 === 0) ? 0 : (paperWidth - trimWidth);
         } else if (isSpreadMode) {
-            const spineOffset = Math.floor((col + 1) / 2) * bindingGutter;
+            const effectiveSpineGap = (bindingGutter || 0) + (isShiftMode ? (settings.shiftModeGap ?? 4) : 0);
+            const spineOffset = Math.floor((col + 1) / 2) * effectiveSpineGap;
             const outerOffset = Math.floor(col / 2) * (isShiftMode ? 0 : gutterHorizontal);
             baseX = startX + (col * trimWidth) + spineOffset + outerOffset;
         } else if (mode === ImpositionMode.CutAndStack) {
@@ -337,11 +341,14 @@ export const getSlotGeometry = (
     if ((mode === ImpositionMode.StepAndRepeat || mode === ImpositionMode.NUp) && stepAndRepeatRotateBackside && isBackSide) isRotated = true;
 
     // 4. Marks & Center Marks
-    const cropMarkContext = { ...context, mode, bindingGutter, gutterHorizontal, fullBleedMode };
-    const cropMarkFlags = calculateCropMarkFlags(r, c, cropMarkContext, isRotated);
+    const cropMarkContext = { ...context, mode, bindingGutter: (isSpreadMode || mode === ImpositionMode.CutAndStack) ? (bindingGutter + (isShiftMode ? (settings.shiftModeGap ?? 4) : 0)) : bindingGutter, gutterHorizontal, fullBleedMode };
+    const cropMarkFlags = calculateCropMarkFlags(r, c, cropMarkContext, isRotated, isShiftMode);
 
     let centerMarkX: number | null = null;
-    const shouldAddCenterMark = (isSpreadMode && isEvenCol && c < cols - 1) || (mode === ImpositionMode.CutAndStack && c < cols - 1);
+    const effectiveGap = (bindingGutter || 0) + (isShiftMode ? (settings.shiftModeGap ?? 4) : 0);
+    // [MOD] Shift Mode이고 간격이 있으면 중앙 마크를 숨김 (개별 재단선이 표시되므로)
+    const shouldAddCenterMark = ((isSpreadMode && isEvenCol && c < cols - 1) || (mode === ImpositionMode.CutAndStack && c < cols - 1)) && (!isShiftMode || effectiveGap < 0.1);
+    
     if (shouldAddCenterMark) {
         const gap = calcSlotTrim(r, c + 1).x - (trimBox.x + trimBox.width);
         centerMarkX = (trimBox.x + trimBox.width) + (gap / 2);

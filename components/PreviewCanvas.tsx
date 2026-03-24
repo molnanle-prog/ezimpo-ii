@@ -330,13 +330,14 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                                 if (hasFile) s += `<circle cx="${box.x + box.width / 2}" cy="${box.y + box.height / 2}" r="3" fill="#3b82f6" class="animate-pulse"/>`;
                             }
 
-                            // [NEW] 2P 상하배치 외각선 표시
+                            s += `</g>`;
+                            // [FIX] 외각선이 클립 패스에 의해 잘리지 않도록 <g> 태그 밖으로 이동
                             if (twoPageBorderEnabled) {
                                 const bColor = cmykToColor(twoPageBorderColor);
                                 const bThick = twoPageBorderThickness || 0.1;
-                                s += `<rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" fill="none" stroke="${bColor}" stroke-width="${bThick}" pointer-events="none" />`;
+                                // [FIX] 외각선이 이미지와 겹치지 않도록 밖으로(Outward) 두께 형성
+                                s += `<rect x="${box.x - bThick / 2}" y="${box.y - bThick / 2}" width="${box.width + bThick}" height="${box.height + bThick}" fill="none" stroke="${bColor}" stroke-width="${bThick}" pointer-events="none" />`;
                             }
-                            s += `</g>`;
                         });
                     } else {
                         const pageInfo = pageImageUrls[pageNumber];
@@ -424,17 +425,16 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                         if (finalAuto) badgeConfigs.push({ text: "자동회전", color: "#2563eb", textColor: "#fff" });
                         if (badgeConfigs.length === 0) return "";
 
-                        // Calculate visual bounding box of the box after rotation to find top-left
-                        const corners = [
-                            {x: box.x, y: box.y}, {x: box.x + box.width, y: box.y},
-                            {x: box.x, y: box.y + box.height}, {x: box.x + box.width, y: box.y + box.height}
-                        ].map(p => getVisualPoint(p.x, p.y));
-                        
-                        const vMinX = Math.min(...corners.map(c => c.x)), vMinY = Math.min(...corners.map(c => c.y));
+                        // [FIXED] Stability: Anchor badges to the slot/slide coordinate system.
+                        // For 180 deg (Professional Mirroring), anchor to Bottom-Right.
+                        // For 0/90/270 deg (Normal/Auto-Rotate), anchor to Top-Left for visibility stability.
+                        const isFlipped = slotRot === 180;
+                        const bx = isFlipped ? (box.x + box.width - bW - bPadding) : (box.x + bPadding);
+                        const by = isFlipped ? (box.y + box.height - bH - bPadding) : (box.y + bPadding);
                         
                         let res = "";
                         badgeConfigs.forEach((b, i) => {
-                            const rx = vMinX + bPadding, ry = vMinY + bPadding + (i * (bH + 1.2));
+                            const rx = bx, ry = isFlipped ? (by - (i * (bH + 1.2))) : (by + (i * (bH + 1.2)));
                             res += `<rect x="${rx}" y="${ry}" width="${bW}" height="${bH}" rx="1" fill="${b.color}" stroke="${b.textColor === '#fff' ? '#fff' : '#000'}" stroke-width="0.3"/><text x="${rx + bW/2}" y="${ry + bH/2}" font-size="5.2" fill="${b.textColor}" text-anchor="middle" font-weight="700" dominant-baseline="central" ${b.text === "자동회전" ? 'style="letter-spacing: -0.1mm;"' : ''}>${b.text}</text>`;
                         });
                         return res;
@@ -540,10 +540,63 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
                 slots.forEach((slot, idx) => {
                     const { x, y, width, height } = slot.trimBox;
-                    if (slot.cropMarkFlags.top) s += `<line x1="${x}" y1="${y - off}" x2="${x}" y2="${y - off - len}"/><line x1="${x + width}" y1="${y - off}" x2="${x + width}" y2="${y - off - len}"/>`;
-                    if (slot.cropMarkFlags.bottom) s += `<line x1="${x}" y1="${y + height + off}" x2="${x}" y2="${y + height + off + len}"/><line x1="${x + width}" y1="${y + height + off}" x2="${x + width}" y2="${y + height + off + len}"/>`;
-                    if (slot.cropMarkFlags.left) s += `<line x1="${x - off}" y1="${y}" x2="${x - off - len}" y2="${y}"/><line x1="${x - off}" y1="${y + height}" x2="${x - off - len}" y2="${y + height}"/>`;
-                    if (slot.cropMarkFlags.right) s += `<line x1="${x + width + off}" y1="${y}" x2="${x + width + off + len}" y2="${y}"/><line x1="${x + width + off}" y1="${y + height}" x2="${x + width + off + len}" y2="${y + height}"/>`;
+                    const c = (slot as any).colIndex ?? (idx % (jobSettings.autoFlow ? (slots.length / (jobSettings.rows || 1)) : jobSettings.cols));
+                    const isEven = c % 2 === 0;
+                    const isLeftPage = isEven && (c < (jobSettings.autoFlow ? (slots.length / (jobSettings.rows || 1)) : jobSettings.cols) - 1);
+                    const isRightPage = !isEven;
+
+                    // [NEW] 가로 재단선(Cross-bars) 정밀 클램핑 로직
+                    // 사용자 요청: 겹치는 부분(도련 내부 등)은 삭제하고, 겹치지 않는 부분만 남겨서 표시
+                    const totalCols = (jobSettings.autoFlow ? (slots.length / (jobSettings.rows || 1)) : jobSettings.cols);
+                    const effectiveGap = (jobSettings.bindingGutter || 0) + (((jobSettings.mode === ImpositionMode.PerfectBinding || jobSettings.mode === ImpositionMode.CutAndStack) && !jobSettings.rotatePage1) ? (jobSettings.shiftModeGap ?? 4) : 0);
+                    
+                    if (slot.cropMarkFlags.top) {
+                        s += `<line x1="${x}" y1="${y - off}" x2="${x}" y2="${y - off - len}"/>`;
+                        s += `<line x1="${x + width}" y1="${y - off}" x2="${x + width}" y2="${y - off - len}"/>`;
+                    }
+                    if (slot.cropMarkFlags.bottom) {
+                        s += `<line x1="${x}" y1="${y + height + off}" x2="${x}" y2="${y + height + off + len}"/>`;
+                        s += `<line x1="${x + width}" y1="${y + height + off}" x2="${x + width}" y2="${y + height + off + len}"/>`;
+                    }
+
+                    if (slot.cropMarkFlags.left) {
+                        const hasLeftNeighbor = isRightPage;
+                        let x1 = x - off;
+                        let x2 = x - off - len;
+                        if (hasLeftNeighbor) {
+                            // [REFINED] 중앙 선(Spine)을 경계로 클램핑 (Gap / 2)
+                            const boundary = x - (effectiveGap / 2);
+                            if (x1 > boundary) {
+                                x2 = Math.max(x2, boundary);
+                                if (x1 > x2) {
+                                    s += `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}"/>`;
+                                    s += `<line x1="${x1}" y1="${y + height}" x2="${x2}" y2="${y + height}"/>`;
+                                }
+                            }
+                        } else {
+                            s += `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}"/>`;
+                            s += `<line x1="${x1}" y1="${y + height}" x2="${x2}" y2="${y + height}"/>`;
+                        }
+                    }
+                    if (slot.cropMarkFlags.right) {
+                        const hasRightNeighbor = isLeftPage;
+                        let x1 = x + width + off;
+                        let x2 = x + width + off + len;
+                        if (hasRightNeighbor) {
+                            // [REFINED] 중앙 선(Spine)을 경계로 클램핑 (Gap / 2)
+                            const boundary = x + width + (effectiveGap / 2);
+                            if (x1 < boundary) {
+                                x2 = Math.min(x2, boundary);
+                                if (x1 < x2) {
+                                    s += `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}"/>`;
+                                    s += `<line x1="${x1}" y1="${y + height}" x2="${x2}" y2="${y + height}"/>`;
+                                }
+                            }
+                        } else {
+                            s += `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}"/>`;
+                            s += `<line x1="${x1}" y1="${y + height}" x2="${x2}" y2="${y + height}"/>`;
+                        }
+                    }
                     
                     if (slot.centerMarkX != null) {
                         s += `<line x1="${slot.centerMarkX}" y1="${slot.trimBox.y - off}" x2="${slot.centerMarkX}" y2="${slot.trimBox.y - off - len}"/>`;

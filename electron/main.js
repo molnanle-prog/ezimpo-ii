@@ -584,6 +584,7 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                         if (bleedClipBox) item.clip = { x: bleedClipBox.x, y: bleedClipBox.y, width: bleedClipBox.width, height: bleedClipBox.height };
                         sheet.items.push(item);
                     } else if (twoPageLayout) {
+                        const isOriginal = settings && settings.targetDpi === 'original';
                         twoPageLayout.slides.forEach(slide => {
                             const item = {
                                 ...slot, // [NEW] renderer의 모든 속성 전달
@@ -591,6 +592,7 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                                 scaleX: slot.scaleX,
                                 scaleY: slot.scaleY,
 
+                                source: isOriginal ? 'pdf' : 'raster', // [FIX] 원본 내보내기 시 벡터 보존
                                 sourcePageIndex: slide.sourcePage - 1,
                                 x: slide.box.x,
                                 y: slide.box.y,
@@ -615,42 +617,92 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                             if (finalClip) item.clip = { x: finalClip.x, y: finalClip.y, width: finalClip.width, height: finalClip.height };
                             sheet.items.push(item);
                             if (settings.twoPageBorderEnabled) {
-                                sheet.marks.push({
-                                    type: 'RECT',
-                                    box: { x: slide.box.x, y: slide.box.y, width: slide.box.width, height: slide.box.height },
-                                    thickness: Math.max(0.1, settings.twoPageBorderThickness),
-                                    color: settings.twoPageBorderColor ? { ...settings.twoPageBorderColor } : { c: 0, m: 0, y: 0, k: 100 }
-                                });
+                                const bx = slide.box.x;
+                                const by = slide.box.y;
+                                const bw = slide.box.width;
+                                const bh = slide.box.height;
+                                const bt = Math.max(0.1, settings.twoPageBorderThickness);
+                                const bc = settings.twoPageBorderColor ? { ...settings.twoPageBorderColor } : { c: 0, m: 0, y: 0, k: 100 };
+                                const bcStr = `cmyk(${bc.c},${bc.m},${bc.y},${bc.k})`; // [FIX] 엔진 호환을 위한 문자열 형식 추가
+                                
+                                // [FIX] 2P 외각선: 모서리 빈틈 방지를 위한 '상호 교차(Extended Overlap)' 로직 적용
+                                // 엔진의 선 끝 처리(Butt Cap)에서 모서리가 비어 보이지 않도록 모든 선을 양단으로 두께의 절반만큼 더 연장.
+                                const btPt = bt * 2.8346;
+                                const baseMark = { thickness: btPt, Thickness: btPt, color: bc, Color: bcStr };
+                                
+                                const xCenterL = bx - bt / 2, xCenterR = bx + bw + bt / 2;
+                                const yCenterT = by - bt / 2, yCenterB = by + bh + bt / 2;
+                                
+                                // 모든 선을 양끝으로 bt/2만큼 추가 연장하여, 4개의 선이 모서리 전체 영역(bt x bt)을 빈틈없이 메우도록 정밀 조정
+                                sheet.marks.push({ type: "Line", x1: xCenterL - bt / 2, y1: yCenterT, x2: xCenterR + bt / 2, y2: yCenterT, X1: xCenterL - bt / 2, Y1: yCenterT, X2: xCenterR + bt / 2, Y2: yCenterT, ...baseMark }); // Top
+                                sheet.marks.push({ type: "Line", x1: xCenterL - bt / 2, y1: yCenterB, x2: xCenterR + bt / 2, y2: yCenterB, X1: xCenterL - bt / 2, Y1: yCenterB, X2: xCenterR + bt / 2, Y2: yCenterB, ...baseMark }); // Bottom
+                                sheet.marks.push({ type: "Line", x1: xCenterL, y1: yCenterT - bt / 2, x2: xCenterL, y2: yCenterB + bt / 2, X1: xCenterL, Y1: yCenterT - bt / 2, X2: xCenterL, Y2: yCenterB + bt / 2, ...baseMark }); // Left
+                                sheet.marks.push({ type: "Line", x1: xCenterR, y1: yCenterT - bt / 2, x2: xCenterR, y2: yCenterB + bt / 2, X1: xCenterR, Y1: yCenterT - bt / 2, X2: xCenterR, Y2: yCenterB + bt / 2, ...baseMark }); // Right
                             }
                         });
                     }
 
                     // [FIX] Suppress redundant vertical marks at the spine/internal boundaries
+                    const isEvenCol = c % 2 === 0;
+                    const bindingGutter = settings.bindingGutter || 0;
                     const mOff = settings.cropMarkOffset || 3;
                     const mLen = 3;
                     const bleed = settings.bleed || 0;
-                    const safeDist = (Math.max(bleed, mOff) * 2) + mLen + 1; // Match layout.ts
-                    const isEvenCol = c % 2 === 0;
-                    const isSpreadMode = settings.mode === 'SADDLE_STITCH' || settings.mode === 'PERFECT_BINDING';
-                    const isCutStack = settings.mode === 'CUT_AND_STACK';
-                    const isInternalMode = isSpreadMode || isCutStack;
-                    const bindingGutter = settings.bindingGutter || 0;
 
-                    const shouldSkipLeftV = isInternalMode && !isEvenCol && bindingGutter <= safeDist;
-                    const shouldSkipRightV = isInternalMode && isEvenCol && (c < layout.cols - 1) && bindingGutter <= safeDist;
+                    const isShiftMode = (settings.mode === 'PERFECT_BINDING' || settings.mode === 'CUT_AND_STACK') && !settings.rotatePage1;
+                    const effectiveGap = bindingGutter + (isShiftMode ? (settings.shiftModeGap || 4) : 0);
+                    const isLeftPage = isEvenCol && (c < layout.cols - 1);
+                    const isRightPage = !isEvenCol;
 
                     if (cropMarkFlags) {
                         const { x, y, width, height } = trimBox;
+                        // 상하 재단선 (세로줄) - 유지
                         if (cropMarkFlags.top) { 
-                            if (!shouldSkipLeftV) sheet.marks.push({ type: "Line", x1: x, y1: y - mOff, x2: x, y2: y - mOff - mLen }); 
-                            if (!shouldSkipRightV) sheet.marks.push({ type: "Line", x1: x + width, y1: y - mOff, x2: x + width, y2: y - mOff - mLen }); 
+                            sheet.marks.push({ type: "Line", x1: x, y1: y - mOff, x2: x, y2: y - mOff - mLen }); 
+                            sheet.marks.push({ type: "Line", x1: x + width, y1: y - mOff, x2: x + width, y2: y - mOff - mLen }); 
                         }
                         if (cropMarkFlags.bottom) { 
-                            if (!shouldSkipLeftV) sheet.marks.push({ type: "Line", x1: x, y1: y + height + mOff, x2: x, y2: y + height + mOff + mLen }); 
-                            if (!shouldSkipRightV) sheet.marks.push({ type: "Line", x1: x + width, y1: y + height + mOff, x2: x + width, y2: y + height + mOff + mLen }); 
+                            sheet.marks.push({ type: "Line", x1: x, y1: y + height + mOff, x2: x, y2: y + height + mOff + mLen }); 
+                            sheet.marks.push({ type: "Line", x1: x + width, y1: y + height + mOff, x2: x + width, y2: y + height + mOff + mLen }); 
                         }
-                        if (cropMarkFlags.left) { sheet.marks.push({ type: "Line", x1: x - mOff, y1: y, x2: x - mOff - mLen, y2: y }); sheet.marks.push({ type: "Line", x1: x - mOff, y1: y + height, x2: x - mOff - mLen, y2: y + height }); }
-                        if (cropMarkFlags.right) { sheet.marks.push({ type: "Line", x1: x + width + mOff, y1: y, x2: x + width + mOff + mLen, y2: y }); sheet.marks.push({ type: "Line", x1: x + width + mOff, y1: y + height, x2: x + width + mOff + mLen, y2: y + height }); }
+                        
+                        // 좌우 재단선 (가로줄) - 클램핑 로직 (Spine 기준 겹침 방지)
+                        if (cropMarkFlags.left) { 
+                            const hasLeftNeighbor = isRightPage;
+                            let x1 = x - mOff;
+                            let x2 = x - mOff - mLen;
+                            if (hasLeftNeighbor) {
+                                const boundary = x - (effectiveGap / 2);
+                                if (x1 > boundary) {
+                                    x2 = Math.max(x2, boundary);
+                                    if (x1 > x2) {
+                                        sheet.marks.push({ type: "Line", x1: x1, y1: y, x2: x2, y2: y }); 
+                                        sheet.marks.push({ type: "Line", x1: x1, y1: y + height, x2: x2, y2: y + height }); 
+                                    }
+                                }
+                            } else {
+                                sheet.marks.push({ type: "Line", x1: x1, y1: y, x2: x2, y2: y }); 
+                                sheet.marks.push({ type: "Line", x1: x1, y1: y + height, x2: x2, y2: y + height }); 
+                            }
+                        }
+                        if (cropMarkFlags.right) { 
+                            const hasRightNeighbor = isLeftPage;
+                            let x1 = x + width + mOff;
+                            let x2 = x + width + mOff + mLen;
+                            if (hasRightNeighbor) {
+                                const boundary = x + width + (effectiveGap / 2);
+                                if (x1 < boundary) {
+                                    x2 = Math.min(x2, boundary);
+                                    if (x1 < x2) {
+                                        sheet.marks.push({ type: "Line", x1: x1, y1: y, x2: x2, y2: y }); 
+                                        sheet.marks.push({ type: "Line", x1: x1, y1: y + height, x2: x2, y2: y + height }); 
+                                    }
+                                }
+                            } else {
+                                sheet.marks.push({ type: "Line", x1: x1, y1: y, x2: x2, y2: y }); 
+                                sheet.marks.push({ type: "Line", x1: x1, y1: y + height, x2: x2, y2: y + height }); 
+                            }
+                        }
                     }
                     if (centerMarkX != null) {
                         const yTop = trimBox.y; const yBottom = trimBox.y + trimBox.height;
@@ -1234,7 +1286,10 @@ ipcMain.handle('check-pdf', async (event, filePath) => {
     return new Promise((resolve) => {
         execFile(qpdfPath, ['--check', safePath], { cwd }, (error) => {
             if (safePath !== filePath) { try { fs.unlinkSync(safePath); } catch (e) { } }
-            resolve({ success: true, needsRepair: !!error });
+            // [FIX] qpdf exit code 3은 단순 경고(Warnings)이므로 출력에는 지장이 없는 경우가 많음.
+            // exit code 2(Errors)일 때만 실제 결함으로 간주하도록 완화.
+            const exitCode = error ? error.code : 0;
+            resolve({ success: true, needsRepair: exitCode === 2 });
         });
     });
 });

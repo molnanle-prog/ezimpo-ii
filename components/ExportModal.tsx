@@ -9,6 +9,7 @@ interface ExportModalProps {
   onConfirm: (settings: ExportSettings) => void;
   rotationStatus: 'none' | 'partial' | 'all'; // [NEW] 회전 상태 구분
   isProblematic?: boolean;      
+  isTwoPageMode?: boolean; // [NEW] 2nd-level imposition active
 }
 
 export const ExportModal: React.FC<ExportModalProps> = ({ 
@@ -16,14 +17,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     onClose, 
     onConfirm,
     rotationStatus = 'none',
-    isProblematic = false
+    isProblematic = false,
+    isTwoPageMode = false
 }) => {
   const [selectedDpi, setSelectedDpi] = useState<'original' | 300 | 150>('original');
 
   // [UI LOGIC] 파일 상태에 따라 프리셋 옵션 및 경고 메시지를 동적으로 변경
   const presets = useMemo(() => {
       // 1. 전체 회전이거나 심각한 오류가 있는 경우 -> 강제 300DPI 모드 (주황색 경고)
-      if (rotationStatus === 'all' || isProblematic) {
+      // [FIX] 2nd-level imposition(2P) 모드일 때는 사용자 의사를 존중하여 강제 래스터화를 피함
+      if ((rotationStatus === 'all' || isProblematic) && !isTwoPageMode) {
           return [
             {
               id: 'original', // ID는 'original'로 유지하되, 내부 로직에서 300으로 강제 변환됨을 표시
@@ -167,7 +170,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   };
 
   const getStatusMessage = () => {
-      if (isProblematic) {
+      // [FIX] 2nd-level imposition(2P) 모드일 때는 경고를 완화함
+      if (isProblematic && !isTwoPageMode) {
           return (
              <div className="bg-red-500/10 border border-red-500/20 p-4 rounded-2xl flex items-start space-x-3 animate-pulse">
                 <AlertTriangle className="text-red-500 shrink-0 mt-0.5" size={18} />
@@ -178,7 +182,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
              </div>
           );
       }
-      if (rotationStatus === 'all') {
+      if (rotationStatus === 'all' && !isTwoPageMode) {
           return (
              <div className="bg-amber-500/10 border border-amber-500/20 p-4 rounded-2xl flex items-start space-x-3 animate-pulse">
                 <RotateCw className="text-amber-500 shrink-0 mt-0.5" size={18} />
@@ -186,6 +190,19 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     <p className="text-[12px] text-amber-200 font-bold">주의: 전체 페이지 회전이 감지되었습니다.</p>
                     <p className="text-[11px] text-amber-200/70 leading-relaxed font-medium">
                         벡터 원본 유지가 불가능합니다. <strong>[자동 변환]</strong> 선택 시 안전하게 300DPI로 변환하여 출력합니다.
+                    </p>
+                </div>
+             </div>
+          );
+      }
+      if (isTwoPageMode) {
+          return (
+             <div className="bg-emerald-500/10 border border-emerald-500/20 p-4 rounded-2xl flex items-start space-x-3">
+                <ShieldCheck className="text-emerald-400 shrink-0 mt-0.5" size={18} />
+                <div className="space-y-1">
+                    <p className="text-[12px] text-emerald-200 font-bold">알림: 2P 상하배치 모드 활성화됨</p>
+                    <p className="text-[11px] text-emerald-200/70 leading-relaxed font-medium">
+                       가로 문서를 상하로 배치합니다. <strong>[원본 유지]</strong>를 선택하시면 벡터 품질을 100% 보존하여 선명하게 내보냅니다.
                     </p>
                 </div>
              </div>

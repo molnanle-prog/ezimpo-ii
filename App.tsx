@@ -530,6 +530,7 @@ const AppContent: React.FC = () => {
           onConfirm={actualExport}
           rotationStatus={rotationStatus}
           isProblematic={isProblematic}
+          isTwoPageMode={job.twoPageLayoutMode}
         />
         <DownloadModal
           isOpen={!!downloadProgress}

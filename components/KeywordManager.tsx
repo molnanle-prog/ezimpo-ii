@@ -30,7 +30,7 @@ export const KeywordManager: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col gap-2 p-3 bg-slate-800/50 rounded-lg border border-slate-700/50 mb-4">
+    <div className="flex flex-col gap-1.5 p-2 bg-slate-800/50 rounded-lg border border-slate-700/50">
       <button 
         onClick={() => setIsExpanded(!isExpanded)}
         className="flex items-center justify-between w-full text-slate-300 hover:text-white transition-colors"

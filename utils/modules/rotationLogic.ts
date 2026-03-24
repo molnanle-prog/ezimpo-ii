@@ -35,7 +35,7 @@ export const calculateFinalRotation = (params: RotationParams): { angle: number;
   let autoRotation = 0;
   let isAuto = false;
   // [HARD BYPASS] 반복 배열 모드에서는 사용자가 직접 방향을 제어하도록 자동 회전을 비활성화합니다.
-  if (settings.enableAutoRotate && settings.mode !== ImpositionMode.StepAndRepeat) {
+  if (settings.enableAutoRotate && settings.mode !== ImpositionMode.StepAndRepeat && !settings.twoPageLayoutMode) {
     const isBaseLandscape = pageWidth > (pageHeight + 0.1); 
     const isSlotLandscape = slotWidth > (slotHeight + 0.1);
     const manualSwap = (settings.contentRotation === 90 || settings.contentRotation === 270);
