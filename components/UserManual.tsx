@@ -1542,6 +1542,7 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
         date: '2026-03-23',
         title: '키워드 시스템 고도화 및 내보내기 안정화',
         highlights: [
+          { title: '이미지 파일(JPG, PNG) 지원', content: "PDF뿐만 아니라 JPG, PNG 등 일반 이미지 파일도 조판 작업에 직접 불러올 수 있도록 지원 범위를 확대했습니다." },
           { title: '스마트 세팅 키워드 관리 기능 강화', content: "키워드 저장 시 중복 확인 팝업 추가 및 다중 키워드 조합(예: A4_명함)을 통한 자동 설정 최적화." },
           { title: '사용설명서 구조 개편', content: "스마트 세팅 가이드를 [사용자 설정] 섹션으로 이동하고, AI 학습 상태(준비 중)를 명확히 표기했습니다." },
           { title: 'UI 용어 직관화', content: "프로그램 전반의 '공페이지' 명칭을 '빈페이지'로 일괄 변경하여 사용자 혼선을 방지했습니다." },

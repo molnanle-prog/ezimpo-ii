@@ -237,6 +237,7 @@ const activateLicense = async (inputKey, companyName, userName, pin, contact) =>
                 company: json.data?.company || companyName,
                 userName: userName,
                 contact: contact,
+                pinLen: pin ? pin.length : 0, // [NEW] PIN 길이 저장
                 expiry: json.data?.expiryDate || null,
                 product: "EzImpo_Suite",
                 activatedAt: Date.now()

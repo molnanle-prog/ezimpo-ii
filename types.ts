@@ -12,6 +12,7 @@ export interface LicenseInfo {
   licenseKey: string;
   machineId: string;
   expiryDate?: number;
+  pinLen?: number; // [NEW] PIN 자리수 표시용
 }
 
 export interface LicenseWithCompany extends LicenseInfo {

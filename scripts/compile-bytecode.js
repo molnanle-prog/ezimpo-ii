@@ -12,11 +12,16 @@ const outputFileMain = path.join(__dirname, '../electron/main.jsc');
 const sourceFileLicense = path.join(__dirname, '../electron/licenseFactory.js');
 const outputFileLicense = path.join(__dirname, '../electron/licenseFactory.jsc');
 
-console.log('🔒 [Security] Compiling Main Process and License Factory to Bytecode...');
+const sourceFileInspector = path.join(__dirname, '../electron/pdfInspector.js');
+const outputFileInspector = path.join(__dirname, '../electron/pdfInspector.jsc');
+
+console.log('🔒 [Security] Compiling Main Process and Sub-modules to Bytecode...');
 console.log(`   Source (Main): ${sourceFileMain}`);
 console.log(`   Target (Main): ${outputFileMain}`);
 console.log(`   Source (License): ${sourceFileLicense}`);
 console.log(`   Target (License): ${outputFileLicense}`);
+console.log(`   Source (Inspector): ${sourceFileInspector}`);
+console.log(`   Target (Inspector): ${outputFileInspector}`);
 
 try {
   if (!fs.existsSync(sourceFileMain) || !fs.existsSync(sourceFileLicense)) {
@@ -35,10 +40,16 @@ try {
     output: outputFileLicense
   });
 
-  if (fs.existsSync(outputFileMain) && fs.existsSync(outputFileLicense)) {
+  bytenode.compileFile({
+    filename: sourceFileInspector,
+    output: outputFileInspector
+  });
+
+  if (fs.existsSync(outputFileMain) && fs.existsSync(outputFileLicense) && fs.existsSync(outputFileInspector)) {
     const statsMain = fs.statSync(outputFileMain);
     const statsLicense = fs.statSync(outputFileLicense);
-    console.log(`✅ [Success] Bytecode generated (Main: ${statsMain.size} bytes, License: ${statsLicense.size} bytes)`);
+    const statsInspector = fs.statSync(outputFileInspector);
+    console.log(`✅ [Success] Bytecode generated (Main: ${statsMain.size}B, License: ${statsLicense.size}B, Inspector: ${statsInspector.size}B)`);
     process.exit(0);
   } else {
     throw new Error('Output files were not created');

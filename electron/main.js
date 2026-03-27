@@ -437,9 +437,15 @@ ipcMain.handle('license-get-info', async () => {
     const result = await licenseFactory.verifyLicense();
     const machineId = await licenseFactory.getMachineId();
     if (result.isValid && result.data) {
-        return { status: 'active', licenseKey: result.data.key, machineId: machineId, company: result.data.company, userName: result.data.userName, expiryDate: result.data.expiry };
+        return {
+            ...result.data, // [NEW] 데이터 전체 전달 (pinLen, contact 등 포함)
+            status: 'active',
+            licenseKey: result.data.key,
+            machineId: machineId,
+            expiryDate: result.data.expiry
+        };
     }
-    return { status: 'trial', licenseKey: '', machineId: machineId, company: '', userName: '' };
+    return { status: 'trial', licenseKey: '', machineId: machineId, company: '', userName: '', contact: '' };
 });
 ipcMain.handle('license-verify', async (event, { key, company, pin, userName, contact }) => {
     const result = await licenseFactory.activateLicense(key, company, userName, pin, contact);

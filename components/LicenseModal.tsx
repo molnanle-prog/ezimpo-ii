@@ -26,6 +26,7 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
     const [inputPin, setInputPin] = useState('');
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
+    const [forceEdit, setForceEdit] = useState(false); // [NEW] 강제 수정 모드
     const machineId = getMachineId();
 
     // [Request Purchase Form States]
@@ -41,33 +42,26 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
     // [NEW] 테스트 모드인지 확인 (테스트 모드일 경우 입력창 잠금 해제하여 전환 가능하게 함)
     const isTestMode = currentInfo.licenseKey === 'TEST';
 
-    // [NEW] 실제 UI 잠금 상태: 활성 상태이면서 테스트 모드가 아닐 때만 잠금 (정식 라이선스는 수정 불가, 테스트는 수정 가능)
-    const isLocked = isFullActive && !isTestMode;
+    // [NEW] 실제 UI 잠금 상태: 활성 상태이면서 테스트 모드나 강제 수정 모드가 아닐 때만 잠금
+    const isLocked = isFullActive && !isTestMode && !forceEdit;
 
     useEffect(() => {
         if (isOpen) {
-            // 모달이 열리거나 상태가 바뀌면 폼 데이터를 최신 상태로 동기화
+            // [Safety] 모달이 '열리는 순간'에만 폼 데이터를 초기화합니다.
+            // 이후 입력 중에는 외부 상태 변화(주로 비콘 체크 등)에 의해 입력값이 초기화되지 않도록 합니다.
             setInputKey(currentInfo.licenseKey || '');
-
-            // [Modified] 저장된 정보를 각각의 필드에 할당
             setInputVerifyCompany(currentInfo.company || '');
             setInputVerifyUser(currentInfo.userName || '');
-            // [FIX] 연락처도 저장된 값이 있으면 불러오기
             setInputVerifyContact(currentInfo.contact || '');
 
-            // 만약 인증이 풀리면 PIN을 비워서 입력을 유도, 인증 상태면 가리기 (단, 테스트 모드면 PIN 입력 가능하게 초기화)
-            setInputPin(isLocked ? '********' : '');
+            // 만약 인증이 풀리면 PIN을 비워서 입력을 유도, 인증 상태면 별표로 가리기 (자리수 반영)
+            const pLen = currentInfo.pinLen || 0;
+            const stars = pLen > 0 ? '*'.repeat(pLen) : '********';
+            setInputPin(isLocked ? stars : '');
             setError('');
-
-            // Request Form Reset
-            setReqCompany(currentInfo.company || '');
-            setReqDepositor('');
-            setReqContact('');
-            setReqSuccess(false);
-
-            setActiveTab('verify');
         }
-    }, [isOpen, currentInfo.status, currentInfo.company, currentInfo.userName, currentInfo.contact, currentInfo.licenseKey, isFullActive, isLocked]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [isOpen, currentInfo.pinLen, isLocked]); // [FIX] pinLen이나 잠금 상태가 바뀌면 별표 다시 계산
 
     if (!isOpen) return null;
 
@@ -123,14 +117,14 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
         const cleanContact = inputVerifyContact.trim();
         const cleanPin = inputPin.trim();
 
-        if (!cleanKey) { setError("라이선스 키를 입력해주세요."); return; }
-        if (!cleanCompany) { setError("상호명(업체명)을 입력해주세요."); return; }
-        if (!cleanUser) { setError("사용자 또는 직책을 입력해주세요."); return; }
-        if (!cleanContact) { setError("연락처를 입력해주세요."); return; }
-        if (!cleanPin) { setError("PIN 번호를 입력해주세요."); return; }
-
-        // [Modified] 키 길이 검사 완화 (TEST 키 허용)
-        if (cleanKey.length < 4) { setError("올바른 키 형식이 아닙니다."); return; }
+        if (!cleanKey || cleanKey.length < 4) { setError("라이선스 키를 정확히 입력해주세요."); return; }
+        if (cleanCompany.length < 2) { setError("상호명(업체명)을 2자 이상 입력해주세요."); return; }
+        if (cleanUser.length < 2) { setError("사용자 또는 직책을 2자 이상 입력해주세요."); return; }
+        if (!/^01[0-9]-\d{3,4}-\d{4}$/.test(cleanContact)) {
+            setError("올바른 연락처 형식이 아닙니다 (예: 010-1234-5678)");
+            return;
+        }
+        if (!cleanPin || cleanPin.length < 4) { setError("PIN 번호는 4자리 이상 입력해주세요."); return; }
 
         setLoading(true);
         setError('');
@@ -142,18 +136,25 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
                     status: 'active',
                     licenseKey: result.key || cleanKey,
                     machineId: machineId,
-                    expiryDate: result.expiryDate,
+                    expiryDate: result.expiryDate ?? undefined,
+                    pinLen: result.pinLen || cleanPin.length, // [NEW] PIN 자리수 전달
                     company: cleanCompany,
                     userName: cleanUser,
-                    contact: cleanContact // [FIX] 연락처 정보도 업데이트
+                    contact: cleanContact
                 });
+                
+                // [NEW] 성공 즉시 UI에 별표 자리수 반영 (재랜더링 전 선제적 업데이트)
+                const newPinLen = result.pinLen || cleanPin.length;
+                setInputPin('*'.repeat(newPinLen));
+                setForceEdit(false); // [NEW] 인증 성공 시 수정 모드 자동 종료
 
                 if (cleanKey === "TEST") {
                     alert("테스트 모드 인증이 완료되었습니다.\n(50일간 모든 기능을 제한 없이 사용할 수 있습니다.)");
                 } else {
                     alert("정식 라이선스 인증이 완료되었습니다.\n(InstallLog가 서버에 기록되었습니다)");
                 }
-                onClose();
+                // [FIX] 창을 바로 닫지 않고 '인증 완료'된 상태를 보여줌으로써 사용자 혼동 방지
+                // onClose(); 
             } else {
                 setError(result.msg || "유효하지 않은 라이선스 정보입니다.");
             }
@@ -269,6 +270,29 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
                                         )}
                                     </div>
                                 </div>
+                                {/* [NEW] 정보 수정 및 재인증 버튼 */}
+                                {!forceEdit ? (
+                                    <button
+                                        onClick={() => {
+                                            setForceEdit(true);
+                                            // 수정 모드로 들어갈 때 PIN 입력 유도 (비밀번호 가리기 제거)
+                                            setInputPin('');
+                                        }}
+                                        className="text-[10px] bg-blue-500/10 text-blue-400 hover:bg-blue-500/20 px-3 py-1.5 rounded-md border border-blue-500/30 font-bold transition-all"
+                                    >
+                                        정보 수정
+                                    </button>
+                                ) : (
+                                    <button
+                                        onClick={() => {
+                                            setForceEdit(false);
+                                            setInputPin(isLocked ? '********' : '');
+                                        }}
+                                        className="text-[10px] bg-red-500/10 text-red-400 hover:bg-red-500/20 px-3 py-1.5 rounded-md border border-red-500/30 font-bold transition-all"
+                                    >
+                                        수정 취소
+                                    </button>
+                                )}
                                 <div className={`p-1.5 rounded-full ${isFullActive ? 'bg-[#264d26]/30' : 'bg-[#4d2626]/30'}`}>
                                     {isFullActive ? <Check size={18} className="text-[#5ce65c]" /> : <Info size={18} className="text-[#e65c5c]" />}
                                 </div>
@@ -283,32 +307,30 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
                                             <Building2 size={13} className="mr-2 text-zinc-500" /> 상호명 (업체명)
                                         </label>
                                         <input
-                                            key={isLocked ? 'locked-company' : 'unlocked-company'}
                                             type="text"
                                             readOnly={isLocked}
-                                            style={{ WebkitAppRegion: 'no-drag' }}
-                                            className={`w-full border rounded-md px-3 py-2.5 text-sm outline-none transition-all placeholder:text-zinc-600 ${isLocked ? 'bg-zinc-800/50 border-zinc-700 text-zinc-300' : 'bg-[#262626] border-zinc-700 text-white focus:border-blue-500/50'
+                                            className={`w-full border rounded-md px-3 py-2.5 text-sm outline-none transition-all placeholder:text-zinc-600 no-drag ${isLocked ? 'bg-zinc-800/50 border-zinc-700 text-zinc-300' : 'bg-[#262626] border-zinc-700 text-white focus:border-blue-500/50'
                                                 }`}
                                             placeholder="예: 에이에스컴"
                                             value={inputVerifyCompany}
                                             onChange={(e) => setInputVerifyCompany(e.target.value)}
                                         />
+                                        {!isLocked && <p className="text-[10px] text-zinc-500 ml-1">상호명(업체명)을 2자 이상 입력하세요.</p>}
                                     </div>
                                     <div className="space-y-1.5">
                                         <label className="text-[12px] font-medium text-zinc-400 flex items-center">
                                             <User size={13} className="mr-2 text-zinc-500" /> 사용자/직책
                                         </label>
                                         <input
-                                            key={isLocked ? 'locked-user' : 'unlocked-user'}
                                             type="text"
                                             readOnly={isLocked}
-                                            style={{ WebkitAppRegion: 'no-drag' }}
-                                            className={`w-full border rounded-md px-3 py-2.5 text-sm outline-none transition-all placeholder:text-zinc-600 ${isLocked ? 'bg-zinc-800/50 border-zinc-700 text-zinc-300' : 'bg-[#262626] border-zinc-700 text-white focus:border-blue-500/50'
+                                            className={`w-full border rounded-md px-3 py-2.5 text-sm outline-none transition-all placeholder:text-zinc-600 no-drag ${isLocked ? 'bg-zinc-800/50 border-zinc-700 text-zinc-300' : 'bg-[#262626] border-zinc-700 text-white focus:border-blue-500/50'
                                                 }`}
                                             placeholder="예: 홍길동 실장"
                                             value={inputVerifyUser}
                                             onChange={(e) => setInputVerifyUser(e.target.value)}
                                         />
+                                        {!isLocked && <p className="text-[10px] text-zinc-500 ml-1">성명과 직책을 2자 이상 입력하세요.</p>}
                                     </div>
                                 </div>
 
@@ -319,32 +341,30 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
                                             <KeyRound size={13} className="mr-2 text-zinc-500" /> 라이선스 키
                                         </label>
                                         <input
-                                            key={isLocked ? 'locked-key' : 'unlocked-key'}
                                             type="text"
                                             readOnly={isLocked}
-                                            style={{ WebkitAppRegion: 'no-drag' }}
-                                            className={`w-full border rounded-md px-3 py-2.5 text-sm outline-none transition-all placeholder:text-zinc-600 ${isLocked ? 'bg-zinc-800/50 border-zinc-700 text-zinc-300' : 'bg-[#262626] border-zinc-700 text-white focus:border-blue-500/50'
+                                            className={`w-full border rounded-md px-3 py-2.5 text-sm outline-none transition-all placeholder:text-zinc-600 no-drag ${isLocked ? 'bg-zinc-800/50 border-zinc-700 text-zinc-300' : 'bg-[#262626] border-zinc-700 text-white focus:border-blue-500/50'
                                                 }`}
                                             placeholder="XXXX-XXXX-..."
                                             value={inputKey}
                                             onChange={handleKeyChange}
                                         />
+                                        {!isLocked && <p className="text-[10px] text-zinc-500 ml-1">발급된 16자리 키를 입력하세요.</p>}
                                     </div>
                                     <div className="space-y-1.5">
                                         <label className="text-[12px] font-medium text-zinc-400 flex items-center">
                                             <Phone size={13} className="mr-2 text-zinc-500" /> 연락처
                                         </label>
                                         <input
-                                            key={isLocked ? 'locked-contact' : 'unlocked-contact'}
                                             type="text"
                                             readOnly={isLocked}
-                                            style={{ WebkitAppRegion: 'no-drag' }}
-                                            className={`w-full border rounded-md px-3 py-2.5 text-sm outline-none transition-all placeholder:text-zinc-600 ${isLocked ? 'bg-zinc-800/50 border-zinc-700 text-zinc-300' : 'bg-[#262626] border-zinc-700 text-white focus:border-blue-500/50'
+                                            className={`w-full border rounded-md px-3 py-2.5 text-sm outline-none transition-all placeholder:text-zinc-600 no-drag ${isLocked ? 'bg-zinc-800/50 border-zinc-700 text-zinc-300' : 'bg-[#262626] border-zinc-700 text-white focus:border-blue-500/50'
                                                 }`}
                                             placeholder="010-1234-5678"
                                             value={inputVerifyContact}
                                             onChange={handleVerifyContactChange}
                                         />
+                                        {!isLocked && <p className="text-[10px] text-zinc-500 ml-1">010-0000-0000 형식으로 입력하세요.</p>}
                                     </div>
                                 </div>
                                 {!isFullActive && (
@@ -363,20 +383,21 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
                                         <Lock size={13} className="mr-2 text-zinc-500" /> PIN 번호 (이동 비밀번호)
                                     </label>
                                     <input
-                                        key={isLocked ? 'locked-pin' : 'unlocked-pin'}
                                         type="text"
                                         readOnly={isLocked}
-                                        style={{ WebkitAppRegion: 'no-drag' }}
-                                        className={`w-full border rounded-md px-3 py-2.5 text-sm outline-none transition-all placeholder:text-zinc-600 ${isLocked ? 'bg-zinc-800/50 border-zinc-700 text-zinc-500 tracking-widest' : 'bg-[#262626] border-zinc-700 text-white focus:border-blue-500/50'
+                                        className={`w-full border rounded-md px-3 py-2.5 text-sm outline-none transition-all placeholder:text-zinc-600 no-drag ${isLocked ? 'bg-zinc-800/50 border-zinc-700 text-zinc-500 tracking-widest' : 'bg-[#262626] border-zinc-700 text-white focus:border-blue-500/50'
                                             }`}
                                         placeholder="4~8자리 숫자 또는 문자"
                                         value={inputPin}
                                         onChange={(e) => setInputPin(e.target.value)}
                                     />
-                                    <p className="text-[10px] text-zinc-500 flex items-center mt-1 opacity-70">
-                                        <AlertCircle size={10} className="mr-1" />
-                                        기기 이동이나 재설치 시 본인 확인용으로 사용됩니다. (숫자 0000 등 사용 가능)
-                                    </p>
+                                    {!isLocked && <p className="text-[10px] text-zinc-500 ml-1">재설치 시 본인 확인용 (4~8자)</p>}
+                                    {isLocked && (
+                                        <p className="text-[10px] text-zinc-500 flex items-center mt-1 opacity-70">
+                                            <AlertCircle size={10} className="mr-1" />
+                                            기기 이동이나 재설치 시 본인 확인용으로 사용됩니다.
+                                        </p>
+                                    )}
                                 </div>
                             </div>
 
@@ -437,8 +458,7 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
                                             </label>
                                             <input
                                                 type="text"
-                                                style={{ WebkitAppRegion: 'no-drag' }}
-                                                className="w-full bg-[#262626] border border-zinc-700 rounded-md px-3 py-2.5 text-sm text-white outline-none focus:border-amber-500/50 transition-all placeholder:text-zinc-600"
+                                                className="w-full bg-[#262626] border border-zinc-700 rounded-md px-3 py-2.5 text-sm text-white outline-none focus:border-amber-500/50 transition-all placeholder:text-zinc-600 no-drag"
                                                 placeholder="예: 에이에스컴 기획"
                                                 value={reqCompany}
                                                 onChange={(e) => setReqCompany(e.target.value)}
@@ -450,8 +470,7 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
                                             </label>
                                             <input
                                                 type="text"
-                                                style={{ WebkitAppRegion: 'no-drag' }}
-                                                className="w-full bg-[#262626] border border-zinc-700 rounded-md px-3 py-2.5 text-sm text-white outline-none focus:border-amber-500/50 transition-all placeholder:text-zinc-600"
+                                                className="w-full bg-[#262626] border border-zinc-700 rounded-md px-3 py-2.5 text-sm text-white outline-none focus:border-amber-500/50 transition-all placeholder:text-zinc-600 no-drag"
                                                 placeholder="예: 홍길동"
                                                 value={reqDepositor}
                                                 onChange={(e) => setReqDepositor(e.target.value)}
@@ -463,8 +482,7 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
                                             </label>
                                             <input
                                                 type="text"
-                                                style={{ WebkitAppRegion: 'no-drag' }}
-                                                className="w-full bg-[#262626] border border-zinc-700 rounded-md px-3 py-2.5 text-sm text-white outline-none focus:border-amber-500/50 transition-all placeholder:text-zinc-600"
+                                                className="w-full bg-[#262626] border border-zinc-700 rounded-md px-3 py-2.5 text-sm text-white outline-none focus:border-amber-500/50 transition-all placeholder:text-zinc-600 no-drag"
                                                 placeholder="010-1234-5678"
                                                 value={reqContact}
                                                 onChange={handleContactChange}

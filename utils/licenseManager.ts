@@ -26,7 +26,7 @@ export const loadLicense = async (): Promise<LicenseWithCompany> => {
  * 라이선스 키 검증 요청
  * [UPDATE] userName(직책) 및 contact(연락처) 추가
  */
-export const verifyLicenseKey = async (key: string, companyName: string = '', pin: string = '', userName: string = '', contact: string = ''): Promise<{ valid: boolean, msg?: string, expiryDate?: number | null, key?: string }> => {
+export const verifyLicenseKey = async (key: string, companyName: string = '', pin: string = '', userName: string = '', contact: string = ''): Promise<{ valid: boolean, msg?: string, expiryDate?: number | null, key?: string, pinLen?: number }> => {
     const electronAPI = (window as any).electronAPI;
     if (electronAPI?.license) {
         const res = await electronAPI.license.verify({ key, company: companyName, pin, userName, contact });
@@ -34,7 +34,8 @@ export const verifyLicenseKey = async (key: string, companyName: string = '', pi
             valid: res.valid,
             msg: res.msg,
             expiryDate: res.data?.expiry,
-            key: res.data?.key
+            key: res.data?.key,
+            pinLen: res.data?.pinLen // [NEW] PIN 길이 전달
         };
     }
     return { valid: false, msg: "Electron 환경이 아닙니다." };
