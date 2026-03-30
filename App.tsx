@@ -40,7 +40,7 @@ import { resetLocalLicense } from './utils/licenseManager';
 const pdfjs = (pdfjsLib as any).default || pdfjsLib;
 
 let pdfEngineInitialized = false;
-let pdfjsPathsCache: { workerSrc: string; cMapUrl: string; standardFontDataUrl: string } | null = null;
+let pdfjsPathsCache: { workerSrc: string; cMapUrl: string; cMapPacked: boolean; standardFontDataUrl: string } | null = null;
 
 export const initPdfEngine = async () => {
   if (pdfEngineInitialized && pdfjsPathsCache) return pdfjsPathsCache;
@@ -50,7 +50,7 @@ export const initPdfEngine = async () => {
   }
 
   const isElectron = !!(window as any).electronAPI;
-  let paths: { workerSrc: string; cMapUrl: string; standardFontDataUrl: string };
+  let paths: { workerSrc: string; cMapUrl: string; cMapPacked: boolean; standardFontDataUrl: string };
 
   if (isElectron) {
     try {
@@ -59,6 +59,7 @@ export const initPdfEngine = async () => {
         // [FIX] 강제로 Vite가 번들링한 worker 사용. file:// 프로토콜에서의 CORS 문제 및 로딩 지연 방지.
         paths = { 
             ...result, 
+            cMapPacked: true,
             workerSrc: pdfWorker 
         };
       } else {
@@ -69,6 +70,7 @@ export const initPdfEngine = async () => {
       paths = {
         workerSrc: 'https://unpkg.com/pdfjs-dist@3.11.174/legacy/build/pdf.worker.min.js',
         cMapUrl: 'https://unpkg.com/pdfjs-dist@3.11.174/cmaps/',
+        cMapPacked: true,
         standardFontDataUrl: 'https://unpkg.com/pdfjs-dist@3.11.174/standard_fonts/'
       };
     }
@@ -76,13 +78,14 @@ export const initPdfEngine = async () => {
     paths = {
       workerSrc: pdfWorker,
       cMapUrl: 'https://unpkg.com/pdfjs-dist@3.11.174/cmaps/',
+      cMapPacked: true,
       standardFontDataUrl: 'https://unpkg.com/pdfjs-dist@3.11.174/standard_fonts/'
     };
   }
 
   pdfjs.GlobalWorkerOptions.workerSrc = paths.workerSrc;
   pdfjs.GlobalWorkerOptions.cMapUrl = paths.cMapUrl;
-  pdfjs.GlobalWorkerOptions.cMapPacked = true;
+  pdfjs.GlobalWorkerOptions.cMapPacked = paths.cMapPacked;
   pdfjs.GlobalWorkerOptions.standardFontDataUrl = paths.standardFontDataUrl;
 
   pdfEngineInitialized = true;

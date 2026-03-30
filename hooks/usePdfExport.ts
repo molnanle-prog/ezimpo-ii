@@ -7,6 +7,8 @@ import { LicenseInfo, ImpositionMode, ExportSettings, SheetLayout, StorableJobSe
 import { generateSheetLayout } from '../utils/impositionCalc';
 import { calculateContentScale } from '../utils/modules/scalingLogic';
 import { calculateTotalSheets } from '../utils/sheetCalc';
+import { sanitizePdf } from '../utils/pdfHelpers';
+import { initPdfEngine } from '../App';
 import { SMART_KEYWORDS } from '../constants';
 
 export const usePdfExport = (
@@ -43,9 +45,10 @@ export const usePdfExport = (
 
             setExportStatus('원본 파일 파일 시스템 매핑 중...');
 
-            let workingSourcePath = tempPath || (originalFile as any).path;
+            // [CRITICAL] 100% WYSIWYG 보장을 위해 세탁된 파일(tempPath) 또는 시스템이 기억하는 최신 경로(job.filePath)를 원본보다 우선 사용합니다.
+            let workingSourcePath = tempPath || job.filePath || (originalFile as any).path;
 
-            // [Optimization] If the file is only in memory (Blob from MergeUtility), save it to a real temp file first to bypass arraybuffer limits later
+            // [Optimization] If the file is only in memory (Blob from MergeUtility), save it to a real temp file first 
             if (isElectron && !workingSourcePath) {
                 const tempBuf = await originalFile.arrayBuffer();
                 const saveRes = await electronAPI.saveTempPdf(tempBuf);
@@ -142,11 +145,12 @@ export const usePdfExport = (
 
                 let finalDpi = exportSettings.targetDpi;
 
-                // 1. 파일이 깨졌거나(isProblematic) -> 원본 내보내기 선택 시 300DPI로 강제 전환 (안전 모드)
-                if (isProblematic && finalDpi === 'original' && !job.twoPageLayoutMode) {
-                    console.warn("Corruption detected. Forcing 300 DPI export.");
+                // 1. [SAFETY-GUARD] 파일에 메타데이터 오차(isProblematic)가 남아있는 경우:
+                // 원본 내보내기 시 반드시 300DPI 이미지 방식으로 강제 전환하여 인쇄 사고를 방지합니다.
+                if (isProblematic && finalDpi === 'original') {
+                    console.warn("[Safe-Mode] Metadata discrepancy detected. Forcing 300 DPI rasterization.");
                     finalDpi = 300;
-                    setExportStatus('안전 모드 활성화: 전체 페이지 300DPI 이미지 변환 중...');
+                    setExportStatus('안전 모드 활성화: 품질 보장을 위해 300DPI 이미지 방식으로 자동 전환 중...');
                     await new Promise(r => setTimeout(r, 1500));
                 }
 
@@ -160,11 +164,46 @@ export const usePdfExport = (
                         throw new Error(`이미지 최적화 실패: ${optimizeRes.error}`);
                     }
                 }
-                // 3. 'original' 선택 시 -> 원본 유지
+                // 3. 'original' 선택 시 -> 원본 유지 및 최종 무결성 검사
                 else {
-                    // [IMPORTANT] 이미 입구(usePdfManager)에서 sanitizePdf를 통해 
-                    // 벡터 정규화(회전 메타데이터 0화)가 완료된 상태입니다.
-                    // 따라서 추가 보정 없이 정규화된 sourcePath를 그대로 엔진에 전달합니다.
+                    setExportStatus('벡터 데이터 최종 무결성 검사 중...');
+                    try {
+                        const preflight = await electronAPI.performPreflightScan(sourcePath);
+                        if (preflight.success && preflight.results?.pages) {
+                            const needsBaking = preflight.results.pages.some((p: any) => {
+                                if (!p.mediaBox || !p.cropBox) return false;
+                                const m = p.mediaBox, c = p.cropBox;
+                                return Math.abs(m[0] - c[0]) > 20 || Math.abs(m[1] - c[1]) > 20 || 
+                                       Math.abs(m[2] - c[2]) > 20 || Math.abs(m[3] - c[3]) > 20;
+                            });
+
+                            if (needsBaking) {
+                                setExportStatus('스프레드 메타데이터 잔존 감지: 물리적 세탁 강제 실행 중...');
+                                const latestBuf = await electronAPI.readFileBuffer(sourcePath);
+                                if (latestBuf.success) {
+                                    // pdfjs 는 App 에서 제공하거 일종의 전역 변수로 접근 필요 (또는 props)
+                                    // 여기서는 이미 handleExport 상위에서 pdfjsLib 를 사용 중임
+                                    const bakedRes = await sanitizePdf(
+                                        latestBuf.buffer, 
+                                        (window as any).pdfjsLib || pdfjsLib, 
+                                        (msg) => setExportStatus(msg), 
+                                        await initPdfEngine()
+                                    );
+                                    
+                                    if (!bakedRes.isProblematic) {
+                                        const bakedSave = await electronAPI.saveTempPdf(await bakedRes.blob.arrayBuffer());
+                                        if (bakedSave.success) {
+                                            console.log("[Export-Guard] Emergency baking successful. Path updated:", bakedSave.path);
+                                            sourcePath = bakedSave.path;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } catch (preflightErr) {
+                        console.warn("[Export-Guard] Preflight failed, skipping emergency bake", preflightErr);
+                    }
+                    
                     setExportStatus('정규화된 벡터 데이터를 엔진으로 전달 중...');
                     await new Promise(r => setTimeout(r, 300));
                 }

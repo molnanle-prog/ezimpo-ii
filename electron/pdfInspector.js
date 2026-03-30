@@ -150,6 +150,9 @@ class PdfInspector {
 
         return {
             page: pageNum,
+            mediaBox: page.mediabox || [],
+            cropBox: page.cropbox || page.mediabox || [],
+            rotate: page.rotate || 0,
             issues: pageIssues,
             stats: {
                 imageCount: Object.keys(xobjects).filter(name => {
