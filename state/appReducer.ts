@@ -78,13 +78,13 @@ export const FACTORY_INITIAL_JOB: JobSettings = {
   fullBleedMode: false,
   creepMargin: 0,
   creepPaperWeight: 0,
-  rotatePage1: false,
-  doubleSided: false,
+  rotatePage1: true,
+  doubleSided: true,
   showCropMarks: true,
   showBleedMarks: true,
   showJobInfo: false,
   fixPageGeometry: true,
-  enableAutoRotate: true,
+  enableAutoRotate: false,
   shiftModeGap: 4,
   saddleStitchCopy: false,
   stepAndRepeatRotateBackside: false,
@@ -112,7 +112,7 @@ export const FACTORY_INITIAL_JOB: JobSettings = {
       { x: 0, y: 15, enabled: false, rotation: 0, align: 'C', fontSize: 45 }
     ]
   },
-  mode: ImpositionMode.StepAndRepeat,
+  mode: ImpositionMode.PerfectBinding,
   autoFlow: false,
   rows: 1,
   cols: 2,
@@ -174,7 +174,8 @@ const convertBuiltinToUserKeywords = (builtins: any[]): UserKeyword[] => {
         cropMarkOffset: sk.cropMarkOffset || 3,
         autoFlow: sk.autoFlow ?? true,
         stepAndRepeatRotateBackside: sk.stepAndRepeatRotateBackside || false,
-        doubleSided: sk.doubleSided || false,
+        doubleSided: sk.doubleSided ?? true,
+        rotatePage1: sk.rotatePage1 ?? (sk.mode === ImpositionMode.PerfectBinding || sk.mode === ImpositionMode.CutAndStack),
         twoPageLayoutMode: sk.twoPageLayoutMode || false
       }
     };
@@ -274,9 +275,9 @@ function determineSmartSettings(
   let settings: JobSettings = {
     ...initialState.job,
     ...currentJob,
-    mode: ImpositionMode.StepAndRepeat,
-    rotatePage1: false,
-    doubleSided: false,
+    mode: numPages <= 2 ? ImpositionMode.StepAndRepeat : ImpositionMode.PerfectBinding,
+    rotatePage1: numPages > 2,
+    doubleSided: true,
     twoPageLayoutMode: false,
     saddleStitchCopy: false,
     isContentScaleUserDefined: false,
@@ -417,7 +418,15 @@ function rawReducer(state: AppState, action: Action): AppState {
     case 'SET_JOB_SETTING': {
       const { field, value } = action.payload;
       if (field === 'fixPageGeometry') localStorage.setItem(FIX_GEOMETRY_KEY, JSON.stringify(value));
+      
       let nextJob = { ...state.job, [field]: value };
+
+      // [STRICT INTENT] 사용자가 수동으로 방향/크기를 조정하면 시스템의 '자동 회전' 기능을 즉시 해제하여 충돌을 방지합니다.
+      const manualIntentFields = ['contentRotation', 'trimWidth', 'trimHeight', 'contentScaleX', 'contentScaleY'];
+      if (manualIntentFields.includes(field)) {
+          nextJob.enableAutoRotate = false;
+      }
+
       if (field === 'creepPaperWeight') nextJob.creepMargin = calculateAutoCreep(value, state.ui.totalPageCount);
       if (field === 'contentScaleX' || field === 'contentScaleY') {
         nextJob.isContentScaleUserDefined = true;
@@ -428,11 +437,23 @@ function rawReducer(state: AppState, action: Action): AppState {
         const newMode = value as ImpositionMode;
         nextJob.creepMargin = 0; nextJob.fullBleedMode = false;
         switch (newMode) {
-          case ImpositionMode.SaddleStitch: nextJob.rotatePage1 = false; nextJob.saddleStitchCopy = false; break;
-          case ImpositionMode.PerfectBinding: nextJob.rotatePage1 = true; nextJob.doubleSided = true; break;
-          case ImpositionMode.CutAndStack: nextJob.rotatePage1 = true; nextJob.doubleSided = true; break;
-          case ImpositionMode.StepAndRepeat: nextJob.rotatePage1 = false; nextJob.doubleSided = false; break;
-          case ImpositionMode.NUp: nextJob.rotatePage1 = false; nextJob.doubleSided = false; break;
+          case ImpositionMode.PerfectBinding: 
+            nextJob.rotatePage1 = true; 
+            nextJob.doubleSided = true; 
+            // [NEW] 무선제본 시 판형 간격(gutter)은 보통 0으로 시작하는 것이 안전하므로 초기화 고려 (필요시)
+            break;
+          case ImpositionMode.CutAndStack: 
+            nextJob.rotatePage1 = true; 
+            nextJob.doubleSided = true; 
+            break;
+          case ImpositionMode.StepAndRepeat: 
+            nextJob.rotatePage1 = false; 
+            nextJob.doubleSided = true; 
+            break;
+          case ImpositionMode.NUp: 
+            nextJob.rotatePage1 = false; 
+            nextJob.doubleSided = true; 
+            break;
         }
         if (newMode !== ImpositionMode.PerfectBinding) nextJob.blankPageConfig = { ...nextJob.blankPageConfig, enabled: false };
       }
@@ -514,7 +535,9 @@ function rawReducer(state: AppState, action: Action): AppState {
     case 'REPLACE_FILE_SUCCESS': {
       const { numPages, width, height, filePath, originalFileName, isMixedOrientation } = action.payload as any;
       const fn = originalFileName || (filePath ? filePath.split(/[\\/]/).pop() || '' : '');
-      return { ...state, job: { ...state.job, sourcePageCount: numPages, originalSize: { width, height }, contentScaleX: width, contentScaleY: height, fileName: fn, filePath: filePath }, ui: { ...state.ui, currentSheet: 1, totalPageCount: numPages, isMixedOrientation: isMixedOrientation || false } };
+      const uj = { ...state.job, sourcePageCount: numPages, originalSize: { width, height }, contentScaleX: width, contentScaleY: height, fileName: fn, filePath: filePath };
+      const ss = determineSmartSettings(uj, fn, state.userKeywords);
+      return { ...state, job: ss, ui: { ...state.ui, currentSheet: 1, totalPageCount: numPages, isMixedOrientation: isMixedOrientation || false } };
     }
     case 'RESET_SETTINGS': return { ...state, job: { ...FACTORY_INITIAL_JOB, userPresets: getPaperPresets(), jobTemplates: getJobTemplates(), fixPageGeometry: getInitialFixGeometry() }, ui: initialState.ui };
     case 'ADD_USER_KEYWORD': {

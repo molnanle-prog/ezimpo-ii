@@ -24,11 +24,15 @@ export const TrimBleedSectionUI: React.FC<TrimBleedSectionUIProps> = ({ settings
   const trimW = settings.trimWidth || 0;
   const trimH = settings.trimHeight || 0;
 
+  // [MOD] 사용자가 조절한 원본 스케일이 있다면 그 수치를 기준으로 비교합니다.
+  const effOriginalW = settings.contentScaleX || originalW;
+  const effOriginalH = settings.contentScaleY || originalH;
+
   // 15mm 이상 차이가 나면 경고 (정방향/역방향 모두 고려)
   // [MOD] 입력 중(isEditing)일 때는 경고를 표시하지 않음
-  const isDiffLarge = !isEditing && originalW > 0 && !settings.twoPageLayoutMode && (
-    (Math.abs(originalW - trimW) > 15 || Math.abs(originalH - trimH) > 15) &&
-    (Math.abs(originalH - trimW) > 15 || Math.abs(originalW - trimH) > 15)
+  const isDiffLarge = !isEditing && effOriginalW > 0 && !settings.twoPageLayoutMode && (
+    (Math.abs(effOriginalW - trimW) > 15 || Math.abs(effOriginalH - trimH) > 15) &&
+    (Math.abs(effOriginalH - trimW) > 15 || Math.abs(effOriginalW - trimH) > 15)
   );
 
   const handleSwapDimensions = () => {
@@ -115,7 +119,7 @@ export const TrimBleedSectionUI: React.FC<TrimBleedSectionUIProps> = ({ settings
         <div className="mb-[clamp(2px,0.4vh,6px)] p-1.5 bg-red-950/40 border border-red-500/40 rounded-md text-[9.5px] flex items-center space-x-1.5 text-red-300 animate-in slide-in-from-top-1 duration-300">
           <AlertTriangle size={12} className="shrink-0 text-red-500" />
           <p className="font-medium leading-none">
-            원본({originalW}x{originalH})과 차이가 큽니다. 재단 사이즈를 확인하세요.
+            설정된 원본 크기({effOriginalW.toFixed(1)}x{effOriginalH.toFixed(1)})와 재단 사이즈의 차이가 큽니다.
           </p>
         </div>
       )}

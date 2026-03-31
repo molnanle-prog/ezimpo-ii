@@ -16,10 +16,10 @@ interface LayoutSectionUIProps {
 }
 
 const ORDERED_MODES = [
+    ImpositionMode.StepAndRepeat,
     ImpositionMode.PerfectBinding,
     ImpositionMode.SaddleStitch,
     ImpositionMode.CutAndStack,
-    ImpositionMode.StepAndRepeat,
     ImpositionMode.NUp,
 ];
 

@@ -4,7 +4,7 @@ import { PaperPreset, ImpositionMode } from './types';
 declare const __APP_VERSION__: string;
 export const APP_VERSION = __APP_VERSION__;
 
-export const MODE_NAME_REPEAT = '단면 / 양면 (반복 배열)';
+export const MODE_NAME_REPEAT = '일반 반복 배열 (Step & Repeat)';
 
 export const SMART_KEYWORDS = [
   {
@@ -24,7 +24,8 @@ export const SMART_KEYWORDS = [
     bleed: 2,
     cropMarkOffset: 2,
     stepAndRepeatRotateBackside: true,
-    description: '90*50 명함 자동 설정 (명함 + 90)'
+    doubleSided: true,
+    description: '90*50 명함 일반 반복 배열 자동 설정 (명함 + 90)'
   },
   {
     keyword: ['명함', '50'],
@@ -43,7 +44,8 @@ export const SMART_KEYWORDS = [
     bleed: 2,
     cropMarkOffset: 2,
     stepAndRepeatRotateBackside: true,
-    description: '90*50 명함 자동 설정 (명함 + 50)'
+    doubleSided: true,
+    description: '90*50 명함 일반 반복 배열 자동 설정 (명함 + 50)'
   },
   {
     keyword: ['명함', '86'],
@@ -62,7 +64,8 @@ export const SMART_KEYWORDS = [
     bleed: 2,
     cropMarkOffset: 2,
     stepAndRepeatRotateBackside: true,
-    description: '86*52 명함 자동 설정 (명함 + 86)'
+    doubleSided: true,
+    description: '86*52 명함 일반 반복 배열 자동 설정 (명함 + 86)'
   },
   {
     keyword: ['명함', '52'],
@@ -81,17 +84,18 @@ export const SMART_KEYWORDS = [
     bleed: 2,
     cropMarkOffset: 2,
     stepAndRepeatRotateBackside: true,
-    description: '86*52 명함 자동 설정 (명함 + 52)'
+    doubleSided: true,
+    description: '86*52 명함 일반 반복 배열 자동 설정 (명함 + 52)'
   },
-  { keyword: '전단', mode: ImpositionMode.StepAndRepeat, rows: 1, cols: 2, paper: '국 4절', description: 'A4 전단 2합 배열' },
-  { keyword: '포스터', mode: ImpositionMode.StepAndRepeat, rows: 1, cols: 1, paper: 'SRA3', description: 'SRA3 용지에 포스터 1장 배치' },
-  { keyword: '티켓', mode: ImpositionMode.StepAndRepeat, paper: '국 4절', autoFlow: true, description: '티켓용 자동 계산 반복 배열' },
-  { keyword: '쿠폰', mode: ImpositionMode.StepAndRepeat, paper: '국 4절', autoFlow: true, description: '쿠폰용 자동 계산 반복 배열' },
-  { keyword: '봉투', mode: ImpositionMode.StepAndRepeat, rows: 1, cols: 1, paper: 'Indigo A3', description: '봉투 단일 배치' },
+  { keyword: '전단', mode: ImpositionMode.StepAndRepeat, rows: 1, cols: 2, paper: '국 4절', doubleSided: true, description: 'A4 전단 2합 일반 반복 배열' },
+  { keyword: '포스터', mode: ImpositionMode.StepAndRepeat, rows: 1, cols: 1, paper: 'SRA3', doubleSided: true, description: 'SRA3 용지에 포스터 1장 배치 (반복 배열)' },
+  { keyword: '티켓', mode: ImpositionMode.StepAndRepeat, paper: '국 4절', autoFlow: true, doubleSided: true, description: '티켓용 자동 계산 일반 반복 배열' },
+  { keyword: '쿠폰', mode: ImpositionMode.StepAndRepeat, paper: '국 4절', autoFlow: true, doubleSided: true, description: '쿠폰용 자동 계산 일반 반복 배열' },
+  { keyword: '봉투', mode: ImpositionMode.StepAndRepeat, rows: 1, cols: 1, paper: 'Indigo A3', doubleSided: true, description: '봉투 단일 배치 (반복 배열)' },
   { keyword: '중철', mode: ImpositionMode.SaddleStitch, doubleSided: true, description: '중철 제본 모드 및 자동 Creep 보정 활성화' },
-  { keyword: '책', mode: ImpositionMode.PerfectBinding, description: '무선제본 마주보기 모드 자동 전환' },
-  { keyword: '책자', mode: ImpositionMode.PerfectBinding, description: '무선제본 마주보기 모드 자동 전환' },
-  { keyword: '명찰', mode: ImpositionMode.NUp, nUpStackOrder: true, paper: 'Indigo A3', autoFlow: true, gutterHorizontal: 5, gutterVertical: 5, description: '명찰용 자동 계산 적재순 배열 및 5mm 간격 설정' },
+  { keyword: '책', mode: ImpositionMode.PerfectBinding, doubleSided: true, rotatePage1: true, description: '무선제본 마주보기 모드 자동 전환 (양면)' },
+  { keyword: '책자', mode: ImpositionMode.PerfectBinding, doubleSided: true, rotatePage1: true, description: '무선제본 마주보기 모드 자동 전환 (양면)' },
+  { keyword: '명찰', mode: ImpositionMode.NUp, nUpStackOrder: true, paper: 'Indigo A3', autoFlow: true, doubleSided: true, gutterHorizontal: 5, gutterVertical: 5, description: '명찰용 자동 계산 순차 배열 및 5mm 간격 설정' },
   { keyword: '16절', mode: ImpositionMode.PerfectBinding, paper: '8절|Indigo A3', description: '16절 책자 무선제본 마주보기 자동 설정 (8절 우선)' },
   { keyword: 'b5', mode: ImpositionMode.PerfectBinding, paper: '8절|Indigo A3', description: 'B5 책자 무선제본 마주보기 자동 설정 (8절 우선)' },
   { keyword: '2pup', mode: ImpositionMode.PerfectBinding, twoPageLayoutMode: true, description: '2P 상하배치 및 무선제본 마주보기 자동 설정' },

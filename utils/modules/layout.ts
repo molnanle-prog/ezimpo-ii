@@ -86,20 +86,17 @@ export const calculateSheetContext = (settings: JobSettings & UIState): SheetCon
     let finalDoubleSided = doubleSided;
     if (mode === ImpositionMode.SaddleStitch) {
         finalDoubleSided = true;
-    } else if (mode === ImpositionMode.StepAndRepeat && numbering?.enabled) {
-        finalDoubleSided = numbering.doubleSided;
     }
 
     const isBackSide = finalDoubleSided && (currentSheet % 2 === 0);
 
     const isRotated90or270_manual = contentRotation === 90 || contentRotation === 270;
     
-    // [Zero-Metadata Single Source of Truth Alignment]
-    // 자동 회전(AutoRotate)이 활성화된 경우, 원본 페이지와 슬롯의 방향이 다르면 90도 회전이 추가로 발생합니다.
-    // 이 회전까지 고려하여 targetWidth/Height를 스왑해야 contentBox 가이드가 정확하게 보입니다.
+    // [STRICT GUARD] 자동 회전 3대 조건이 충족될 때만 swap 여부를 판단합니다.
     let autoRotateSwap = false;
-    // [HARD BYPASS] 반복 배열 모드에서는 사용자의 수동 레이아웃 제어권을 보장하기 위해 자동 회전을 차단합니다.
-    if (settings.enableAutoRotate && settings.mode !== ImpositionMode.StepAndRepeat && originalSize) {
+    const isAQualified = settings.enableAutoRotate && !!settings.isMixedOrientation && !settings.twoPageLayoutMode;
+
+    if (isAQualified && originalSize) {
         const isBaseLandscape = originalSize.width > originalSize.height;
         const isSlotLandscape = trimWidth > trimHeight;
         const manualSwap = (contentRotation === 90 || contentRotation === 270);
@@ -181,7 +178,8 @@ export const getSlotGeometry = (
 ) => {
     const {
         trimWidth, trimHeight, bleed, gutterHorizontal, bindingGutter, rotatePage1, mode, fullBleedMode, paperWidth,
-        gutterVertical, enableAutoRotate, contentRotation, isMixedOrientation, stepAndRepeatRotateBackside
+        gutterVertical, enableAutoRotate, contentRotation, isMixedOrientation, stepAndRepeatRotateBackside,
+        cropMarkOffset
     } = settings;
 
     const {
@@ -272,7 +270,9 @@ export const getSlotGeometry = (
 
     // 2. Rotation & Scaling (Unified Single Source of Truth)
     let autoRotateSwap = false;
-    if (enableAutoRotate && mode !== ImpositionMode.StepAndRepeat) {
+    const isAQualified = settings.enableAutoRotate && !!settings.isMixedOrientation && !settings.twoPageLayoutMode;
+
+    if (isAQualified) {
         const isBaseLandscape = pageSize.width > pageSize.height;
         const isSlotLandscape = trimWidth > trimHeight;
         const manualSwap = (contentRotation === 90 || contentRotation === 270);
@@ -341,13 +341,20 @@ export const getSlotGeometry = (
     if ((mode === ImpositionMode.StepAndRepeat || mode === ImpositionMode.NUp) && stepAndRepeatRotateBackside && isBackSide) isRotated = true;
 
     // 4. Marks & Center Marks
-    const cropMarkContext = { ...context, mode, bindingGutter: (isSpreadMode || mode === ImpositionMode.CutAndStack) ? (bindingGutter + (isShiftMode ? (settings.shiftModeGap ?? 4) : 0)) : bindingGutter, gutterHorizontal, fullBleedMode };
-    const cropMarkFlags = calculateCropMarkFlags(r, c, cropMarkContext, isRotated, isShiftMode);
+    const markLen = 3; // [FIXED] Default length used in rendering
+    const threshold = cropMarkOffset + markLen + 0.5;
+
+    const cropMarkContext = { 
+        rows, cols, mode, fullBleedMode,
+        cropMarkOffset, markLen,
+        neighbors: finalNeighbors
+    };
+    const cropMarkFlags = calculateCropMarkFlags(r, c, cropMarkContext, isShiftMode);
 
     let centerMarkX: number | null = null;
     const effectiveGap = (bindingGutter || 0) + (isShiftMode ? (settings.shiftModeGap ?? 4) : 0);
-    // [MOD] Shift Mode이고 간격이 있으면 중앙 마크를 숨김 (개별 재단선이 표시되므로)
-    const shouldAddCenterMark = ((isSpreadMode && isEvenCol && c < cols - 1) || (mode === ImpositionMode.CutAndStack && c < cols - 1)) && (!isShiftMode || effectiveGap < 0.1);
+    // [MOD] 중앙 수직선(centerMarkX) 또한 간격이 임계값(Threshold)보다 넓을 때만 표시하여 인쇄 영역 침범 방지
+    const shouldAddCenterMark = ((isSpreadMode && isEvenCol && c < cols - 1) || (mode === ImpositionMode.CutAndStack && c < cols - 1)) && (!isShiftMode || effectiveGap < 0.1) && (effectiveGap > threshold);
     
     if (shouldAddCenterMark) {
         const gap = calcSlotTrim(r, c + 1).x - (trimBox.x + trimBox.width);
@@ -430,7 +437,8 @@ export const getSlotGeometry = (
         pageHeight: pageSize.height,
         slotWidth: trimWidth,
         slotHeight: trimHeight,
-        isRotatedByMode: isRotated
+        isRotatedByMode: isRotated,
+        isMixedOrientation: !!settings.isMixedOrientation
     });
 
     return { 

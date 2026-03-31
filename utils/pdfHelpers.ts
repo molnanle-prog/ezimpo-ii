@@ -82,14 +82,12 @@ export const sanitizePdf = async (
 
             // 4. 새 페이지 생성 및 물리적 좌표 박제 (Baking)
             const rotation = (srcPage.getRotation().angle % 360 + 360) % 360;
-            const isSwapped = rotation === 90 || rotation === 270;
-            const visualW = isSwapped ? h : w;
-            const visualH = isSwapped ? w : h;
+            const visualW = w;
+            const visualH = h;
             
             const newPage = docDest.addPage([visualW, visualH]);
             
             // [Zero-Box STRIPPING & UNIFICATION] 모든 가변 박스를 MediaBox 크기로 명시적 수동 고정
-            const box = [0, 0, visualW, visualH];
             newPage.setMediaBox(0, 0, visualW, visualH);
             newPage.setCropBox(0, 0, visualW, visualH);
             newPage.setTrimBox(0, 0, visualW, visualH);
@@ -99,11 +97,17 @@ export const sanitizePdf = async (
             // 물리적 추출 (Hard Extraction)
             const embedded = await docDest.embedPage(srcPage, embedRect);
 
-            // 5. 원점 정규화 배치 연산
+            // 5. 원점 정규화 배치 연산 (회전값에 상관없이 시각적 뷰포트에 꽉 차도록 배치)
             const bakedW = embedRect.right - embedRect.left;
             const bakedH = embedRect.top - embedRect.bottom;
-            const offsetX = (visualW - (isSwapped ? bakedH : bakedW)) / 2;
-            const offsetY = (visualH - (isSwapped ? bakedW : bakedH)) / 2;
+            
+            // 회전 시 물리적 크기가 반전되므로 이를 고려한 오프셋 산출
+            const isSwapped = rotation === 90 || rotation === 270;
+            const contentW = isSwapped ? bakedH : bakedW;
+            const contentH = isSwapped ? bakedW : bakedH;
+            
+            const offsetX = (visualW - contentW) / 2;
+            const offsetY = (visualH - contentH) / 2;
 
             let tx = 0, ty = 0;
             if (rotation === 0) {

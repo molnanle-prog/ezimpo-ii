@@ -38,7 +38,8 @@ export const calculateTotalSheets = (settings: JobSettings, pageCount: number): 
             contentSheets = settings.numbering?.doubleSided ? surfacesNeeded * 2 : surfacesNeeded;
 
         } else if (settings.mode === ImpositionMode.StepAndRepeat && !settings.numbering?.enabled) {
-            contentSheets = settings.doubleSided ? 2 : 1;
+            // [EXPANDED] 일반 판배열 모드에서 모든 페이지를 볼 수 있도록 시트 수 제한 해제
+            contentSheets = settings.doubleSided ? Math.ceil(logicalTotalPages / 2) * 2 : logicalTotalPages;
 
         } else if (settings.mode === ImpositionMode.CutAndStack) {
             const isDouble = settings.doubleSided || (settings.numbering?.enabled && settings.numbering?.doubleSided);

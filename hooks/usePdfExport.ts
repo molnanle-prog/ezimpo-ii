@@ -171,6 +171,7 @@ export const usePdfExport = (
                         const preflight = await electronAPI.performPreflightScan(sourcePath);
                         if (preflight.success && preflight.results?.pages) {
                             const needsBaking = preflight.results.pages.some((p: any) => {
+                                if (p.rotate !== 0) return true;
                                 if (!p.mediaBox || !p.cropBox) return false;
                                 const m = p.mediaBox, c = p.cropBox;
                                 return Math.abs(m[0] - c[0]) > 20 || Math.abs(m[1] - c[1]) > 20 || 

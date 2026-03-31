@@ -426,23 +426,26 @@ export const usePdfManager = () => {
                             return Math.abs(m[0] - c[0]) > 20 || Math.abs(m[1] - c[1]) > 20 || Math.abs(m[2] - c[2]) > 20 || Math.abs(m[3] - c[3]) > 20;
                         });
 
-                        if (needsBaking) {
+                        // [MANDATORY BAKING FOR WYSIWYG]
+                        // 회전 태그(Rotate)가 있거나 스프레드 오차가 발견되면 즉시 물리적 세탁(Baking)을 수행합니다.
+                        // 이는 모든 내보내기 엔진(C#, QPDF 등)에서 "보이는 그대로" 출력되기 위한 최소한의 물리적 보장입니다.
+                        if (needsBaking || hasRotationMetadata) {
                             problemFlag = true;
-                            // [HARD-GATE] 스프레드 문서 감지 시 즉시 사용자에게 '강제 복구(Flattening)'를 제안합니다.
-                            setIsProcessing(false); // 팝업 출력을 위해 임시로 로딩 해제
-                            const doRescue = await askRescue(
-                                "이 문서(스프레드)에는 12, 12와 같이 두 페이지가 하나로 합쳐진 메타데이터 오차가 발견되었습니다.\n\n이대로 원본 내보내기 시 인쇄 사고의 위험이 매우 높습니다. 300dpi 이미지 방식으로 전체 페이지를 물리적으로 안전하게 복원(Flattening)하여 사용하시겠습니까?\n\n※ '예'를 누르면 즉시 고화질 복구가 시작됩니다.",
-                                uploadedFile.name
-                            );
                             
-                            if (doRescue) {
-                                handleFlatten();
-                                return; // 세탁 프로세스 중단 후 Flattening 트랙으로 전이
+                            // 스프레드 문서의 경우에만 이미지 전환(Rescue) 여부를 묻고, 나머지는 고화질 벡터 박제를 진행합니다.
+                            if (needsBaking) {
+                                setIsProcessing(false);
+                                const doRescue = await askRescue(
+                                    "문서 메타데이터 구조에 중대한 오차(스프레드 등)가 발견되었습니다.\n\n가장 안전한 처리를 위해 300dpi 이미지 방식으로 강제로 파일을 세탁(Flattening) 하시겠습니까?\n\n※ '아니오'를 누르면 원본 품질(벡터)을 최대한 유지하며 물리적 구조만 정규화합니다.",
+                                    uploadedFile.name
+                                );
+                                if (doRescue) { handleFlatten(); return; }
+                                setIsProcessing(true);
                             }
-                            setIsProcessing(true); // 거절 시 다시 로딩 진행
 
-                            setStatusMessage('고급 메타데이터 세탁 중... (100% 원본 품질 보장)');
+                            setStatusMessage('고급 벡터 물리 박제 중... (WYSIWYG 100% 보장)');
                             const result = await sanitizePdf(initialBuffer!, pdfjs, (msg) => setStatusMessage(msg), pdfjsPaths);
+                            
                             if (!result.isProblematic) {
                                 const saveRes = await electronAPI.saveTempPdf(await result.blob.arrayBuffer());
                                 if (saveRes.success) {
@@ -450,32 +453,12 @@ export const usePdfManager = () => {
                                     setTempPath(saveRes.path);
                                     wasNormalized = true;
                                     const readAgain = await electronAPI.readFileBuffer(saveRes.path);
-                                    if (readAgain.success) initialBuffer = readAgain.buffer;
+                                    if (readAgain.success && readAgain.buffer) {
+                                        initialBuffer = readAgain.buffer;
+                                        finalBlob = new Blob([initialBuffer], { type: 'application/pdf' });
+                                        workingPdfPath = saveRes.path;
+                                    }
                                 }
-                            }
-                        }
-
-                        if (hasRotationMetadata) {
-                            preflight.results.pages.forEach((p: any, idx: number) => {
-                                if (p.rotate !== 0) {
-                                    const angle = String(p.rotate);
-                                    if (!finalRotateMap[angle]) finalRotateMap[angle] = [];
-                                    finalRotateMap[angle].push(idx + 1);
-                                }
-                            });
-                        }
-                    }
-
-                    // [SILENT AUTO-NORMALIZE] - 물리적 세탁(Baking)을 하지 않았을 때만 QPDF 정규화 수행
-                    if (hasRotationMetadata && !wasNormalized) {
-                        setStatusMessage('회전 정보 자동 정규화 및 대지 세탁 중...');
-                        const normRes = await electronAPI.nativeNormalizePdf({ filePath: pathForSanitization, rotationMap: finalRotateMap });
-                        if (normRes.success && normRes.path) {
-                            const normBuf = await electronAPI.readFileBuffer(normRes.path);
-                            if (normBuf.success) {
-                                finalBlob = new Blob([normBuf.buffer], { type: 'application/pdf' });
-                                workingPdfPath = normRes.path;
-                                wasNormalized = true;
                             }
                         }
                     }
