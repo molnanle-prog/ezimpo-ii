@@ -95,7 +95,7 @@ export const TemplateSection: React.FC<TemplateSectionProps> = React.memo(({ onR
       fixPageGeometry: job.fixPageGeometry,
       enableAutoRotate: job.enableAutoRotate,
       numbering: deepClone(job.numbering),
-      // [NEW] 3.6.2 & 3.6.3: Missing fields for total persistence
+      // [NEW] 3.6.2 ~ 3.6.4: Missing fields for total persistence
       saddleStitchCopy: job.saddleStitchCopy,
       stepAndRepeatRotateBackside: job.stepAndRepeatRotateBackside,
       shiftModeGap: job.shiftModeGap,

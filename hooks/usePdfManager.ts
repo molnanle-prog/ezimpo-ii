@@ -363,7 +363,7 @@ export const usePdfManager = () => {
             if (isImage) {
                 const pdfBytes = await convertImageToPdf(uploadedFile);
                 initialBuffer = pdfBytes.buffer as ArrayBuffer;
-                finalBlob = new Blob([initialBuffer], { type: 'application/pdf' });
+                finalBlob = new Blob([initialBuffer!], { type: 'application/pdf' });
             } else if (isElectron && (uploadedFile as any).path) {
                 const filePath = (uploadedFile as any).path;
                 let pathForSanitization = filePath;
@@ -455,7 +455,7 @@ export const usePdfManager = () => {
                                     const readAgain = await electronAPI.readFileBuffer(saveRes.path);
                                     if (readAgain.success && readAgain.buffer) {
                                         initialBuffer = readAgain.buffer;
-                                        finalBlob = new Blob([initialBuffer], { type: 'application/pdf' });
+                                        finalBlob = new Blob([initialBuffer!], { type: 'application/pdf' });
                                         workingPdfPath = saveRes.path;
                                     }
                                 }
@@ -464,13 +464,13 @@ export const usePdfManager = () => {
                     }
 
                     if (!finalBlob && initialBuffer) {
-                        finalBlob = new Blob([initialBuffer], { type: 'application/pdf' });
+                        finalBlob = new Blob([initialBuffer!], { type: 'application/pdf' });
                         workingPdfPath = pathForSanitization;
                     }
                 }
             } else {
                 initialBuffer = await uploadedFile.arrayBuffer();
-                finalBlob = new Blob([initialBuffer], { type: 'application/pdf' });
+                finalBlob = new Blob([initialBuffer!], { type: 'application/pdf' });
                 workingPdfPath = uploadedFile.name;
             }
 

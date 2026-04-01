@@ -754,13 +754,23 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
           <div className="bg-indigo-50 w-12 h-12 rounded-2xl flex items-center justify-center mb-5 group-hover:bg-indigo-100 transition-colors">
             <Layout className="text-indigo-600" size={24} />
           </div>
-          <h4 className="font-bold text-2xl mb-3 text-zinc-900 tracking-tight">단면 / 양면 (반복 배열)</h4>
+          <h4 className="font-bold text-2xl mb-3 text-zinc-900 tracking-tight">일반 반복 배열 (Step & Repeat)</h4>
           <p className="text-lg text-zinc-600 leading-relaxed font-medium">
-            동일한 1페이지를 한 장의 종이에 여러 번 반복해서 배치합니다.
-            명함, 전단지, 쿠폰, 티켓 인쇄 등에 사용됩니다.
+            동일한 1개 페이지를 한 장의 종이에 여러 번 반복해서 배치하는 가장 기본적인 모드입니다.
+            **명함, 전단지, 쿠폰, 티켓** 등 대량 인쇄물 조판에 필수적입니다.
           </p>
-          <div className="mt-4 bg-zinc-50 border border-zinc-200 px-3 py-2 rounded-xl inline-block">
-            <span className="text-sm text-zinc-500 font-bold">* <strong className="text-indigo-600">가변 넘버링</strong> 기능 지원 모드</span>
+          <div className="mt-4 flex flex-col gap-2">
+            <div className="bg-zinc-50 border border-zinc-200 px-3 py-2 rounded-xl inline-block">
+              <span className="text-sm text-zinc-500 font-bold">* <strong className="text-indigo-600">v3.6.4:</strong> 선택 시 상하/좌우 간격 <strong className="text-indigo-900">5mm 자동 설정</strong></span>
+            </div>
+            <div className="bg-indigo-50 border border-indigo-100 px-4 py-3 rounded-xl inline-block">
+              <span className="text-base text-indigo-700 font-bold leading-relaxed">
+                🚀 <strong className="text-indigo-900">전체 페이지 자동 조판:</strong> 이제 1~2 페이지만 조판되는 한계를 넘어, **수백 페이지의 원본 PDF**도 무선제본처럼 끝까지 자동으로 조판하여 한 번에 내보낼 수 있습니다.
+              </span>
+            </div>
+            <div className="bg-zinc-50 border border-zinc-200 px-3 py-1.5 rounded-xl inline-block">
+              <span className="text-sm text-zinc-500 font-bold">* <strong className="text-indigo-600">가변 넘버링</strong> 기능 완벽 지원 모드</span>
+            </div>
           </div>
         </div>
 
@@ -1538,6 +1548,19 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
   const renderHistoryGuide = () => {
     const historyData = [
       {
+        version: 'v3.6.4',
+        date: '2026-04-01',
+        title: 'C# 엔진 최적화 및 작업 모드(반복 배열) 대기능 개선',
+        highlights: [
+          { title: 'C# 엔진 이중 회전(Double-Rotation) 버그 완벽 해결', content: "일부 PDF 파일 내부에 숨겨진 회전 메타데이터를 엔진이 중복으로 해석하여 이미지가 돌아가거나 작게 출력되던 현상을 완전히 해결했습니다. 이제 원본 PDF의 시각적 형태 그대로 100% 정합성을 보장하는 고품질 결과물을 생성합니다." },
+          { title: '[작업 모드] 일반 반복 배열 페이지 출력 제한 해제', content: "기본값이었던 '현재 보이는 시트만 내보내기' 제한을 삭제했습니다. 이제 일반 반복 배열(Step & Repeat) 모드에서도 무선제본이나 중철처럼 원본 PDF의 모든 페이지(수백 페이지 대량 작업 포함)를 자동으로 끝까지 조판하여 한 번에 PDF로 추출할 수 있습니다." },
+          { title: '[작업 모드] 지능형 기본 간격(5mm) 자동 설정', content: "사용자 편의를 위해 '일반 반복 배열' 모드를 선택하는 즉시 판형 사이의 상하 및 좌우 간격(Gutter)이 자동으로 5mm로 세팅됩니다. 명함이나 전단지 작업 시 일일이 수치를 입력할 필요 없이 곧바로 최적화된 배열을 시작할 수 있습니다." },
+          { title: '내보내기 엔진 통신 로직 동기화 및 안정화', content: "프론트엔드의 레이아웃 계산 데이터와 백엔드 엔진의 렌더링 파라미터를 정밀하게 일치시켜, 복잡한 회전이나 스케일이 적용된 작업물에서도 오차 없는 결과물을 보장합니다." },
+          { title: '전체 시스템 버전 및 정보 일괄 업그레이드 (v3.6.4)', content: "프로그램 전반의 라이선스 체크, 버전 검증 로직 및 사용자 인터페이스의 모든 표기 정보를 최신 규격인 v3.6.4로 업그레이드 완료하였습니다." }
+        ],
+        isLatest: true
+      },
+      {
         version: 'v3.6.3',
         date: '2026-03-23',
         title: '키워드 시스템 고도화 및 내보내기 안정화',
@@ -1549,7 +1572,7 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
           { title: 'PDF 무음 자동 정규화', content: "로드 시 회전 메타데이터를 즉시 0도로 교정하여 이중 회전 문제를 원천적으로 해결했습니다." },
           { title: '2P 테두리 계산 로직 수정', content: "PPT 상하배치 모드에서 가이드 테두리가 어긋나게 출력되던 버그를 수정했습니다." }
         ],
-        isLatest: true
+        isLatest: false
       },
       {
         version: 'v3.6.2',
@@ -1664,7 +1687,7 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
           <h3 className="text-2xl font-black text-zinc-900 flex items-center">
             <RefreshCw className="mr-3 text-blue-500" size={28} /> 전체 업데이트 내역
           </h3>
-          <span className="text-[10px] bg-zinc-100 text-zinc-500 px-3 py-1 rounded-full font-bold">Total History (v1.0.0 ~ v3.6.3)</span>
+          <span className="text-[10px] bg-zinc-100 text-zinc-500 px-3 py-1 rounded-full font-bold">Total History (v1.0.0 ~ v3.6.4)</span>
         </div>
 
         <div className="space-y-3">

@@ -449,6 +449,8 @@ function rawReducer(state: AppState, action: Action): AppState {
           case ImpositionMode.StepAndRepeat: 
             nextJob.rotatePage1 = false; 
             nextJob.doubleSided = true; 
+            nextJob.gutterHorizontal = 5;
+            nextJob.gutterVertical = 5;
             break;
           case ImpositionMode.NUp: 
             nextJob.rotatePage1 = false; 

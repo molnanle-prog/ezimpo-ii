@@ -99,16 +99,8 @@ export const usePdfExport = (
             let startSheet = 1;
             let exportSheetCount = calculatedTotalSheets;
 
-            if (job.mode === ImpositionMode.StepAndRepeat && !job.numbering.enabled) {
-                if (job.doubleSided) {
-                    const pairIndex = Math.floor((ui.currentSheet - 1) / 2);
-                    startSheet = (pairIndex * 2) + 1;
-                    exportSheetCount = 2;
-                } else {
-                    startSheet = ui.currentSheet;
-                    exportSheetCount = 1;
-                }
-            }
+            // [FIX] 반복 배열 모드 전체 페이지 내보내기 제한 해제
+            // 이전에는 StepAndRepeat 시 현재 보고 있는 페이지만 내보냈으나, 모든 소스 페이지를 내보내도록 제한을 삭제함.
 
             const blankFront = job.blankPageConfig?.enabled ? job.blankPageConfig.frontCount * (job.doubleSided || job.mode === ImpositionMode.SaddleStitch ? 2 : 1) : 0;
             const blankBack = job.blankPageConfig?.enabled ? job.blankPageConfig.backCount * (job.doubleSided || job.mode === ImpositionMode.SaddleStitch ? 2 : 1) : 0;
@@ -216,17 +208,14 @@ export const usePdfExport = (
                 const finalExportSettings = {
                     ...job,
                     autoRotate: false, // [FIX] 개별 슬롯(Slot)에서 이미 계산됨 (중복 방지)
+                    AutoRotate: false, // [DOUBLE-GUARD] C# 엔진 규격에 맞춘 명확한 회전 금지 플래그
                     contentScaleX: state.job.contentScaleX,
                     contentScaleY: state.job.contentScaleY,
                     // [KEEP] originalSize는 절대 수정하지 않음 (재단선 유지)
                     originalSize: job.originalSize,
 
-                    // [NEW] 엔진이 인식할 수 있는 모든 형태의 개별 스케일 파라미터 계산
-                    // [기존의 강제 Stretch(왜곡) 현상을 제거하고, PreviewCanvas와 동일한 Auto-Shrink(비율 유지 축소) 로직 적용]
-                    ScaleX: 1,
-                    ScaleY: 1,
-                    HorizontalScale: 1,
-                    VerticalScale: 1,
+                    // [RESTORED] 프론트엔드의 layout.ts에서 이미 증폭비를 계산하므로,
+                    // 엔진 차원에서의 강제 맞춤/왜곡(Stretch)은 발동시키지 않고, 개별 슬롯의 배율만 인정합니다.
                     keepRatio: true,
                     stretch: false,
                     forceStretch: false,
@@ -272,10 +261,10 @@ export const usePdfExport = (
                                 },
                                 width: visualW,
                                 height: visualH,
-                                // [IMPORTANT] contentBox is already scaled in layout.ts.
-                                // We pass 1.0 to avoid the engine applying the scale a second time.
-                                scaleX: 1,
-                                scaleY: 1,
+                                // [RESTORED] 프론트엔드에서 계산된 실제 증폭률(Scale Ratio)을 전달
+                                // 이전처럼 1.0으로 고정하면 C# 엔진이 Bounding Box를 무시하고 원본 고유 사이즈로 줄이는 문제 발생
+                                scaleX: slot.scaleX,
+                                scaleY: slot.scaleY,
                                 keepRatio: true,
                                 stampItems: slot.stampItems // [NEW] Unified stamps for engine
                             };
