@@ -51,6 +51,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // [NEW] Preflight Scan & Native Normalize
   performPreflightScan: (filePath) => ipcRenderer.invoke('perform-preflight-scan', filePath),
   nativeNormalizePdf: (data) => ipcRenderer.invoke('native-normalize-pdf', data),
+  normalizePdfNative: (data) => ipcRenderer.invoke('normalize-pdf-native', data),
 
   // Native Imposition Processor
   processImpositionChunk: (data) => ipcRenderer.invoke('process-imposition-chunk', data),
