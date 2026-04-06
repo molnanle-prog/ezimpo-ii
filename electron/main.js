@@ -466,6 +466,48 @@ ipcMain.handle('license-reset', async () => { return licenseFactory.deleteLicens
 ipcMain.handle('save-identity', async (event, { company, userName }) => { return { success: true }; });
 ipcMain.handle('license-request-purchase', async (event, { company, depositor, contact }) => { return await licenseFactory.requestPurchase(company, depositor, contact); });
 
+// [NATIVE ENGINE NORMALIZATION]
+// [NEW] 원본 PDF의 CMYK 및 벡터 데이터를 보존하며 정규화(0,0 좌표계)를 수행하도록 엔진을 호출합니다.
+ipcMain.handle('normalize-pdf-native', async (event, { filePath, options }) => {
+    try {
+        const exeName = 'EzImpoEngine.exe';
+        const targetExe = resolveBinaryPath(exeName);
+        if (!targetExe) throw new Error("Native Engine not found");
+
+        const outputPath = path.join(TEMP_DIR, `normalized_${Date.now()}.pdf`);
+        const safeInputPath = await ensureSafePath(filePath);
+
+        const jobTicket = {
+            mode: "NORMALIZE", // [NEW] 정규화 전전용 모드
+            inputPath: safeInputPath,
+            outputPath: outputPath,
+            authToken: "EzImpo_Secure_Handshake_Token_v3_X9Z",
+            preserveCmyk: true,
+            outlineFonts: options?.outlineFonts || true, // [NEW] 전문가용 윤곽선 처리 활성화
+            coordinateNormalization: true,
+            sheets: [] // 정규화 모드에서는 시트 정보 불필요
+        };
+
+        const ticketPath = path.join(TEMP_DIR, `normalize_ticket_${Date.now()}.json`);
+        await fs.promises.writeFile(ticketPath, JSON.stringify(jobTicket, null, 2), 'utf8');
+
+        return new Promise((resolve, reject) => {
+            const engineDir = path.dirname(targetExe);
+            execFile(targetExe, [ticketPath], { cwd: engineDir }, (err, stdout, stderr) => {
+                if (err) {
+                    console.error("[NativeNormalize] Engine Error:", stderr || stdout || err.message);
+                    reject(err);
+                } else {
+                    resolve({ success: true, outputPath });
+                }
+            });
+        });
+    } catch (e) {
+        console.error("[NativeNormalize] Failed:", e);
+        return { success: false, error: e.message };
+    }
+});
+
 // [NATIVE ENGINE PROCESS]
 ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, originalFilePath, originalFileName, assets, settings, licenseInfo }) => {
     try {

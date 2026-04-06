@@ -453,7 +453,7 @@ export const usePdfManager = () => {
                             }
 
                             setStatusMessage('고급 벡터 물리 박제 중... (WYSIWYG 100% 보장)');
-                            const result = await sanitizePdf(initialBuffer!, pdfjs, (msg) => setStatusMessage(msg), pdfjsPaths);
+                            const result = await sanitizePdf(initialBuffer!, pdfjs, (msg) => setStatusMessage(msg), pdfjsPaths, pathForSanitization);
                             
                             if (!result.isProblematic) {
                                 const saveRes = await electronAPI.saveTempPdf(await result.blob.arrayBuffer());

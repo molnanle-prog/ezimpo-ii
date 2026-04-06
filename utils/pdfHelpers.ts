@@ -38,17 +38,47 @@ export const sanitizePdf = async (
     cleanBuffer: ArrayBuffer,
     pdfjs: any,
     onStatusUpdate: (msg: string) => void,
-    pdfjsPaths: any
+    pdfjsPaths: any,
+    originalPath?: string // [NEW] 원본 경로 추가 (엔진 호출용)
 ): Promise<SanitizeResult> => {
     const rasterizedPages: number[] = [];
     let rotationApplied = false;
 
+    // [NEW] Electron 환경인 경우 네이티브 엔진(C#)을 이용한 고정밀 정규화 우선 시도
+    const electronAPI = (window as any).electronAPI;
+    if (electronAPI && electronAPI.normalizePdfNative && originalPath) {
+        try {
+            onStatusUpdate('네이티브 엔진 기반 고정밀 벡터 정규화 중...');
+            const res = await electronAPI.normalizePdfNative({ 
+                filePath: originalPath, 
+                options: { outlineFonts: true } 
+            });
+            
+            if (res.success && res.outputPath) {
+                const readRes = await electronAPI.readFileBuffer(res.outputPath);
+                if (readRes.success) {
+                    onStatusUpdate('네이티브 정규화 완료 (CMYK/벡터 보존)');
+                    return { 
+                        blob: new Blob([readRes.buffer], { type: 'application/pdf' }), 
+                        rasterizedPages: [], 
+                        isProblematic: false, 
+                        rotationApplied: true,
+                        tempPath: res.outputPath // path 정보 유지
+                    } as any;
+                }
+            }
+        } catch (nativeErr) {
+            console.error("[NativeSanitize] Failed, falling back to JS:", nativeErr);
+        }
+    }
+
+    // --- [Fallback] 기존 JS 기반 물리적 박제 (Baking) ---
     try {
         onStatusUpdate('고급 메타데이터 정규화 엔진 가동...');
         const docDest = await PDFDocument.create();
         const docSrc = await PDFDocument.load(cleanBuffer, { ignoreEncryption: true });
         
-        // [IMPORTANT] PDF.js를 사용하여 시각적으로 정확한 좌표와 회전 상태 추출
+        // ... (existing JS baking logic continues)
         const pdfJsDoc = await pdfjs.getDocument({
             data: new Uint8Array(cleanBuffer),
             disableRange: true, disableStream: true,
@@ -62,17 +92,12 @@ export const sanitizePdf = async (
             const srcPage = docSrc.getPage(i);
             const pdfjsPage = await pdfJsDoc.getPage(i + 1);
             
-            // PDF.js가 판단한 시각적 뷰포트 (회전이 이미 반영됨)
             const vp = pdfjsPage.getViewport({ scale: 1.0 });
             const w = vp.width;
             const h = vp.height;
 
-            // MediaBox vs CropBox 충돌 분석
-            const media = srcPage.getMediaBox();
             const crop = srcPage.getCropBox();
 
-            // [ZERO-METADATA BAKING ENGINE]
-            // 단순 도련을 넘어선 좌표 오차(스프레드 등)가 있다면 Crop 영역을 원점으로 하는 새 페이지 생성
             const embedRect = {
                 left: crop.x,
                 bottom: crop.y,
@@ -80,28 +105,23 @@ export const sanitizePdf = async (
                 top: crop.y + crop.height
             };
 
-            // 4. 새 페이지 생성 및 물리적 좌표 박제 (Baking)
             const rotation = (srcPage.getRotation().angle % 360 + 360) % 360;
             const visualW = w;
             const visualH = h;
             
             const newPage = docDest.addPage([visualW, visualH]);
             
-            // [Zero-Box STRIPPING & UNIFICATION] 모든 가변 박스를 MediaBox 크기로 명시적 수동 고정
             newPage.setMediaBox(0, 0, visualW, visualH);
             newPage.setCropBox(0, 0, visualW, visualH);
             newPage.setTrimBox(0, 0, visualW, visualH);
             newPage.setBleedBox(0, 0, visualW, visualH);
             newPage.setArtBox(0, 0, visualW, visualH);
             
-            // 물리적 추출 (Hard Extraction)
             const embedded = await docDest.embedPage(srcPage, embedRect);
 
-            // 5. 원점 정규화 배치 연산 (회전값에 상관없이 시각적 뷰포트에 꽉 차도록 배치)
             const bakedW = embedRect.right - embedRect.left;
             const bakedH = embedRect.top - embedRect.bottom;
             
-            // 회전 시 물리적 크기가 반전되므로 이를 고려한 오프셋 산출
             const isSwapped = rotation === 90 || rotation === 270;
             const contentW = isSwapped ? bakedH : bakedW;
             const contentH = isSwapped ? bakedW : bakedH;
