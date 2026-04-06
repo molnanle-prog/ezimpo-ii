@@ -13,6 +13,7 @@ interface LayoutSectionUIProps {
     isNumberingDoubleActive: boolean;
     canDoSRDoubleSided: boolean;
     onSettingChange: (field: JobSettingField, value: any) => void;
+    onBackFileLoad?: (file: File) => void;
 }
 
 const ORDERED_MODES = [
@@ -31,6 +32,7 @@ export const LayoutSectionUI: React.FC<LayoutSectionUIProps> = ({
     isNumberingDoubleActive,
     canDoSRDoubleSided,
     onSettingChange,
+    onBackFileLoad,
 }) => {
     const isModeRequiringDoubleSided = settings.mode === ImpositionMode.SaddleStitch;
     const isNumberingEnabled = isSR && settings.numbering.enabled;
@@ -71,6 +73,63 @@ export const LayoutSectionUI: React.FC<LayoutSectionUIProps> = ({
                         <Repeat size={14} className="mb-0.5" />
                         <span className="text-[9px] font-black">역순배열</span>
                     </button>
+
+                    {/* [NEW] Dual-Doc, Repeat Back, and Double Sided Options */}
+                    <div className="col-span-2 grid grid-cols-3 gap-1 mt-0.5 pt-1 border-t border-zinc-700/50">
+                        <label className={`flex items-center justify-center space-x-1 p-1 rounded border cursor-pointer transition-all ${settings.doubleSided
+                                ? 'bg-blue-600/20 border-blue-500/50 text-blue-300'
+                                : 'bg-zinc-800 border-zinc-700 text-zinc-500 hover:text-zinc-300'
+                            }`}
+                        >
+                            <input
+                                type="checkbox"
+                                className="w-3 h-3 rounded text-blue-500 bg-zinc-800 border-zinc-600 shrink-0"
+                                checked={settings.doubleSided || false}
+                                onChange={(e) => onSettingChange('doubleSided', e.target.checked)}
+                            />
+                            <span className="text-[10px] font-bold">양면</span>
+                        </label>
+
+                        <label className={`flex items-center justify-center space-x-1 p-1 rounded border cursor-pointer transition-all ${settings.repeatBackPage
+                                ? 'bg-amber-600/20 border-amber-500/50 text-amber-300'
+                                : 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:text-zinc-200'
+                            } ${!settings.doubleSided ? 'opacity-40 grayscale pointer-events-none' : ''}`}
+                            title={!settings.doubleSided ? '양면 모드에서만 활성화됩니다' : '뒷면을 무조건 마지막 페이지 또는 뒷면 파일의 내용으로 반복합니다'}
+                        >
+                            <input
+                                type="checkbox"
+                                className="w-3 h-3 rounded text-amber-500 bg-zinc-800 border-zinc-600 shrink-0"
+                                checked={settings.repeatBackPage || false}
+                                onChange={(e) => onSettingChange('repeatBackPage', e.target.checked)}
+                                disabled={!settings.doubleSided}
+                            />
+                            <span className="text-[10px] font-bold">뒷면 반복</span>
+                        </label>
+
+                        <button
+                            onClick={() => {
+                                const input = document.createElement('input');
+                                input.type = 'file';
+                                input.accept = '.pdf';
+                                input.onchange = (e) => {
+                                    const file = (e.target as HTMLInputElement).files?.[0];
+                                    if (file && onBackFileLoad) onBackFileLoad(file);
+                                };
+                                input.click();
+                            }}
+                            className={`flex items-center justify-center space-x-1 p-1 rounded border transition-all ${settings.backFilePath
+                                    ? 'bg-blue-600/20 border-blue-500/50 text-blue-300'
+                                    : 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:text-zinc-200'
+                                } ${!settings.doubleSided ? 'opacity-40 grayscale pointer-events-none' : ''}`}
+                            title={!settings.doubleSided ? '양면 모드에서만 활성화됩니다' : '뒷면에 사용할 별도의 PDF 파일을 불러옵니다'}
+                            disabled={!settings.doubleSided}
+                        >
+                            <ArrowRightLeft size={11} className="shrink-0" />
+                            <span className="text-[10px] font-bold truncate">
+                                {settings.backFileName ? '뒷면 로드됨' : '파일 선택'}
+                            </span>
+                        </button>
+                    </div>
                 </div>
             )}
 

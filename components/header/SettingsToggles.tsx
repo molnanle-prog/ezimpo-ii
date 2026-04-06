@@ -50,14 +50,14 @@ export const SettingsToggles: React.FC<SettingsTogglesProps> = ({ onFileLoad }) 
     <>
       <div className="flex items-center space-x-4 shrink-0">
 
-        {/* PDF 병합 유틸리티 버튼 (블루 테마) */}
+        {/* PDF 유틸리티 버튼 (블루 테마) */}
         <button
           onClick={() => setShowMergeModal(true)}
           className="flex items-center space-x-2 px-3 py-1.5 rounded-full border transition-all text-xs font-black uppercase tracking-tight whitespace-nowrap bg-blue-500/10 border-blue-500/50 text-blue-400 hover:bg-blue-500/20 hover:text-white"
-          title="PDF 병합 유틸리티"
+          title="PDF 유틸리티 (병합/교차/회전)"
         >
           <Layers size={14} />
-          <span>PDF 병합</span>
+          <span>PDF 유틸</span>
         </button>
 
         <div className="w-px h-4 bg-zinc-800 mx-2"></div>

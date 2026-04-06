@@ -12,7 +12,7 @@ import { saveFontLocal, loadFontLocal, deleteFontLocal, saveLibraryLocal, loadLi
 import { injectFontsToCSS } from '../utils/fontLoader';
 import { useSettings } from '../state/AppContext';
 
-type TabType = 'basic' | 'smart-setting' | 'mode' | 'trim-bleed' | 'ppt' | 'pdf-merge' | 'text-editor' | 'blankpage' | 'numbering' | 'pagenum' | 'misc' | 'export' | 'license' | 'system' | 'history' | 'preflight' | 'fonts';
+type TabType = 'basic' | 'smart-setting' | 'mode' | 'nup-logic' | 'trim-bleed' | 'ppt' | 'pdf-merge' | 'text-editor' | 'blankpage' | 'numbering' | 'pagenum' | 'misc' | 'export' | 'license' | 'system' | 'history' | 'preflight' | 'fonts';
 
 interface UserManualProps {
   onClose: () => void;
@@ -528,9 +528,10 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
     { id: 'basic', label: '메뉴별 기능 안내', icon: <FolderOpen size={18} /> },
     { id: 'preflight', label: '프리플라이트(사전검사)', icon: <CheckCircle2 size={18} className="text-blue-500" /> },
     { id: 'mode', label: '조판 모드 상세', icon: <Layout size={18} /> },
+    { id: 'nup-logic', label: '순차 배열 가이드', icon: <ListOrdered size={18} className="text-blue-600" /> },
     { id: 'trim-bleed', label: '사이즈/도련 설정', icon: <Maximize2 size={18} /> },
     { id: 'ppt', label: '2P 상하배치', icon: <MonitorPlay size={18} /> },
-    { id: 'pdf-merge', label: 'PDF 병합 유틸', icon: <Layers size={18} /> },
+    { id: 'pdf-merge', label: 'PDF 유틸리티', icon: <Layers size={18} /> },
     { id: 'text-editor', label: '텍스트 추가/편집', icon: <Type size={18} className="text-emerald-500" /> },
     { id: 'blankpage', label: '앞,뒤 면지', icon: <FilePlus size={18} /> },
     { id: 'numbering', label: '가변 넘버링', icon: <Hash size={18} /> },
@@ -742,6 +743,275 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
     </div>
   );
 
+  const renderNUpLogic = () => (
+    <div className="space-y-10 text-zinc-800 pb-12">
+      <div className="border-b pb-6">
+        <h3 className="text-3xl font-bold text-zinc-900 flex items-center tracking-tight">
+          <ListOrdered className="mr-3 text-blue-600" size={32} /> 순차 배열(N-Up) 작동 원리 및 패턴
+        </h3>
+        <p className="text-lg font-medium leading-relaxed text-zinc-600 mt-4">
+          순차 배열은 **"각 슬롯마다 서로 다른 페이지"**가 들어가는 것이 핵심.<br />
+          수백 장의 상장, 명찰, 가변 데이터 출력 시 재단 후 순서가 섞이지 않도록 돕습니다.
+        </p>
+      </div>
+
+      {/* Condition & Result Card */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+        <div className="bg-blue-50 p-7 rounded-3xl border border-blue-100 shadow-sm">
+          <h4 className="font-bold text-xl text-blue-900 mb-4 flex items-center gap-2">
+            <CheckCircle2 size={20} /> 사용 조건
+          </h4>
+          <ul className="space-y-3 text-blue-800/80 font-medium">
+            <li className="flex gap-2">
+              <span className="text-blue-400">•</span>
+              파일의 전체 페이지를 **하나도 빠짐없이** 순서대로 찍어야 할 때
+            </li>
+            <li className="flex gap-2">
+              <span className="text-blue-400">•</span>
+              수료증, 고지서, 명찰 등 **가변 데이터(VDP)** 문서 작업 시
+            </li>
+            <li className="flex gap-2">
+              <span className="text-blue-400">•</span>
+              **넘버링** 기능을 사용하여 연속된 번호를 부여할 때
+            </li>
+          </ul>
+        </div>
+        <div className="bg-emerald-50 p-7 rounded-3xl border border-emerald-100 shadow-sm">
+          <h4 className="font-bold text-xl text-emerald-900 mb-4 flex items-center gap-2">
+            <Sparkles size={20} /> 기대 결과
+          </h4>
+          <ul className="space-y-3 text-emerald-800/80 font-medium">
+            <li className="flex gap-2">
+              <span className="text-emerald-400">•</span>
+              재단기에서 한 번에 잘랐을 때 페이지가 **순서대로 적재**됨
+            </li>
+            <li className="flex gap-2">
+              <span className="text-emerald-400">•</span>
+              페이지 누락 없이 **전체 수량**이 정확히 출력됨
+            </li>
+            <li className="flex gap-2">
+              <span className="text-emerald-400">•</span>
+              필요에 따라 **앞/뒤/뒤** 등 특수 반복 패턴 구현 가능
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      {/* Visual Diagrams Section */}
+      {/* Visual Diagrams Section */}
+      <div className="space-y-16 bg-white p-10 rounded-[2.5rem] border border-zinc-200 shadow-sm transition-all duration-300">
+        
+        {/* Pattern 1: Basic Flow (Z-Pattern) */}
+        <div className="space-y-5">
+          <div className="flex items-center gap-3">
+            <div className="bg-indigo-600 text-white w-8 h-8 rounded-full flex items-center justify-center font-black shadow-md shadow-indigo-100">1</div>
+            <h4 className="font-bold text-2xl text-zinc-900 tracking-tight">기본 순차 흐름 (Z-Pattern)</h4>
+          </div>
+          <p className="text-zinc-600 font-medium leading-relaxed">
+            가장 단순한 배치 방식으로, 좌측 상단부터 우측 하단으로 물 흐르듯 순차적으로 배치됩니다. <br />
+            1번 슬롯에 P1, 2번 슬롯에 P2가 들어가는 방식이며 단면 작업이나 1:1 양면 작업의 기본입니다.
+          </p>
+          <div className="pt-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {[1, 2, 3, 4].map(n => (
+                <React.Fragment key={n}>
+                  <div className="w-14 h-18 bg-indigo-600 text-white rounded-lg flex flex-col items-center justify-center shadow-lg border-2 border-indigo-700 hover:scale-105 transition-transform">
+                    <span className="text-[10px] opacity-70 font-black">P{n}</span>
+                    <span className="text-lg font-black">{n}</span>
+                  </div>
+                  {n < 4 && <ChevronRight className="text-zinc-300" size={16} />}
+                </React.Fragment>
+              ))}
+              <span className="text-zinc-400 text-sm font-bold ml-2">... (연속 배치)</span>
+            </div>
+          </div>
+        </div>
+
+        <hr className="border-zinc-100" />
+
+        {/* Pattern 2: Fixed Back Repeat (Static Back) */}
+        <div className="space-y-6">
+          <div className="flex items-center gap-3">
+            <div className="bg-rose-600 text-white w-8 h-8 rounded-full flex items-center justify-center font-black shadow-md shadow-rose-100">2</div>
+            <h4 className="font-bold text-2xl text-zinc-900 tracking-tight">뒷면 고정 반복 (Static Back)</h4>
+          </div>
+          <p className="text-zinc-600 font-medium leading-relaxed">
+            앞면은 수천 장의 가변 데이터지만, 뒷면은 단 한 종류의 공통 디자인일 때 사용합니다.<br />
+            설정에서 <strong>[뒷면 한 장 반복]</strong> 옵션을 활성화하면 원본 PDF의 2페이지(뒷면)가 모든 시트의 뒷면에 고정 반복됩니다.
+          </p>
+          
+          <div className="bg-zinc-50 p-6 rounded-[2rem] border border-zinc-100 flex flex-col md:flex-row gap-8 items-center">
+            <div className="flex flex-wrap items-center gap-4 justify-center md:justify-start">
+              {[1, 2].map(n => (
+                <React.Fragment key={n}>
+                  <div className="flex items-center gap-1.5 border-2 border-white p-2 rounded-2xl bg-white shadow-sm ring-1 ring-zinc-200">
+                    <div className="w-12 h-16 bg-blue-600 text-white rounded-lg flex flex-col items-center justify-center">
+                      <span className="text-[7px] font-black opacity-60 uppercase text-center leading-tight">Front</span>
+                      <span className="text-lg font-black">{n}</span>
+                    </div>
+                    <div className="w-px h-8 bg-zinc-100" />
+                    <div className="w-12 h-16 bg-rose-500 text-white rounded-lg flex flex-col items-center justify-center border-2 border-rose-300 border-dashed">
+                      <span className="text-[7px] font-black opacity-60 uppercase text-center leading-tight">Back</span>
+                      <span className="text-xs font-bold italic underline">FIX</span>
+                    </div>
+                  </div>
+                  {n === 1 && <ChevronRight className="text-zinc-300" size={20} />}
+                </React.Fragment>
+              ))}
+              <span className="text-zinc-400 font-bold ml-2">... (P3, P4 등 무한 반복)</span>
+            </div>
+            <div className="w-full md:w-auto bg-white/50 p-5 rounded-2xl border border-zinc-100 text-sm text-zinc-500 italic border-l-4 border-l-rose-400 pl-6 leading-relaxed">
+              * 인쇄 공정 효율화를 위해 실제 파일 데이터는 1회만 로딩하여 <br className="hidden md:block" />
+              반복 처리되므로 메모리 사용량이 적고 내보내기 속도가 매우 빠릅니다.
+            </div>
+          </div>
+        </div>
+
+        <hr className="border-zinc-100" />
+
+        {/* Pattern 3: Separate Back File (Dual File Mapping) */}
+        <div className="space-y-6">
+          <div className="flex items-center gap-3">
+            <div className="bg-emerald-600 text-white w-8 h-8 rounded-full flex items-center justify-center font-black shadow-md shadow-emerald-100">3</div>
+            <h4 className="font-bold text-2xl text-zinc-900 tracking-tight">뒷면 별도 파일 구성 (Dual File)</h4>
+          </div>
+          <p className="text-zinc-600 font-medium leading-relaxed">
+            앞면용 PDF와 뒷면용 PDF가 별도로 분리되어 있을 때 사용하는 가장 강력한 방식입니다.<br />
+            설저의 <strong>[뒷면 파일...]</strong> 버튼을 눌러 파일을 지정하면, 앞면 P1 뒤에 뒷면 P1, 앞면 P2 뒤에 뒷면 P2가 정밀하게 매칭됩니다.
+          </p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="p-6 bg-blue-50/50 rounded-3xl border border-blue-200/50 flex flex-col gap-4">
+              <div className="flex items-center justify-between">
+                <span className="text-blue-700 font-black flex items-center gap-2"><FilePlus size={18} /> 앞면 파일 (Data)</span>
+                <span className="text-[10px] bg-blue-100 text-blue-600 px-2 py-0.5 rounded-full font-bold uppercase tracking-tighter">Main Data</span>
+              </div>
+              <div className="flex gap-2.5">
+                {[1, 2, 3].map(n => (
+                  <div key={n} className="w-10 h-14 bg-white border-2 border-blue-200 rounded-xl flex items-center justify-center text-[11px] font-black text-blue-800 shadow-sm border-b-4">A-{n}</div>
+                ))}
+                <div className="w-10 h-14 bg-white border-2 border-blue-200 rounded-xl flex items-center justify-center text-[10px] font-black text-blue-800 shadow-sm scale-90 opacity-50">...</div>
+              </div>
+            </div>
+            <div className="p-6 bg-rose-50/50 rounded-3xl border border-rose-200/50 flex flex-col gap-4">
+              <div className="flex items-center justify-between">
+                <span className="text-rose-700 font-black flex items-center gap-2"><FilePlus size={18} /> 뒷면 파일 (Matching)</span>
+                <span className="text-[10px] bg-rose-100 text-rose-600 px-2 py-0.5 rounded-full font-bold uppercase tracking-tighter">Sub Data</span>
+              </div>
+              <div className="flex gap-2.5">
+                {[1, 2, 3].map(n => (
+                  <div key={n} className="w-10 h-14 bg-white border-2 border-rose-200 rounded-xl flex items-center justify-center text-[11px] font-black text-rose-800 shadow-sm border-b-4">B-{n}</div>
+                ))}
+                <div className="w-10 h-14 bg-white border-2 border-rose-200 rounded-xl flex items-center justify-center text-[11px] font-black text-rose-800 shadow-sm scale-95 border-dashed bg-zinc-50 text-zinc-300 italic ring-1 ring-rose-100 font-mono">B-1..</div>
+              </div>
+            </div>
+          </div>
+          <div className="p-5 bg-emerald-50/50 rounded-2xl border border-emerald-100 text-emerald-900 text-sm font-medium leading-relaxed border-l-8 border-l-emerald-500 pl-6">
+            💡 <strong>자동 루프(Looping) 기능:</strong> 앞면은 100페이지인데 뒷면 파일은 5페이지뿐이라면? <br />
+            EzImpo는 뒷면 1~5페이지를 사용한 후 다시 1페이지부터 **자동으로 순환**하여 앞면과 짝을 맞춥니다. 뒷면에 공통 로고나 안내 문구가 있는 시트 작업에 탁월합니다.
+          </div>
+        </div>
+
+        <hr className="border-zinc-100" />
+
+        {/* Pattern 4: Stack-wise Sorting (Perfect Cut & Stack) */}
+        <div className="space-y-6">
+          <div className="flex items-center gap-3">
+            <div className="bg-blue-600 text-white w-8 h-8 rounded-full flex items-center justify-center font-black shadow-md shadow-blue-100">4</div>
+            <h4 className="font-bold text-2xl text-zinc-900 tracking-tight">세로 우선 적재 (Cut & Stack)</h4>
+          </div>
+          <p className="text-zinc-600 font-medium leading-relaxed">
+            재단 후 문서들을 그대로 쌓기만 하면 번호가 이어지는 전문적인 조판 방식입니다.<br />
+            인쇄 후 수동으로 번호를 맞추는 고된 작업(Collation)이 아예 사라집니다. 전체 매수를 슬롯 수만큼 등분하여 세로 방향으로 먼저 배치합니다.
+          </p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-10 pt-4">
+            <div className="bg-zinc-100 p-8 pt-10 rounded-[2.5rem] border-2 border-dashed border-zinc-200 relative group overflow-visible">
+               <div className="absolute -top-3 left-8 bg-zinc-400 text-white px-4 py-1.5 rounded-full text-[10px] font-black shadow-sm uppercase tracking-widest z-10">General (Z-FLOW)</div>
+               <div className="grid grid-cols-2 gap-4 max-w-[160px] mx-auto">
+                  {[1, 2, 3, 4].map(n => (
+                    <div key={n} className="aspect-[3/4] bg-white rounded-xl flex flex-col items-center justify-center font-black text-zinc-400 shadow-sm border border-zinc-200">
+                      <span className="text-[10px] mb-1 opacity-50 tracking-tighter uppercase font-mono">Slot {n}</span>
+                      <span className="text-2xl">{n}</span>
+                    </div>
+                  ))}
+               </div>
+               <p className="text-center text-[11px] text-zinc-400 font-bold mt-6 italic bg-white/50 py-2 rounded-full">재단 후 낱장을 일일이 하나씩 섞어야 함 ❌</p>
+            </div>
+
+            <div className="bg-blue-600 p-8 pt-12 rounded-[2.5rem] border-4 border-blue-100 relative group shadow-2xl shadow-blue-300 transform hover:-translate-y-1 transition-all duration-300 overflow-visible">
+               <div className="absolute -top-4 left-8 bg-blue-700 text-white px-5 py-2 rounded-full text-[10px] font-black shadow-lg ring-4 ring-blue-50 tracking-widest uppercase z-10">Stack (VERTICAL)</div>
+               <div className="grid grid-cols-2 gap-4 max-w-[160px] mx-auto">
+                  <div className="aspect-[3/4] bg-white rounded-xl flex flex-col items-center justify-center font-black text-blue-600 shadow-md transform hover:scale-110 transition-transform">
+                    <span className="text-[10px] mb-1 opacity-60 tracking-tighter uppercase font-mono">Slot 1</span>
+                    <span className="text-2xl">1</span>
+                    <span className="text-[8px] text-zinc-400 mt-1 font-normal italic">Bottom: 2</span>
+                  </div>
+                  <div className="aspect-[3/4] bg-blue-500 rounded-xl flex flex-col items-center justify-center font-black text-white shadow-md transform hover:scale-110 transition-transform">
+                    <span className="text-[10px] mb-1 opacity-70 tracking-tighter uppercase font-mono">Slot 2</span>
+                    <span className="text-2xl">51</span>
+                    <span className="text-[8px] text-blue-200 mt-1 font-normal italic">Bottom: 52</span>
+                  </div>
+                  <div className="aspect-[3/4] bg-white rounded-xl flex flex-col items-center justify-center font-black text-blue-600 shadow-md border-t-4 border-blue-200 transform hover:scale-110 transition-transform">
+                    <span className="text-[10px] mb-1 opacity-60 tracking-tighter uppercase font-mono">Slot 1-2</span>
+                    <span className="text-2xl">2</span>
+                  </div>
+                  <div className="aspect-[3/4] bg-blue-500 rounded-xl flex flex-col items-center justify-center font-black text-white shadow-md border-t-4 border-blue-400 transform hover:scale-110 transition-transform">
+                    <span className="text-[10px] mb-1 opacity-70 tracking-tighter uppercase font-mono">Slot 2-2</span>
+                    <span className="text-2xl">52</span>
+                  </div>
+               </div>
+               <p className="text-center text-[11px] text-blue-100 font-bold mt-6 tracking-wide underline underline-offset-4 decoration-blue-400 bg-blue-800/30 py-2 rounded-full">재단 후 왼쪽 뭉치를 오른쪽 위에 올리면 순서 끝 ✅</p>
+            </div>
+          </div>
+        </div>
+
+        <hr className="border-zinc-100" />
+
+        {/* Pattern 5: Reverse Order (Reverse Output Flow) */}
+        <div className="space-y-6">
+          <div className="flex items-center gap-3">
+            <div className="bg-amber-600 text-white w-8 h-8 rounded-full flex items-center justify-center font-black shadow-md shadow-amber-100">5</div>
+            <h4 className="font-bold text-2xl text-zinc-900 tracking-tight">역순 배열 (Reverse Order)</h4>
+          </div>
+          <p className="text-zinc-600 font-medium leading-relaxed">
+            마지막 페이지부터 거꾸로 인쇄해야 하는 특수 상황의 해결사입니다. <br />
+            넘버링 마킹기(Inkjet) 작업이나, 후가공 장비의 급지 방식에 맞춰 100번부터 거꾸로 조판하여 작업 효율을 극대화합니다.
+          </p>
+          <div className="pt-2 bg-amber-50/50 p-8 rounded-[2.5rem] border border-amber-200/50 relative overflow-hidden">
+            <div className="absolute top-0 right-0 p-4 opacity-5 pointer-events-none">
+              <RefreshCw size={200} className="rotate-180" />
+            </div>
+            <div className="flex flex-wrap items-center gap-4 justify-center md:justify-start relative z-10">
+              <div className="w-14 h-20 bg-amber-600 text-white rounded-2xl flex flex-col items-center justify-center shadow-xl border-2 border-amber-400 transition-all hover:scale-110 hover:-rotate-3">
+                <span className="text-[8px] opacity-70 font-black uppercase">Last</span>
+                <span className="text-2xl font-black">100</span>
+              </div>
+              <ChevronRight className="text-amber-300 animate-pulse" size={16} />
+              <div className="w-14 h-20 bg-amber-500 text-white rounded-2xl flex flex-col items-center justify-center shadow-xl border-2 border-amber-400 transition-all hover:scale-110">
+                <span className="text-[8px] opacity-70 font-black">P99</span>
+                <span className="text-2xl font-black">99</span>
+              </div>
+              <ChevronRight className="text-amber-300" size={16} />
+              <div className="w-14 h-20 bg-amber-400 text-white rounded-2xl flex flex-col items-center justify-center shadow-xl border-2 border-amber-300 transition-all hover:scale-110">
+                <span className="text-[8px] opacity-70 font-black">P98</span>
+                <span className="text-2xl font-black">98</span>
+              </div>
+              <ChevronRight className="text-amber-300" size={16} />
+              <div className="w-14 h-20 bg-amber-300 text-white rounded-2xl flex flex-col items-center justify-center shadow-xl border-2 border-amber-200 transition-all hover:scale-110 hover:rotate-3">
+                <span className="text-[8px] opacity-70 font-black">P97</span>
+                <span className="text-2xl font-black">97</span>
+              </div>
+              <div className="h-10 w-px bg-amber-300 mx-2" />
+              <div className="w-10 h-10 bg-white rounded-full flex items-center justify-center font-black text-amber-600 text-xl shadow-lg border border-amber-100">1</div>
+              <span className="text-amber-800 text-xs font-black tracking-widest uppercase bg-amber-200/50 px-4 py-1.5 rounded-full shadow-inner ring-1 ring-amber-300">REVERSE MODE</span>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+  );
+
   const renderModeGuide = () => (
     <div className="space-y-8 text-zinc-800 pb-8">
       <div className="border-b pb-5">
@@ -798,6 +1068,30 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
           </p>
           <div className="mt-4 bg-zinc-50 border border-zinc-200 px-3 py-2 rounded-xl inline-block">
             <span className="text-sm text-zinc-500 font-bold">* 앞/뒤 면지 추가 가능</span>
+          </div>
+        </div>
+
+        <div className="border border-blue-100 p-7 rounded-3xl bg-white shadow-sm hover:shadow-md transition-shadow group">
+          <div className="bg-blue-50 w-12 h-12 rounded-2xl flex items-center justify-center mb-5 group-hover:bg-blue-100 transition-colors">
+            <ListOrdered className="text-blue-600" size={24} />
+          </div>
+          <h4 className="font-bold text-2xl mb-3 text-zinc-900 tracking-tight">순차 배열 (N-Up / VDP)</h4>
+          <p className="text-lg text-zinc-600 leading-relaxed font-medium">
+            여러 페이지의 문서(수료증, 티켓 등)를 정해진 순서대로 나란히 배치하는 모드입니다.
+            원본의 1, 2, 3, 4페이지가 시트 위에서 물 흐르듯 순서대로 조판됩니다.
+          </p>
+          <div className="mt-4 flex flex-col gap-2">
+            <div className="bg-blue-50 border border-blue-100 px-4 py-2 rounded-xl inline-block">
+              <span className="text-sm text-blue-700 font-bold leading-relaxed">
+                🚀 <strong className="text-blue-900">VDP 및 넘버링 최적화:</strong> 적재 순서(Stack) 및 역순 조판을 지원하여 재단 후 정렬 피로도를 최소화합니다.
+              </span>
+            </div>
+            <button 
+              onClick={() => setActiveTab('nup-logic')}
+              className="text-left text-sm text-blue-600 hover:text-blue-800 font-bold flex items-center gap-1 transition-colors"
+            >
+              상세 배열 시각화 가이드 보기 <ChevronRight size={14} />
+            </button>
           </div>
         </div>
 
@@ -983,11 +1277,11 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
     <div className="space-y-8 text-zinc-800 pb-8">
       <div className="border-b pb-5">
         <h3 className="text-3xl font-bold text-zinc-900 flex items-center tracking-tight">
-          <Layers className="mr-3 text-blue-500" size={32} /> PDF 병합 유틸리티
+          <Layers className="mr-3 text-blue-500" size={32} /> PDF 전문 유틸리티
         </h3>
         <p className="mt-3 text-lg text-zinc-600 font-medium leading-relaxed">
           여러 개의 PDF 파일을 하나로 합치거나, 페이지를 섞어서 새로운 문서를 만드는 독립적인 유틸리티입니다.<br />
-          상단 메뉴 바의 <strong className="bg-zinc-200 text-zinc-800 px-2 py-0.5 rounded text-sm mx-1 shadow-sm"><Layers size={14} className="inline mb-0.5" /> PDF 병합</strong> 버튼을 눌러 실행합니다.
+          상단 메뉴 바의 <strong className="bg-zinc-200 text-zinc-800 px-2 py-0.5 rounded text-sm mx-1 shadow-sm"><Layers size={14} className="inline mb-0.5" /> PDF 유틸</strong> 버튼을 눌러 실행합니다.
         </p>
       </div>
 
@@ -1982,6 +2276,7 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
       case 'preflight': return renderPreflightGuide();
       case 'smart-setting': return renderSmartSettingGuide();
       case 'mode': return renderModeGuide();
+      case 'nup-logic': return renderNUpLogic();
       case 'trim-bleed': return renderTrimBleedGuide();
       case 'ppt': return renderPptGuide();
       case 'pdf-merge': return renderPdfMergeGuide();

@@ -9,7 +9,7 @@ import { AlertTriangle, Unlock } from 'lucide-react';
 interface PreviewCanvasProps {
     jobSettings: JobSettings;
     uiState: UIState;
-    pageImageUrls: Record<number, { url: string; width: number; height: number; }>;
+    pageImageUrls: Record<string, { url: string; width: number; height: number; }>;
     isTrial?: boolean;
     rasterizedPages?: number[];
     onSheetNavigate: (direction: 'next' | 'prev') => void;
@@ -252,8 +252,11 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             const settings = { ...jobSettings, ...uiState, currentSheet: offsetSheet, totalPageCount: logicalTotalPages };
 
             const pageDimensions: Record<number, { width: number; height: number }> = {};
-            Object.entries(pageImageUrls).forEach(([pNum, info]) => {
-                pageDimensions[Number(pNum)] = { width: info.width, height: info.height };
+            Object.entries(pageImageUrls).forEach(([key, info]) => {
+                if (key.startsWith('p')) {
+                    const pNum = Number(key.substring(1));
+                    if (!isNaN(pNum)) pageDimensions[pNum] = { width: info.width, height: info.height };
+                }
             });
 
             const layout = generateSheetLayout(settings, pageDimensions);
@@ -319,7 +322,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                     if (twoPageLayout) {
                         twoPageLayout.slides.forEach((slide, sIdx) => {
                             const { sourcePage, box, clipBox } = slide;
-                            const pageInfo = pageImageUrls[sourcePage];
+                            const imgKey = slot.isBackDoc ? `back_p${sourcePage}` : `p${sourcePage}`;
+                            const pageInfo = pageImageUrls[imgKey];
                             const imgUrl = pageInfo?.url;
                             const slideClipId = `2p-${idx}-${sIdx}`;
                             s += `<clipPath id="${slideClipId}"><rect x="${clipBox?.x || box.x}" y="${clipBox?.y || box.y}" width="${clipBox?.width || box.width}" height="${clipBox?.height || box.height}" /></clipPath>`;
@@ -340,7 +344,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                             }
                         });
                     } else {
-                        const pageInfo = pageImageUrls[pageNumber];
+                        const imgKey = slot.isBackDoc ? `back_p${pageNumber}` : `p${pageNumber}`;
+                        const pageInfo = pageImageUrls[imgKey];
                         const imgUrl = pageInfo?.url;
                         if (imgUrl) {
                             const { x, y, width: imgW, height: imgH } = contentBox;
@@ -533,74 +538,83 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                 const off = cropMarkOffset, len = 3;
                 const bleedVal = bleed || 0;
                 const safeDist = (Math.max(bleedVal, off) * 2) + len + 1; // Match layout.ts
-                const bindingGutter = jobSettings.bindingGutter || 0;
-                const isSpreadMode = jobSettings.mode === ImpositionMode.SaddleStitch || jobSettings.mode === ImpositionMode.PerfectBinding;
-                const isCutStack = jobSettings.mode === ImpositionMode.CutAndStack;
-                const isInternalMode = isSpreadMode || isCutStack;
-
+                
                 slots.forEach((slot, idx) => {
                     const { x, y, width, height } = slot.trimBox;
-                    const c = (slot as any).colIndex ?? (idx % (jobSettings.autoFlow ? (slots.length / (jobSettings.rows || 1)) : jobSettings.cols));
-                    const isEven = c % 2 === 0;
-                    const isLeftPage = isEven && (c < (jobSettings.autoFlow ? (slots.length / (jobSettings.rows || 1)) : jobSettings.cols) - 1);
-                    const isRightPage = !isEven;
-
-                    // [NEW] 가로 재단선(Cross-bars) 정밀 클램핑 로직
-                    // 사용자 요청: 겹치는 부분(도련 내부 등)은 삭제하고, 겹치지 않는 부분만 남겨서 표시
-                    const totalCols = (jobSettings.autoFlow ? (slots.length / (jobSettings.rows || 1)) : jobSettings.cols);
-                    const effectiveGap = (jobSettings.bindingGutter || 0) + (((jobSettings.mode === ImpositionMode.PerfectBinding || jobSettings.mode === ImpositionMode.CutAndStack) && !jobSettings.rotatePage1) ? (jobSettings.shiftModeGap ?? 4) : 0);
+                    
+                    // [FIX] 주입된 위치 정보를 우선 사용 (추측 배제)
+                    const c = slot.colIndex ?? (idx % (jobSettings.cols || 1));
+                    const r = slot.rowIndex ?? Math.floor(idx / (jobSettings.cols || 1));
+                    const tCols = slot.totalCols ?? (jobSettings.cols || 1);
+                    const tRows = slot.totalRows ?? (jobSettings.rows || 1);
+                    
+                    const hGap = jobSettings.gutterHorizontal || 0;
+                    const vGap = jobSettings.gutterVertical || 0;
+                    const bindingGutter = jobSettings.bindingGutter || 0;
+                    
+                    // [REFINED] 모드별 유효 간격 계산
+                    const isNUpMode = jobSettings.mode === ImpositionMode.StepAndRepeat || jobSettings.mode === ImpositionMode.NUp || jobSettings.mode === ImpositionMode.CutAndStack;
+                    const effectiveHGap = isNUpMode ? hGap : bindingGutter;
+                    const effectiveVGap = isNUpMode ? vGap : 0;
                     
                     if (slot.cropMarkFlags.top) {
-                        s += `<line x1="${x}" y1="${y - off}" x2="${x}" y2="${y - off - len}"/>`;
-                        s += `<line x1="${x + width}" y1="${y - off}" x2="${x + width}" y2="${y - off - len}"/>`;
+                        const hasTopNeighbor = r > 0;
+                        const avail = hasTopNeighbor ? (effectiveVGap - (off * 2)) : len;
+                        if (avail > 0) {
+                            const actLen = Math.min(len, avail);
+                            s += `<line x1="${x}" y1="${y - off}" x2="${x}" y2="${y - off - actLen}"/>`;
+                            s += `<line x1="${x + width}" y1="${y - off}" x2="${x + width}" y2="${y - off - actLen}"/>`;
+                        }
                     }
                     if (slot.cropMarkFlags.bottom) {
-                        s += `<line x1="${x}" y1="${y + height + off}" x2="${x}" y2="${y + height + off + len}"/>`;
-                        s += `<line x1="${x + width}" y1="${y + height + off}" x2="${x + width}" y2="${y + height + off + len}"/>`;
+                        const hasBottomNeighbor = r < tRows - 1;
+                        const avail = hasBottomNeighbor ? (effectiveVGap - (off * 2)) : len;
+                        if (avail > 0) {
+                            const actLen = Math.min(len, avail);
+                            s += `<line x1="${x}" y1="${y + height + off}" x2="${x}" y2="${y + height + off + actLen}"/>`;
+                            s += `<line x1="${x + width}" y1="${y + height + off}" x2="${x + width}" y2="${y + height + off + actLen}"/>`;
+                        }
                     }
 
                     if (slot.cropMarkFlags.left) {
-                        const hasLeftNeighbor = isRightPage;
-                        let x1 = x - off;
-                        let x2 = x - off - len;
-                        if (hasLeftNeighbor) {
-                            // [REFINED] 중앙 선(Spine)을 경계로 클램핑 (Gap / 2)
-                            const boundary = x - (effectiveGap / 2);
-                            if (x1 > boundary) {
-                                x2 = Math.max(x2, boundary);
-                                if (x1 > x2) {
-                                    s += `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}"/>`;
-                                    s += `<line x1="${x1}" y1="${y + height}" x2="${x2}" y2="${y + height}"/>`;
-                                }
-                            }
-                        } else {
-                            s += `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}"/>`;
-                            s += `<line x1="${x1}" y1="${y + height}" x2="${x2}" y2="${y + height}"/>`;
+                        const hasLeftNeighbor = c > 0;
+                        const avail = hasLeftNeighbor ? (effectiveHGap - (off * 2)) : len;
+                        if (avail > 0) {
+                            const actLen = Math.min(len, avail);
+                            s += `<line x1="${x - off}" y1="${y}" x2="${x - off - actLen}" y2="${y}"/>`;
+                            s += `<line x1="${x - off}" y1="${y + height}" x2="${x - off - actLen}" y2="${y + height}"/>`;
                         }
                     }
                     if (slot.cropMarkFlags.right) {
-                        const hasRightNeighbor = isLeftPage;
-                        let x1 = x + width + off;
-                        let x2 = x + width + off + len;
-                        if (hasRightNeighbor) {
-                            // [REFINED] 중앙 선(Spine)을 경계로 클램핑 (Gap / 2)
-                            const boundary = x + width + (effectiveGap / 2);
-                            if (x1 < boundary) {
-                                x2 = Math.min(x2, boundary);
-                                if (x1 < x2) {
-                                    s += `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}"/>`;
-                                    s += `<line x1="${x1}" y1="${y + height}" x2="${x2}" y2="${y + height}"/>`;
-                                }
-                            }
-                        } else {
-                            s += `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}"/>`;
-                            s += `<line x1="${x1}" y1="${y + height}" x2="${x2}" y2="${y + height}"/>`;
+                        const hasRightNeighbor = c < tCols - 1;
+                        const avail = hasRightNeighbor ? (effectiveHGap - (off * 2)) : len;
+                        if (avail > 0) {
+                            const actLen = Math.min(len, avail);
+                            s += `<line x1="${x + width + off}" y1="${y}" x2="${x + width + off + actLen}" y2="${y}"/>`;
+                            s += `<line x1="${x + width + off}" y1="${y + height}" x2="${x + width + off + actLen}" y2="${y + height}"/>`;
                         }
                     }
                     
                     if (slot.centerMarkX != null) {
-                        s += `<line x1="${slot.centerMarkX}" y1="${slot.trimBox.y - off}" x2="${slot.centerMarkX}" y2="${slot.trimBox.y - off - len}"/>`;
-                        s += `<line x1="${slot.centerMarkX}" y1="${slot.trimBox.y + slot.trimBox.height + off}" x2="${slot.centerMarkX}" y2="${slot.trimBox.y + slot.trimBox.height + off + len}"/>`;
+                        const midX = slot.centerMarkX;
+                        // Top center
+                        if (slot.cropMarkFlags.top) {
+                            const hasTopNeighbor = r > 0;
+                            const avail = hasTopNeighbor ? (effectiveVGap - (off * 2)) : len;
+                            if (avail > 0) {
+                                const actLen = Math.min(len, avail);
+                                s += `<line x1="${midX}" y1="${y - off}" x2="${midX}" y2="${y - off - actLen}"/>`;
+                            }
+                        }
+                        // Bottom center
+                        if (slot.cropMarkFlags.bottom) {
+                            const hasBottomNeighbor = r < tRows - 1;
+                            const avail = hasBottomNeighbor ? (effectiveVGap - (off * 2)) : len;
+                            if (avail > 0) {
+                                const actLen = Math.min(len, avail);
+                                s += `<line x1="${midX}" y1="${y + height + off}" x2="${midX}" y2="${y + height + off + actLen}"/>`;
+                            }
+                        }
                     }
                 });
                 s += `</g>`;

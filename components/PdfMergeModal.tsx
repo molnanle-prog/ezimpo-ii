@@ -18,6 +18,13 @@ interface FileItem {
 }
 
 export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoad }) => {
+  const [activeTab, setActiveTab] = useState<'combine' | 'split' | 'edit'>('combine');
+  const [splitMode, setSplitMode] = useState<'horizontal' | 'vertical' | 'saddle'>('horizontal');
+  const [centerBleed, setCenterBleed] = useState(0);
+  const [targetPages, setTargetPages] = useState('');
+  const [insertCount, setInsertCount] = useState(1);
+  const [pageRange, setPageRange] = useState('');
+  
   const [files, setFiles] = useState<FileItem[]>([]);
   const [mode, setMode] = useState<MergeMode>('merge');
   const [isProcessing, setIsProcessing] = useState(false);
@@ -178,7 +185,13 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
           layoutMode,
           repeatMode,
           insertBlankPage,
-          blankPageCount
+          blankPageCount,
+          activeTab,
+          splitMode,
+          centerBleed,
+          pageRange,
+          targetPages,
+          insertCount
         };
 
         const result = await electronAPI.mergePdfsNative(options);
@@ -349,21 +362,24 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
       if (mode === 'merge') {
         for (let i = 0; i < files.length; i++) {
           setStatusMessage(`${files[i].file.name} 병합 중... (${i + 1}/${files.length})`);
-          const indices = loadedPdfs[i].getPageIndices();
+          const pageCount = loadedPdfs[i].getPageCount();
+          const targetIndices = new Set(
+            (pageRange || "").split(',').map(p => parseInt(p.trim()) - 1).filter(p => !isNaN(p))
+          );
+          const copied = copiedPagesMap[i];
+          const insertPositions = new Set(
+            (targetPages || "").split(',').map(p => parseInt(p.trim())).filter(p => !isNaN(p))
+          );
 
-          for (const idx of indices) {
-            processPage(i, idx);
-          }
-
-          // [Feature] Insert Blank Page
-          if (insertBlankPage && i < files.length - 1) {
-            const lastPageSize = copiedPagesMap[i][indices[indices.length - 1]].getSize();
-
-            if (layoutMode === 'default') {
-              for (let b = 0; b < blankPageCount; b++) mergedPdf.addPage([lastPageSize.width, lastPageSize.height]);
-            } else {
-              flushPendingPage();
-              for (let b = 0; b < blankPageCount; b++) mergedPdf.addPage([lastPageSize.width, lastPageSize.height]);
+          for (let j = 0; j < pageCount; j++) {
+            if (!pageRange || targetIndices.has(j)) {
+              processPage(i, j);
+            }
+            if (insertPositions.has(j + 1)) {
+              const pageSize = (copied[j] || copied[0]).getSize();
+              for (let b = 0; b < (insertCount || 0); b++) {
+                mergedPdf.addPage([pageSize.width, pageSize.height]);
+              }
             }
           }
 
@@ -462,7 +478,7 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
         <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800 bg-zinc-950">
           <div className="flex items-center space-x-2 text-zinc-100">
             <FilePlus className="text-blue-500" size={20} />
-            <h2 className="font-bold text-lg">PDF 병합 유틸리티</h2>
+            <h2 className="font-bold text-lg">PDF 전문 유틸리티 (PDF Utility)</h2>
           </div>
           <div className="flex items-center space-x-2">
             <button
@@ -482,153 +498,318 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
           </div>
         </div>
 
+        {/* Tab Navigation */}
+        <div className="flex bg-zinc-950 border-b border-zinc-800 p-1">
+          <button
+            onClick={() => setActiveTab('combine')}
+            className={`flex-1 flex items-center justify-center space-x-2 py-2.5 rounded-lg transition-all text-xs font-bold ${
+              activeTab === 'combine'
+                ? 'bg-blue-600/20 text-blue-400 ring-1 ring-blue-500/50'
+                : 'text-zinc-500 hover:text-zinc-300 hover:bg-zinc-900'
+            }`}
+          >
+            <PlusSquare size={16} />
+            <span>합치기</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('split')}
+            className={`flex-1 flex items-center justify-center space-x-2 py-2.5 rounded-lg transition-all text-xs font-bold ${
+              activeTab === 'split'
+                ? 'bg-orange-600/20 text-orange-400 ring-1 ring-orange-500/50'
+                : 'text-zinc-500 hover:text-zinc-300 hover:bg-zinc-900'
+            }`}
+          >
+            <Columns size={16} />
+            <span>나누기</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('edit')}
+            className={`flex-1 flex items-center justify-center space-x-2 py-2.5 rounded-lg transition-all text-xs font-bold ${
+              activeTab === 'edit'
+                ? 'bg-emerald-600/20 text-emerald-400 ring-1 ring-emerald-500/50'
+                : 'text-zinc-500 hover:text-zinc-300 hover:bg-zinc-900'
+            }`}
+          >
+            <Rows size={16} />
+            <span>추출/삭제/삽입</span>
+          </button>
+        </div>
+
         {/* Content */}
         <div className="flex-1 overflow-y-auto p-4 space-y-6">
 
-          {/* Mode Selection */}
-          <div className="grid grid-cols-3 gap-2">
-            <button
-              onClick={() => setMode('merge')}
-              className={`flex flex-col items-center justify-center p-3 rounded-lg border transition-all ${mode === 'merge'
-                ? 'bg-blue-600/20 border-blue-500 text-blue-400'
-                : 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:bg-zinc-700'
-                }`}
-            >
-              <ArrowRight size={24} className="mb-2" />
-              <span className="text-xs font-bold">단순 병합</span>
-              <span className="text-[10px] opacity-60 mt-1">순서대로 연결</span>
-            </button>
+          {/* Tab Specific Content */}
+          {activeTab === 'combine' && (
+            <div className="space-y-6 animate-in fade-in slide-in-from-top-2 duration-300">
+              {/* Mode Selection */}
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  onClick={() => setMode('merge')}
+                  className={`flex flex-col items-center justify-center p-3 rounded-lg border transition-all ${mode === 'merge'
+                    ? 'bg-blue-600/20 border-blue-500 text-blue-400'
+                    : 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:bg-zinc-700'
+                    }`}
+                >
+                  <ArrowRight size={24} className="mb-2" />
+                  <span className="text-xs font-bold">단순 병합</span>
+                  <span className="text-[10px] opacity-60 mt-1">순서대로 연결</span>
+                </button>
 
-            <button
-              onClick={() => setMode('interleave')}
-              className={`flex flex-col items-center justify-center p-3 rounded-lg border transition-all ${mode === 'interleave'
-                ? 'bg-purple-600/20 border-purple-500 text-purple-400'
-                : 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:bg-zinc-700'
-                }`}
-            >
-              <Shuffle size={24} className="mb-2" />
-              <span className="text-xs font-bold">교차 병합</span>
-              <span className="text-[10px] opacity-60 mt-1">페이지 섞기 (앞/뒤)</span>
-            </button>
+                <button
+                  onClick={() => setMode('interleave')}
+                  className={`flex flex-col items-center justify-center p-3 rounded-lg border transition-all ${mode === 'interleave'
+                    ? 'bg-purple-600/20 border-purple-500 text-purple-400'
+                    : 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:bg-zinc-700'
+                    }`}
+                >
+                  <Shuffle size={24} className="mb-2" />
+                  <span className="text-xs font-bold">교차 병합</span>
+                  <span className="text-[10px] opacity-60 mt-1">페이지 섞기 (앞/뒤)</span>
+                </button>
 
-            <button
-              onClick={() => setMode('reverse')}
-              className={`flex flex-col items-center justify-center p-3 rounded-lg border transition-all ${mode === 'reverse'
-                ? 'bg-orange-600/20 border-orange-500 text-orange-400'
-                : 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:bg-zinc-700'
-                }`}
-            >
-              <RotateCw size={24} className="mb-2" />
-              <span className="text-xs font-bold">역순 병합</span>
-              <span className="text-[10px] opacity-60 mt-1">페이지 순서 반전</span>
-            </button>
-          </div>
+                <button
+                  onClick={() => setMode('reverse')}
+                  className={`flex flex-col items-center justify-center p-3 rounded-lg border transition-all ${mode === 'reverse'
+                    ? 'bg-orange-600/20 border-orange-500 text-orange-400'
+                    : 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:bg-zinc-700'
+                    }`}
+                >
+                  <RotateCw size={24} className="mb-2" />
+                  <span className="text-xs font-bold">역순 병합</span>
+                  <span className="text-[11px] opacity-60 mt-1">페이지 순서 반전</span>
+                </button>
+              </div>
 
-          {/* Layout Selection */}
-          <div className="grid grid-cols-3 gap-2">
-            <button
-              onClick={() => setLayoutMode('default')}
-              className={`flex flex-col items-center justify-center p-3 rounded-lg border transition-all ${layoutMode === 'default'
-                ? 'bg-zinc-600/20 border-zinc-400 text-zinc-200'
-                : 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:bg-zinc-700'
-                }`}
-            >
-              <FileText size={24} className="mb-2" />
-              <span className="text-xs font-bold">기본 (페이지 유지)</span>
-              <span className="text-[10px] opacity-60 mt-1">1페이지 = 1페이지</span>
-            </button>
+              {/* Layout Selection */}
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  onClick={() => setLayoutMode('default')}
+                  className={`flex flex-col items-center justify-center p-3 rounded-lg border transition-all ${layoutMode === 'default'
+                    ? 'bg-zinc-600/20 border-zinc-400 text-zinc-200'
+                    : 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:bg-zinc-700'
+                    }`}
+                >
+                  <FileText size={24} className="mb-2" />
+                  <span className="text-xs font-bold">기본 (페이지 유지)</span>
+                  <span className="text-[11px] opacity-60 mt-1">1페이지 = 1페이지</span>
+                </button>
 
-            <button
-              onClick={() => setLayoutMode('horizontal')}
-              className={`flex flex-col items-center justify-center p-3 rounded-lg border transition-all ${layoutMode === 'horizontal'
-                ? 'bg-teal-600/20 border-teal-500 text-teal-400'
-                : 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:bg-zinc-700'
-                }`}
-            >
-              <Columns size={24} className="mb-2" />
-              <span className="text-xs font-bold">좌우 합치기 (2in1)</span>
-              <span className="text-[10px] opacity-60 mt-1">2페이지를 가로로 배치</span>
-            </button>
+                <button
+                  onClick={() => setLayoutMode('horizontal')}
+                  className={`flex flex-col items-center justify-center p-3 rounded-lg border transition-all ${layoutMode === 'horizontal'
+                    ? 'bg-teal-600/20 border-teal-500 text-teal-400'
+                    : 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:bg-zinc-700'
+                    }`}
+                >
+                  <Columns size={24} className="mb-2" />
+                  <span className="text-xs font-bold">좌우 합치기 (2in1)</span>
+                  <span className="text-[11px] opacity-60 mt-1">2페이지를 가로로 배치</span>
+                </button>
 
-            <button
-              onClick={() => setLayoutMode('vertical')}
-              className={`flex flex-col items-center justify-center p-3 rounded-lg border transition-all ${layoutMode === 'vertical'
-                ? 'bg-indigo-600/20 border-indigo-500 text-indigo-400'
-                : 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:bg-zinc-700'
-                }`}
-            >
-              <Rows size={24} className="mb-2" />
-              <span className="text-xs font-bold">상하 합치기 (2in1)</span>
-              <span className="text-[10px] opacity-60 mt-1">2페이지를 세로로 배치</span>
-            </button>
-          </div>
+                <button
+                  onClick={() => setLayoutMode('vertical')}
+                  className={`flex flex-col items-center justify-center p-3 rounded-lg border transition-all ${layoutMode === 'vertical'
+                    ? 'bg-indigo-600/20 border-indigo-500 text-indigo-400'
+                    : 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:bg-zinc-700'
+                    }`}
+                >
+                  <Rows size={24} className="mb-2" />
+                  <span className="text-xs font-bold">상하 합치기 (2in1)</span>
+                  <span className="text-[11px] opacity-60 mt-1">2페이지를 세로로 배치</span>
+                </button>
+              </div>
 
-          {/* Options based on Mode */}
-          {mode === 'interleave' && (
-            <div className="bg-purple-900/20 border border-purple-500/30 rounded px-3 py-2">
-              <div className="text-xs text-zinc-400 mb-2 font-bold">반복 옵션 (1페이지 파일 반복)</div>
-              <div className="flex items-center space-x-4">
-                <label className="flex items-center space-x-2 cursor-pointer">
-                  <input
-                    type="radio"
-                    name="repeatMode"
-                    checked={repeatMode === 'none'}
-                    onChange={() => setRepeatMode('none')}
-                    className="text-purple-500 focus:ring-purple-500 bg-zinc-800 border-zinc-600"
-                  />
-                  <span className="text-xs text-zinc-300">반복 없음</span>
-                </label>
-                <label className="flex items-center space-x-2 cursor-pointer">
-                  <input
-                    type="radio"
-                    name="repeatMode"
-                    checked={repeatMode === 'front'}
-                    onChange={() => setRepeatMode('front')}
-                    className="text-purple-500 focus:ring-purple-500 bg-zinc-800 border-zinc-600"
-                  />
-                  <span className="text-xs text-zinc-300">앞면(첫파일) 반복</span>
-                </label>
-                <label className="flex items-center space-x-2 cursor-pointer">
-                  <input
-                    type="radio"
-                    name="repeatMode"
-                    checked={repeatMode === 'back'}
-                    onChange={() => setRepeatMode('back')}
-                    className="text-purple-500 focus:ring-purple-500 bg-zinc-800 border-zinc-600"
-                  />
-                  <span className="text-xs text-zinc-300">뒷면(두번째) 반복</span>
-                </label>
+              {/* Options based on Mode */}
+              {mode === 'interleave' && (
+                <div className="bg-purple-900/20 border border-purple-500/30 rounded px-3 py-2">
+                  <div className="text-xs text-zinc-400 mb-2 font-bold">반복 옵션 (1페이지 파일 반복)</div>
+                  <div className="flex items-center space-x-4">
+                    <label className="flex items-center space-x-2 cursor-pointer">
+                      <input
+                        type="radio"
+                        name="repeatMode"
+                        checked={repeatMode === 'none'}
+                        onChange={() => setRepeatMode('none')}
+                        className="text-purple-500"
+                      />
+                      <span className="text-xs text-zinc-300">반복 없음</span>
+                    </label>
+                    <label className="flex items-center space-x-2 cursor-pointer">
+                      <input
+                        type="radio"
+                        name="repeatMode"
+                        checked={repeatMode === 'front'}
+                        onChange={() => setRepeatMode('front')}
+                        className="text-purple-500"
+                      />
+                      <span className="text-xs text-zinc-300">앞면 반복</span>
+                    </label>
+                    <label className="flex items-center space-x-2 cursor-pointer">
+                      <input
+                        type="radio"
+                        name="repeatMode"
+                        checked={repeatMode === 'back'}
+                        onChange={() => setRepeatMode('back')}
+                        className="text-purple-500"
+                      />
+                      <span className="text-xs text-zinc-300">뒷면 반복</span>
+                    </label>
+                  </div>
+                </div>
+              )}
+
+              {mode === 'merge' && (
+                <div className="bg-blue-900/20 border border-blue-500/30 rounded px-3 py-2 flex items-center space-x-4">
+                  <div className="flex items-center space-x-2">
+                    <input
+                      type="checkbox"
+                      id="insertBlank"
+                      checked={insertBlankPage}
+                      onChange={(e) => setInsertBlankPage(e.target.checked)}
+                      className="rounded bg-zinc-800 border-zinc-600 text-blue-500"
+                    />
+                    <label htmlFor="insertBlank" className="text-xs text-zinc-300 cursor-pointer select-none">
+                      간지 삽입 (파일 사이)
+                    </label>
+                  </div>
+                  {insertBlankPage && (
+                    <div className="flex items-center space-x-2">
+                      <input
+                        type="number"
+                        min="1"
+                        value={blankPageCount}
+                        onChange={(e) => setBlankPageCount(parseInt(e.target.value) || 1)}
+                        className="w-12 bg-zinc-800 border border-zinc-600 rounded px-1 py-0.5 text-xs text-center"
+                      />
+                      <span className="text-xs text-zinc-500">장</span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {activeTab === 'split' && (
+            <div className="space-y-6 animate-in fade-in slide-in-from-top-2 duration-300">
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  onClick={() => setSplitMode('horizontal')}
+                  className={`flex flex-col items-center justify-center p-3 rounded-lg border transition-all ${splitMode === 'horizontal'
+                    ? 'bg-orange-600/20 border-orange-500 text-orange-400'
+                    : 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:bg-zinc-700'
+                    }`}
+                >
+                  <Columns size={24} className="mb-2" />
+                  <span className="text-xs font-bold">좌우 나누기</span>
+                  <span className="text-[11px] opacity-60 mt-1">중앙 수직 분할</span>
+                </button>
+
+                <button
+                  onClick={() => setSplitMode('vertical')}
+                  className={`flex flex-col items-center justify-center p-3 rounded-lg border transition-all ${splitMode === 'vertical'
+                    ? 'bg-orange-600/20 border-orange-500 text-orange-400'
+                    : 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:bg-zinc-700'
+                    }`}
+                >
+                  <Rows size={24} className="mb-2" />
+                  <span className="text-xs font-bold">상하 나누기</span>
+                  <span className="text-[11px] opacity-60 mt-1">중앙 수평 분할</span>
+                </button>
+
+                <button
+                  onClick={() => setSplitMode('saddle')}
+                  className={`flex flex-col items-center justify-center p-3 rounded-lg border transition-all ${splitMode === 'saddle'
+                    ? 'bg-orange-600/20 border-orange-500 text-orange-400'
+                    : 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:bg-zinc-700'
+                    }`}
+                >
+                  <Shuffle size={24} className="mb-2" />
+                  <span className="text-xs font-bold">중철 해체</span>
+                  <span className="text-[11px] opacity-60 mt-1">1, 2, 3... 순서 재구성</span>
+                </button>
+              </div>
+
+              {/* Center Bleed Option (Available for All Split Modes) */}
+              {(splitMode === 'horizontal' || splitMode === 'vertical' || splitMode === 'saddle') && (
+                <div className="bg-orange-900/20 border border-orange-500/30 rounded px-3 py-2 flex items-center justify-between">
+                  <div className="flex items-center space-x-2">
+                    <div className="w-2 h-2 bg-orange-500 rounded-full animate-pulse shadow-glow shadow-orange-500/50"></div>
+                    <span className="text-xs text-orange-200 font-bold">중앙 중첩 도련 (이미지 연속성 보정)</span>
+                  </div>
+                  <div className="flex items-center space-x-2">
+                    <input
+                      type="number"
+                      min="0"
+                      max="10"
+                      step="0.1"
+                      value={centerBleed}
+                      onChange={(e) => setCenterBleed(parseFloat(e.target.value) || 0)}
+                      className="w-16 bg-zinc-800 border border-zinc-600 rounded px-2 py-1 text-xs text-white text-center focus:outline-none focus:border-orange-500"
+                    />
+                    <span className="text-[11px] text-zinc-500 font-bold uppercase">mm</span>
+                  </div>
+                </div>
+              )}
+
+              <div className="bg-orange-900/10 border border-orange-500/20 rounded-lg p-4">
+                <p className="text-[11px] text-orange-300 leading-relaxed">
+                  {splitMode === 'saddle' 
+                    ? "※ 중철 조판된 페이지 순서를 분석하여 다시 낱장 순서로 되돌립니다. 가로나누기 작업이 자동으로 포함되며, 중앙 중첩 도련을 설정할 수 있습니다."
+                    : "※ 나누기 기능은 2in1으로 합쳐진 페이지를 다시 낱장으로 분리할 때 사용합니다. 정확한 중앙선을 기준으로 잘리며, 중첩 도련을 설정하면 중앙에서 지정한 만큼 겹치게 잘립니다."}
+                </p>
               </div>
             </div>
           )}
 
-          {mode === 'merge' && (
-            <div className="bg-blue-900/20 border border-blue-500/30 rounded px-3 py-2 flex items-center space-x-4">
-              <div className="flex items-center space-x-2">
-                <input
-                  type="checkbox"
-                  id="insertBlank"
-                  checked={insertBlankPage}
-                  onChange={(e) => setInsertBlankPage(e.target.checked)}
-                  className="rounded bg-zinc-800 border-zinc-600 text-blue-500 focus:ring-blue-500"
-                />
-                <label htmlFor="insertBlank" className="text-xs text-zinc-300 cursor-pointer select-none">
-                  <span className="font-bold text-blue-400">간지 삽입</span> (파일 사이)
-                </label>
-              </div>
+          {activeTab === 'edit' && (
+            <div className="space-y-6 animate-in fade-in slide-in-from-top-2 duration-300">
+              <div className="grid grid-cols-2 gap-4">
+                <div className="bg-zinc-800/50 border border-zinc-700 rounded-xl p-4 space-y-3">
+                  <div className="flex items-center space-x-2 text-emerald-400 font-bold text-xs">
+                    <FileText size={14} />
+                    <span>페이지 추출 / 삭제</span>
+                  </div>
+                  <div className="mt-2">
+                    <textarea
+                      placeholder="예: 1-5, 10, 15-20"
+                      value={pageRange}
+                      onChange={(e) => setPageRange(e.target.value)}
+                      rows={6}
+                      className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-emerald-500/50 resize-none transition-all"
+                    />
+                  </div>
+                  <p className="text-xs text-zinc-500 leading-tight">지정한 페이지 범위만 추출하거나 삭제합니다.</p>
+                </div>
 
-              <div className={`flex items-center space-x-2 transition-opacity duration-200 ${insertBlankPage ? 'opacity-100' : 'opacity-40 pointer-events-none'}`}>
-                <span className="text-xs text-zinc-400">삽입할 페이지 수:</span>
-                <input
-                  type="number"
-                  min="1"
-                  max="100"
-                  value={blankPageCount}
-                  disabled={!insertBlankPage}
-                  onChange={(e) => setBlankPageCount(Math.max(1, parseInt(e.target.value) || 1))}
-                  className="w-16 bg-zinc-800 border border-zinc-600 rounded px-2 py-1 text-xs text-white text-center focus:outline-none focus:border-blue-500 disabled:opacity-50"
-                />
-                <span className="text-xs text-zinc-500">페이지</span>
+                <div className="bg-zinc-800/50 border border-zinc-700 rounded-xl p-4 space-y-3">
+                  <div className="flex items-center space-x-2 text-emerald-400 font-bold text-xs">
+                    <PlusSquare size={14} />
+                    <span>빈 페이지 삽입</span>
+                  </div>
+                  <div className="flex flex-col space-y-3">
+                    <div className="flex items-center space-x-3">
+                      <span className="text-xs text-zinc-400 font-medium">삽입 장수</span>
+                      <input
+                        type="number"
+                        min="1"
+                        value={insertCount}
+                        onChange={(e) => setInsertCount(parseInt(e.target.value) || 1)}
+                        className="w-16 bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-xs text-emerald-400 font-bold focus:outline-none focus:border-emerald-500 text-center"
+                      />
+                    </div>
+                    <div className="flex flex-col space-y-1.5">
+                      <span className="text-xs text-zinc-400 font-medium">삽입 위치 (페이지 뒤, 예: 1, 3, 5)</span>
+                      <textarea
+                        placeholder="예: 1, 3, 5"
+                        value={targetPages}
+                        onChange={(e) => setTargetPages(e.target.value)}
+                        rows={5}
+                        className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-2 py-1 text-xs text-white focus:outline-none focus:ring-1 focus:ring-emerald-500/50 resize-none transition-all"
+                      />
+                    </div>
+                  </div>
+                  <p className="text-xs text-zinc-500 leading-tight">지정한 페이지 뒤에 빈 페이지를 삽입합니다.</p>
+                </div>
               </div>
             </div>
           )}

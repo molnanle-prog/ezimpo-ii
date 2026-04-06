@@ -21,16 +21,15 @@ export const calculateCropMarkFlags = (
     const { rows, cols, mode, cropMarkOffset, markLen, neighbors, fullBleedMode } = context;
     const isSpreadMode = mode === ImpositionMode.SaddleStitch || mode === ImpositionMode.PerfectBinding;
     
-    // [UNIVERSAL SAFETY THRESHOLD]
-    // 재단선이 이웃 판형의 인쇄 영역(Trim Box) 안으로 파고드는 것을 방지하기 위한 임계값.
-    // 오프셋 + 재단선 길이보다 간격이 좁으면 표시하지 않습니다.
-    const threshold = cropMarkOffset + markLen + 0.5; // 0.5mm 안전 마진
-
-    // 1. 기본 노출 여부 (에지(Edge)이거나 간격이 충분할 때만 노출)
-    let sT = r === 0 || (neighbors.distTop !== null && neighbors.distTop > threshold);
-    let sB = r === rows - 1 || (neighbors.distBottom !== null && neighbors.distBottom > threshold);
-    let sL = c === 0 || (neighbors.distLeft !== null && neighbors.distLeft > threshold);
-    let sR = c === cols - 1 || (neighbors.distRight !== null && neighbors.distRight > threshold);
+    // [EZIMPO STANDARD] 더블 오프셋 보호 (Double-Offset Safety)
+    // 렌더링 단계뿐만 아니라 데이터 레벨(Flags)에서도 침범 구역은 비활성화합니다.
+    const safeZone = 0.05; // 최소 0.05mm 여유
+    
+    // 인접 판형이 있는 경우, 가용 공간(Gutter - Offset * 2)이 안전 존보다 커야 표시함
+    let sT = r === 0 || (neighbors.distTop !== null && neighbors.distTop - (cropMarkOffset * 2) > safeZone);
+    let sB = r === rows - 1 || (neighbors.distBottom !== null && neighbors.distBottom - (cropMarkOffset * 2) > safeZone);
+    let sL = c === 0 || (neighbors.distLeft !== null && neighbors.distLeft - (cropMarkOffset * 2) > safeZone);
+    let sR = c === cols - 1 || (neighbors.distRight !== null && neighbors.distRight - (cropMarkOffset * 2) > safeZone);
 
     // 2. [모드별 특수 예외 처리 - 제본 접합부]
     if (isSpreadMode) {

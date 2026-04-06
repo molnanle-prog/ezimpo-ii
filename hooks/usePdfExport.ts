@@ -92,6 +92,27 @@ export const usePdfExport = (
                 page.cleanup();
             }
             pdfDocjs.destroy();
+            
+            // [Dual-Doc Analysis] 뒷면 파일 분석
+            const backPageDimensions = new Map<number, { width: number; height: number }>();
+            if (isElectron && job.backFilePath) {
+                try {
+                    const backPdfDataSource = { url: `file:///${job.backFilePath.replace(/\\/g, '/')}` };
+                    const backPdfDocjs = await pdfjsLib.getDocument(backPdfDataSource).promise;
+                    for (let i = 1; i <= backPdfDocjs.numPages; i++) {
+                        const page = await backPdfDocjs.getPage(i);
+                        const vp = page.getViewport({ scale: 1 });
+                        backPageDimensions.set(i, { 
+                            width: Math.round(vp.width * 25.4 / 72), 
+                            height: Math.round(vp.height * 25.4 / 72) 
+                        });
+                        page.cleanup();
+                    }
+                    backPdfDocjs.destroy();
+                } catch (be) {
+                    console.error("Back file analysis failed:", be);
+                }
+            }
 
             const logicalTotalPages = job.twoPageLayoutMode ? Math.ceil(job.sourcePageCount / 2) : job.sourcePageCount;
             const calculatedTotalSheets = calculateTotalSheets({ ...job, blankPageConfig: { enabled: false, frontCount: 0, backCount: 0 } }, job.sourcePageCount);
@@ -117,6 +138,8 @@ export const usePdfExport = (
                 // pageDimensions(mm 단위)를 전달하여 혼합 크기 문서의 자동 회전이 정확하게 계산되도록 함
                 const mmPageDimensions: Record<number, { width: number; height: number }> = {};
                 pageDimensions.forEach((dim, pNum) => { mmPageDimensions[pNum] = dim; });
+                // [IMP] 뒷면 문서의 차원도 앞면과 겹치지 않는 가상 번호나 명시적 구분이 필요할 수 있으나,
+                // 현재 generateSheetLayout은 pNum을 키로 사용하므로, 뒷면용 차원 전달은 엔진 내부 로직에 맡기거나 별도 처리
 
                 allLayouts.push(generateSheetLayout(
                     { ...job, ...ui, currentSheet: currentSheetIndex, totalPageCount: logicalTotalPages },
@@ -262,11 +285,30 @@ export const usePdfExport = (
                                 width: visualW,
                                 height: visualH,
                                 // [RESTORED] 프론트엔드에서 계산된 실제 증폭률(Scale Ratio)을 전달
-                                // 이전처럼 1.0으로 고정하면 C# 엔진이 Bounding Box를 무시하고 원본 고유 사이즈로 줄이는 문제 발생
                                 scaleX: slot.scaleX,
                                 scaleY: slot.scaleY,
                                 keepRatio: true,
-                                stampItems: slot.stampItems // [NEW] Unified stamps for engine
+                                isBackDoc: slot.isBackDoc,
+                                IsBackDoc: slot.isBackDoc, // 엔진 호환성용
+
+                                // [COMPATIBILITY] C# 엔진용 재단선 플래그 (PascalCase)
+                                CropMarkFlags: {
+                                    Top: slot.cropMarkFlags.top,
+                                    Bottom: slot.cropMarkFlags.bottom,
+                                    Left: slot.cropMarkFlags.left,
+                                    Right: slot.cropMarkFlags.right
+                                },
+                                // [DOUBLE-GUARD] 개별 플래그 주입
+                                ShowTop: slot.cropMarkFlags.top,
+                                ShowBottom: slot.cropMarkFlags.bottom,
+                                ShowLeft: slot.cropMarkFlags.left,
+                                ShowRight: slot.cropMarkFlags.right,
+                                
+                                // [FOLD-MARK SAFETY] 플래그가 꺼진 경우 중앙 표식도 제거하여 침범 방지
+                                centerMarkX: (slot.cropMarkFlags.top || slot.cropMarkFlags.bottom) ? slot.centerMarkX : null,
+                                CenterMarkX: (slot.cropMarkFlags.top || slot.cropMarkFlags.bottom) ? slot.centerMarkX : null,
+                                
+                                stampItems: slot.stampItems
                             };
                         })
                     }));
@@ -277,6 +319,7 @@ export const usePdfExport = (
                         chunkIndex: b,
                         layouts: batchLayouts,
                         originalFilePath: sourcePath,
+                        backFilePath: job.backFilePath, // [NEW] 뒷면 소스 경로 추가
                         originalFileName: originalFile.name,
                         assets: { fonts: fontAssets },
                         settings: finalExportSettings,

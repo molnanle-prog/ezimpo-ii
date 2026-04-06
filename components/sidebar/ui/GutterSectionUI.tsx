@@ -136,26 +136,26 @@ export const GutterSectionUI: React.FC<GutterSectionUIProps> = ({ settings, disp
                                 <label className="w-16 text-[clamp(8px,1vh,10px)] font-bold border-r border-zinc-700/50 h-full flex items-center justify-center bg-blue-900/10 text-zinc-400 whitespace-nowrap">좌우 (X)</label>
                                 <div className="relative flex-1 h-full">
                                     <DebouncedNumberInput
-                                        className="w-full h-full px-1 text-[clamp(11px,1.3vh,15px)] font-bold bg-transparent text-white outline-none text-center"
+                                        className="w-full h-full px-1 pr-9 text-[clamp(11px,1.3vh,15px)] font-bold bg-transparent text-white outline-none text-center"
                                         value={settings.gutterHorizontal}
                                         onChange={(val) => onSettingChange('gutterHorizontal', val)}
                                         disabled={isGutterDisabled}
                                         debounceTimeout={300}
                                     />
-                                    <span className="absolute right-0.5 top-1/2 -translate-y-1/2 text-[10px] text-zinc-600 font-bold pointer-events-none">mm</span>
+                                    <span className="absolute right-4 top-1/2 -translate-y-1/2 text-[10px] text-zinc-600 font-bold pointer-events-none">mm</span>
                                 </div>
                             </div>
                             <div className={`flex items-center bg-zinc-900/50 border border-blue-700/50 rounded-md h-[clamp(20px,2.8vh,30px)] overflow-hidden shadow-[0_0_10px_rgba(59,130,246,0.1)] transition-all ${settings.mode === ImpositionMode.SaddleStitch ? 'opacity-40' : ''}`}>
                                 <label className="w-16 text-[clamp(8px,1vh,10px)] font-bold border-r border-zinc-700/50 h-full flex items-center justify-center bg-blue-900/10 text-zinc-400 whitespace-nowrap">상하 (Y)</label>
                                 <div className="relative flex-1 h-full">
                                     <DebouncedNumberInput
-                                        className="w-full h-full px-1 text-[clamp(11px,1.3vh,15px)] font-bold bg-transparent text-white outline-none text-center"
+                                        className="w-full h-full px-1 pr-9 text-[clamp(11px,1.3vh,15px)] font-bold bg-transparent text-white outline-none text-center"
                                         value={settings.gutterVertical}
                                         onChange={(val) => onSettingChange('gutterVertical', val)}
                                         disabled={settings.mode === ImpositionMode.SaddleStitch}
                                         debounceTimeout={300}
                                     />
-                                    <span className="absolute right-0.5 top-1/2 -translate-y-1/2 text-[10px] text-zinc-600 font-bold pointer-events-none">mm</span>
+                                    <span className="absolute right-4 top-1/2 -translate-y-1/2 text-[10px] text-zinc-600 font-bold pointer-events-none">mm</span>
                                 </div>
                             </div>
                         </div>

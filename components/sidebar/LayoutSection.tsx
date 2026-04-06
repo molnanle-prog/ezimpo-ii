@@ -1,10 +1,9 @@
-
 import React from 'react';
 import { useSettings } from '../../state/AppContext';
 import { JobSettings, ImpositionMode, JobSettingField } from '../../types';
 import { LayoutSectionUI } from './ui/LayoutSectionUI';
 
-export const LayoutSection: React.FC = React.memo(() => {
+export const LayoutSection: React.FC<{ onBackFileLoad?: (file: File) => void }> = React.memo(({ onBackFileLoad }) => {
   const { state: { job }, dispatch } = useSettings();
 
   const handleChange = (field: JobSettingField, value: any) => {
@@ -27,6 +26,7 @@ export const LayoutSection: React.FC = React.memo(() => {
         isNumberingDoubleActive={isNumberingDoubleActive}
         canDoSRDoubleSided={canDoSRDoubleSided}
         onSettingChange={handleChange}
+        onBackFileLoad={onBackFileLoad}
     />
   );
 });

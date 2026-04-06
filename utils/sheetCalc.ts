@@ -22,8 +22,11 @@ export const calculateTotalSheets = (settings: JobSettings, pageCount: number): 
             // [N-Up Logic]
             // 단면: 페이지들을 순서대로 채움. (Total / ItemsPerSheet)
             // 양면: 페이지들을 앞/뒤로 채움. (Total / (ItemsPerSheet * 2))
-            const pagesPerSheet = settings.doubleSided ? itemsPerSheet * 2 : itemsPerSheet;
+            // 단, 뒷면이 반복되거나 별도 파일인 경우 1개 물리 시트는 앞면 슬롯만큼의 고유 페이지(F)만 소모함.
+            const isDualDoc = !!settings.backFilePath || !!settings.repeatBackPage;
+            const pagesPerSheet = (settings.doubleSided && !isDualDoc) ? itemsPerSheet * 2 : itemsPerSheet;
             contentSheets = Math.ceil(logicalTotalPages / pagesPerSheet);
+            if (settings.doubleSided) contentSheets *= 2; // [FIX] 내비게이션을 위해 면(Surface) 단위로 전환
 
         } else if (settings.mode === ImpositionMode.SaddleStitch) {
             const paddedPages = Math.ceil(logicalTotalPages / 4) * 4;
@@ -49,7 +52,10 @@ export const calculateTotalSheets = (settings: JobSettings, pageCount: number): 
                 const totalLeaves = Math.ceil(paddedTotal / (itemsPerSheet * 2));
                 contentSheets = totalLeaves * 2;
             } else {
-                contentSheets = Math.ceil(paddedTotal / itemsPerSheet);
+                const isDualDoc = !!settings.backFilePath || !!settings.repeatBackPage;
+                const pagesPerSheet = (settings.doubleSided && !isDualDoc) ? itemsPerSheet * 2 : itemsPerSheet;
+                contentSheets = Math.ceil(paddedTotal / pagesPerSheet);
+                if (settings.doubleSided) contentSheets *= 2; // [FIX]
             }
         } else {
             if (settings.doubleSided && settings.mode !== ImpositionMode.PerfectBinding) {

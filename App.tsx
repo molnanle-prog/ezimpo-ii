@@ -255,7 +255,7 @@ const AppContent: React.FC = () => {
     flattenProgress, // Added
     setFlattenProgress, // Added
     isProcessing: isPdfProcessing, statusMessage: pdfStatus,
-    handleFileLoad, handleReset, handleForceRescue, tempPath, // handleDeepFix removed
+    handleFileLoad, handleBackFileLoad, handleReset, handleForceRescue, tempPath, // handleDeepFix removed
     passwordRequest, respondToPasswordRequest,
     rescueRequest, respondToRescueRequest
   } = usePdfManager();
@@ -392,6 +392,7 @@ const AppContent: React.FC = () => {
     <div className="flex h-screen w-screen bg-zinc-950 overflow-hidden">
       <Sidebar
         onFileLoad={handleFileLoad}
+        onBackFileLoad={handleBackFileLoad}
         onReset={() => {
           handleReset();
           preflight.resetResults();

@@ -145,6 +145,12 @@ export interface JobSettings {
   preTwoPageTrimHeight?: number;
   fileName?: string; // [NEW] 스마트 학습을 위한 파일명 저장
   filePath?: string; // [NEW] 실제 PDF 엔진에서 사용할 파일 경로 (교체 시 유지 목적)
+  // [NEW] Dual-Doc (Separate Front/Back) Support
+  backFilePath?: string;
+  backFileName?: string;
+  backSourcePageCount?: number;
+  backOriginalSize?: { width: number; height: number };
+  repeatBackPage?: boolean; // [NEW] 뒷면 한 장을 모든 앞면에 반복할지 여부
 }
 
 export interface ExportSettings {
@@ -178,7 +184,8 @@ export type StorableJobSettings = Pick<JobSettings,
   'bleed' | 'cropMarkOffset' | 'gutterHorizontal' | 'gutterVertical' | 'bindingGutter' | 'fullBleedMode' | 'creepMargin' | 'creepPaperWeight' |
   'rotatePage1' | 'doubleSided' | 'shiftModeGap' |
   'showCropMarks' | 'showBleedMarks' | 'showJobInfo' | 'fixPageGeometry' | 'enableAutoRotate' | 'saddleStitchCopy' | 'stepAndRepeatRotateBackside' |
-  'numbering'
+  'numbering' |
+  'backFilePath' | 'backFileName' | 'backSourcePageCount' | 'repeatBackPage'
 >;
 
 export interface UserKeyword {
@@ -196,6 +203,7 @@ export interface ExportHistoryItem {
 export interface SlotLayout {
   pageNumber: number | null;
   virtualPageNumber?: number | null; // [NEW] 실제 컨텐츠는 없지만 논리적인 페이지 번호 (빈 페이지 표시용)
+  isBackDoc?: boolean; // [NEW] 해당 슬롯이 뒷면 로드된 파일(backPdfDoc)에서 온 것인지 여부
   numberingValue: number | null;
   rotation: number; // [NEW] 최종 회전 각도 (자동 회전 + 메타데이터 회전)
   layoutRotation: number; // [NEW] 레이아웃 기준 회전 각도 (자동 회전 제외)
@@ -231,6 +239,14 @@ export interface SlotLayout {
       isAutoRotated?: boolean; // [NEW] 각 슬라이드별 자동 회전 여부
     }[];
   };
+  colIndex?: number;
+  rowIndex?: number;
+  totalCols?: number;
+  totalRows?: number;
+  distLeft?: number | null;
+  distRight?: number | null;
+  distTop?: number | null;
+  distBottom?: number | null;
   cropMarkFlags: { top: boolean; bottom: boolean; left: boolean; right: boolean };
   centerMarkX?: number | null;
 }

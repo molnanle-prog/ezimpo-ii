@@ -12,9 +12,9 @@ import { parsePageRange } from '../rangeHelper';
  */
 export const calculateBaseLayout = (settings: JobSettings) => {
     const { paperWidth, paperHeight, trimWidth, trimHeight, gutterHorizontal, gutterVertical } = settings;
-    // [NEW] Printable Area Margin (5mm on all sides)
-    // 인쇄 불가능 영역(Gripper/Margin) 5mm를 고려하여 가용 범위를 계산합니다.
-    const margin = 5;
+    // [REFINED] Printable Area Margin (Reduced to 2mm)
+    // Indigo A3 (430mm) 등 정규격 용지에서 2단 조판(213mm x 2)이 가능하도록 여유를 확보합니다.
+    const margin = 2;
     const availW = Math.max(0, (paperWidth || 0) - (margin * 2));
     const availH = Math.max(0, (paperHeight || 0) - (margin * 2));
 
@@ -443,6 +443,7 @@ export const getSlotGeometry = (
 
     return { 
         gridBox, trimBox, bleedClipBox, contentBox, cropMarkFlags, 
+        distLeft, distRight, distTop, distBottom,
         isRotated: rotationResult.isAutoRotated || isRotated, 
         rotation: rotationResult.angle,
         layoutRotation: rotationResult.layoutRotation,

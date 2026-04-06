@@ -33,6 +33,7 @@ export type Action =
   | { type: 'APPLY_TEMPLATE', payload: { templateSettings: StorableJobSettings; sourcePageCount: number; originalSize?: { width: number; height: number }; fileName?: string; filePath?: string } }
   | { type: 'LOAD_FILE_SUCCESS'; payload: { numPages: number; width: number; height: number; filePath?: string; originalFileName?: string; isMixedOrientation?: boolean } }
   | { type: 'REPLACE_FILE_SUCCESS'; payload: { numPages: number; width: number; height: number; filePath?: string; originalFileName?: string; isMixedOrientation?: boolean } }
+  | { type: 'LOAD_BACK_FILE_SUCCESS'; payload: { numPages: number; width: number; height: number; filePath?: string; originalFileName?: string } }
   | { type: 'TOGGLE_TWO_PAGE_LAYOUT'; payload: { enabled: boolean } }
   | { type: 'UNDO' }
   | { type: 'REDO' }
@@ -145,6 +146,8 @@ export const FACTORY_INITIAL_JOB: JobSettings = {
     frontCount: 0,
     backCount: 0
   },
+  repeatBackPage: false,
+  backSourcePageCount: 0,
   userPresets: [],
   jobTemplates: []
 };
@@ -164,8 +167,8 @@ const convertBuiltinToUserKeywords = (builtins: any[]): UserKeyword[] => {
         paperName: preset ? preset.name : paperName,
         paperWidth: preset ? preset.width : (sk.paperWidth || FACTORY_INITIAL_JOB.paperWidth),
         paperHeight: preset ? preset.height : (sk.paperHeight || FACTORY_INITIAL_JOB.paperHeight),
-        trimWidth: sk.trimWidth || FACTORY_INITIAL_JOB.trimWidth,
-        trimHeight: sk.trimHeight || FACTORY_INITIAL_JOB.trimHeight,
+        trimWidth: sk.trimWidth || 0,
+        trimHeight: sk.trimHeight || 0,
         rows: sk.rows || FACTORY_INITIAL_JOB.rows,
         cols: sk.cols || FACTORY_INITIAL_JOB.cols,
         gutterHorizontal: sk.gutterHorizontal || 0,
@@ -297,16 +300,20 @@ function determineSmartSettings(
 
   if (matchedUserKeyword) {
     const saved = matchedUserKeyword.settings;
-    return {
+    settings = {
       ...settings,
       ...saved,
-      contentScaleX: width,
-      contentScaleY: height,
       originalSize: { width, height },
       sourcePageCount: numPages,
       fileName: fileName,
       filePath: currentJob.filePath
     };
+    // [STRICT] 키워드에서 명시적 사이즈(>0)가 정의된 경우에만 contentScale을 조정, 아니면 원본 유지
+    if (saved.trimWidth > 0) settings.contentScaleX = saved.trimWidth;
+    else settings.contentScaleX = width;
+
+    if (saved.trimHeight > 0) settings.contentScaleY = saved.trimHeight;
+    else settings.contentScaleY = height;
   }
 
   // 2순위: 내장 키워드 감지 (예비용)
@@ -336,18 +343,41 @@ function determineSmartSettings(
     if (bs.twoPageLayoutMode !== undefined) settings.twoPageLayoutMode = bs.twoPageLayoutMode;
   }
 
-  // 기본 사이즈 규격화 (A4 등)
+  // [FINAL SYNC] 특정 모드(NUp, SR)에서 재단 사이즈가 명시적으로 지정되지 않았거나(0), 
+  // 기본값(A4)으로 남아있는 경우 파일 원본 사이즈로 강제 업데이트
+  const isNUpOrSR = settings.mode === ImpositionMode.NUp || settings.mode === ImpositionMode.StepAndRepeat;
   const isA4Like = (w: number, h: number) => (Math.abs(w - 210) <= 5 && Math.abs(h - 297) <= 5) || (Math.abs(w - 297) <= 5 && Math.abs(h - 210) <= 5);
-  if (isA4Like(width, height)) {
-    settings.trimWidth = 210;
-    settings.trimHeight = 297;
+  
+  // 키워드나 이전 설정에서 trimWidth가 0(미지정)이거나, 파일 크기가 A4가 아님에도 A4로 잡혀있는 경우 동기화
+  const needsSyncX = settings.trimWidth <= 0 || (settings.trimWidth === FACTORY_INITIAL_JOB.trimWidth && !isA4Like(width, height));
+  const needsSyncY = settings.trimHeight <= 0 || (settings.trimHeight === FACTORY_INITIAL_JOB.trimHeight && !isA4Like(width, height));
+
+  if (isNUpOrSR) {
+      if (needsSyncX) settings.trimWidth = width > 0 ? width : settings.trimWidth;
+      if (needsSyncY) settings.trimHeight = height > 0 ? height : settings.trimHeight;
   } else {
-    settings.trimWidth = width;
-    settings.trimHeight = height;
+      // 일반 모드(제본 등)에서는 기존의 A4 스냅 로직 유지
+      if (isA4Like(width, height)) {
+        settings.trimWidth = 210;
+        settings.trimHeight = 297;
+      } else {
+        if (needsSyncX) settings.trimWidth = width > 0 ? width : settings.trimWidth;
+        if (needsSyncY) settings.trimHeight = height > 0 ? height : settings.trimHeight;
+      }
   }
+
+  // 최종적으로 trimWidth가 0이 되는 것을 방지 (A4라도 채움)
+  if (settings.trimWidth <= 0) settings.trimWidth = width || 210;
+  if (settings.trimHeight <= 0) settings.trimHeight = height || 297;
 
   if (settings.creepPaperWeight > 0) {
     settings.creepMargin = calculateAutoCreep(settings.creepPaperWeight, numPages);
+  }
+
+  // [NEW] 일반 반복 배열 모드일 경우 기본 간격 5mm 적용 (명시적 키워드 설정이 없는 경우)
+  if (settings.mode === ImpositionMode.StepAndRepeat) {
+    if (settings.gutterHorizontal === 0) settings.gutterHorizontal = 5;
+    if (settings.gutterVertical === 0) settings.gutterVertical = 5;
   }
 
   return settings;
@@ -372,7 +402,8 @@ function saveStickySettings(job: JobSettings) {
     twoPageBorderColor: job.twoPageBorderColor,
     stepAndRepeatRotateBackside: job.stepAndRepeatRotateBackside,
     shiftModeGap: job.shiftModeGap,
-    isContentScaleUserDefined: job.isContentScaleUserDefined
+    isContentScaleUserDefined: job.isContentScaleUserDefined,
+    repeatBackPage: job.repeatBackPage
   };
   localStorage.setItem(STICKY_SETTINGS_KEY, JSON.stringify(stickyData));
 }
@@ -454,7 +485,9 @@ function rawReducer(state: AppState, action: Action): AppState {
             break;
           case ImpositionMode.NUp: 
             nextJob.rotatePage1 = false; 
-            nextJob.doubleSided = true; 
+            // [NEW] 순차 배열(VDP)도 기본적으로 재단 간격 5mm를 권장하므로 설정 (사용자 요청 시 대응)
+            if (nextJob.gutterHorizontal === 0) nextJob.gutterHorizontal = 5;
+            if (nextJob.gutterVertical === 0) nextJob.gutterVertical = 5;
             break;
         }
         if (newMode !== ImpositionMode.PerfectBinding) nextJob.blankPageConfig = { ...nextJob.blankPageConfig, enabled: false };
@@ -540,6 +573,21 @@ function rawReducer(state: AppState, action: Action): AppState {
       const uj = { ...state.job, sourcePageCount: numPages, originalSize: { width, height }, contentScaleX: width, contentScaleY: height, fileName: fn, filePath: filePath };
       const ss = determineSmartSettings(uj, fn, state.userKeywords);
       return { ...state, job: ss, ui: { ...state.ui, currentSheet: 1, totalPageCount: numPages, isMixedOrientation: isMixedOrientation || false } };
+    }
+    case 'LOAD_BACK_FILE_SUCCESS': {
+      const { numPages, width, height, filePath, originalFileName } = action.payload;
+      const fn = originalFileName || (filePath ? filePath.split(/[\\/]/).pop() || '' : '');
+      return { 
+        ...state, 
+        job: { 
+          ...state.job, 
+          backFilePath: filePath, 
+          backFileName: fn,
+          backSourcePageCount: numPages, 
+          backOriginalSize: { width, height },
+          doubleSided: true // 뒷면 파일이 로드되면 자동으로 양면 활성화
+        } 
+      };
     }
     case 'RESET_SETTINGS': return { ...state, job: { ...FACTORY_INITIAL_JOB, userPresets: getPaperPresets(), jobTemplates: getJobTemplates(), fixPageGeometry: getInitialFixGeometry() }, ui: initialState.ui };
     case 'ADD_USER_KEYWORD': {

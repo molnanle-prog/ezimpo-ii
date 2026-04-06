@@ -13,6 +13,7 @@ import { KeywordManager } from './KeywordManager';
 
 interface SidebarProps {
   onFileLoad: (file: File, isReplacement: boolean) => void;
+  onBackFileLoad: (file: File) => void;
   onReset: () => void;
   onRescue: () => void;
   fileName: string | null;
@@ -44,7 +45,7 @@ const DEFAULT_ORDER = [
 
 const STORAGE_KEY = 'ezimpo_sidebar_order_v1';
 
-export const Sidebar: React.FC<SidebarProps> = React.memo(({ onFileLoad, onReset, onRescue, fileName, isRescued, isProblematic }) => {
+export const Sidebar: React.FC<SidebarProps> = React.memo(({ onFileLoad, onBackFileLoad, onReset, onRescue, fileName, isRescued, isProblematic }) => {
   const electronAPI = (window as any).electronAPI;
   const isX64 = electronAPI?.arch === 'x64';
 
@@ -147,7 +148,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({ onFileLoad, onReset
       case SECTION_IDS.TRIM:
         return <TrimBleedSection />;
       case SECTION_IDS.LAYOUT:
-        return <LayoutSection />;
+        return <LayoutSection onBackFileLoad={onBackFileLoad} />;
       case SECTION_IDS.GUTTER:
         return <GutterSection />;
       case SECTION_IDS.MARKS:

@@ -7,6 +7,9 @@ import { sanitizePdf } from '../utils/pdfHelpers';
 import * as pdfjsLib from 'pdfjs-dist';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { initPdfEngine } from '../App';
+import { getSheetPageNumbers } from '../utils/modules/pageNumbering';
+
+const MAX_CONCURRENT_RENDERS = 6; // 동시에 렌더링할 최대 페이지 수
 
 const pdfjs = (pdfjsLib as any).default || pdfjsLib;
 
@@ -31,8 +34,9 @@ export const usePdfManager = () => {
     const [file, setFile] = useState<Blob | null>(null);
     const [tempPath, setTempPath] = useState<string | null>(null);
     const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
+    const [backPdfDoc, setBackPdfDoc] = useState<PDFDocumentProxy | null>(null);
     const [rasterizedPages, setRasterizedPages] = useState<number[]>([]);
-    const [pageImageUrls, setPageImageUrls] = useState<Record<number, { url: string; width: number; height: number; }>>({});
+    const [pageImageUrls, setPageImageUrls] = useState<Record<string, { url: string; width: number; height: number; }>>({});
 
     // [STATE] 회전 상태 세분화
     const [isMixedOrientation, setIsMixedOrientation] = useState(false); // 시각적 혼합 (가로/세로 섞임)
@@ -99,13 +103,14 @@ export const usePdfManager = () => {
     const cleanupResources = () => {
         if (renderAbortControllerRef.current) renderAbortControllerRef.current.abort();
         if (pdfDoc) { try { pdfDoc.destroy(); } catch (e) { } setPdfDoc(null); }
+        if (backPdfDoc) { try { backPdfDoc.destroy(); } catch (e) { } setBackPdfDoc(null); }
 
         Object.values(pageImageUrls).forEach((info: any) => {
             if (info?.url && info.url.startsWith('blob:')) URL.revokeObjectURL(info.url);
         });
 
         accessHistory.current = [];
-        isRenderingRef.current.clear();
+        isRenderingRef.current.clear(); // [NOTE] numeric Set remains for front or use string set
         setPageImageUrls({});
         setRasterizedPages([]);
 
@@ -136,19 +141,22 @@ export const usePdfManager = () => {
         dispatch({ type: 'RESET_SETTINGS' });
     };
 
-    const manageCacheMemory = (newPageNum: number) => {
+    const manageCacheMemory = (key: string) => {
         const { maxCacheSize } = getMemoryConfig();
-        accessHistory.current = accessHistory.current.filter(p => p !== newPageNum);
-        accessHistory.current.push(newPageNum);
+        // [MOD] numeric pNum -> string key
+        const idx = accessHistory.current.findIndex(p => String(p) === key);
+        if (idx !== -1) accessHistory.current.splice(idx, 1);
+        (accessHistory.current as any).push(key);
+
         if (accessHistory.current.length > maxCacheSize) {
-            const pagesToRemove = accessHistory.current.slice(0, accessHistory.current.length - maxCacheSize);
+            const keysToRemove = accessHistory.current.slice(0, accessHistory.current.length - maxCacheSize);
             accessHistory.current = accessHistory.current.slice(-maxCacheSize);
             setPageImageUrls(prev => {
                 const next = { ...prev };
-                pagesToRemove.forEach(p => {
-                    if (next[p]) {
-                        if (next[p].url.startsWith('blob:')) URL.revokeObjectURL(next[p].url);
-                        delete next[p];
+                keysToRemove.forEach(k => {
+                    if (next[String(k)]) {
+                        if (next[String(k)].url.startsWith('blob:')) URL.revokeObjectURL(next[String(k)].url);
+                        delete next[String(k)];
                     }
                 });
                 return next;
@@ -238,12 +246,13 @@ export const usePdfManager = () => {
         }
     };
 
-    const renderSinglePage = async (pNum: number, pdf: PDFDocumentProxy, signal: AbortSignal) => {
+    const renderSinglePage = async (pNum: number, pdf: PDFDocumentProxy, signal: AbortSignal, isBack: boolean = false) => {
         if (signal?.aborted) return;
-        if (pageImageUrls[pNum]) { manageCacheMemory(pNum); return; }
-        if (isRenderingRef.current.has(pNum)) return;
-
-        isRenderingRef.current.add(pNum);
+        const cacheKey = isBack ? `back_${pNum}` : `p${pNum}`;
+        if (pageImageUrls[cacheKey]) { manageCacheMemory(cacheKey); return; }
+        // isRenderingRef usage needs string or separate set
+        if ((isRenderingRef.current as any).has(cacheKey)) return;
+        (isRenderingRef.current as any).add(cacheKey);
         let currentCanvas: HTMLCanvasElement | null = null;
         let originalWidthMm = 0;
         let originalHeightMm = 0;
@@ -277,10 +286,10 @@ export const usePdfManager = () => {
             if (!signal?.aborted) {
                 const dataUrl = canvas.toDataURL('image/jpeg', 0.80);
                 if (dataUrl && dataUrl.length > 10) {
-                    manageCacheMemory(pNum);
+                    manageCacheMemory(cacheKey);
                     setPageImageUrls(prev => ({ 
                         ...prev, 
-                        [pNum]: { url: dataUrl, width: originalWidthMm, height: originalHeightMm } 
+                        [cacheKey]: { url: dataUrl, width: originalWidthMm, height: originalHeightMm } 
                     }));
                 } else {
                     throw new Error("Canvas 이미지 추출 실패");
@@ -313,7 +322,7 @@ export const usePdfManager = () => {
                                  rCtx.fillRect(0, 0, rCanvas.width, rCanvas.height);
                                  await rescuedPage.render({ canvasContext: rCtx, viewport: rVp }).promise;
                                  const rDataUrl = rCanvas.toDataURL('image/jpeg', 0.85);
-                                 setPageImageUrls(prev => ({ ...prev, [pNum]: { url: rDataUrl, width: originalWidthMm || 210, height: originalHeightMm || 297 } }));
+                                 setPageImageUrls(prev => ({ ...prev, [cacheKey]: { url: rDataUrl, width: originalWidthMm || 210, height: originalHeightMm || 297 } }));
                                  return;
                              }
                         }
@@ -330,7 +339,7 @@ export const usePdfManager = () => {
             }
         } finally {
             if (currentCanvas) { currentCanvas.width = 0; currentCanvas.height = 0; }
-            isRenderingRef.current.delete(pNum);
+            (isRenderingRef.current as any).delete(cacheKey);
         }
     };
 
@@ -516,6 +525,43 @@ export const usePdfManager = () => {
         }
     };
 
+    const handleBackFileLoad = async (uploadedFile: File) => {
+        const electronAPI = (window as any).electronAPI;
+        if (!electronAPI || !uploadedFile) return;
+        
+        setIsProcessing(true);
+        setStatusMessage('뒷면 데이터 분석 중...');
+        
+        try {
+            const result = await electronAPI.readFileBuffer((uploadedFile as any).path);
+            if (!result.success) throw new Error(result.error);
+            
+            const pdf: PDFDocumentProxy = await pdfjs.getDocument({
+                data: new Uint8Array(result.buffer),
+                disableRange: true, disableStream: true,
+                cMapUrl: pdfjs.GlobalWorkerOptions.cMapUrl, cMapPacked: true,
+                standardFontDataUrl: pdfjs.GlobalWorkerOptions.standardFontDataUrl,
+            }).promise;
+            
+            setBackPdfDoc(pdf);
+            const page1 = await pdf.getPage(1);
+            const vp = page1.getViewport({ scale: 1 });
+            const w = Math.round(vp.width * 25.4 / 72);
+            const h = Math.round(vp.height * 25.4 / 72);
+            
+            dispatch({
+                type: 'LOAD_BACK_FILE_SUCCESS',
+                payload: { numPages: pdf.numPages, width: w, height: h, filePath: (uploadedFile as any).path, originalFileName: uploadedFile.name }
+            });
+        } catch (e: any) {
+            alert(`뒷면 파일 로드 실패: ${e.message}`);
+            // 뒷면 로드 실패 시 상태 초기화
+            dispatch({ type: 'SET_JOB_SETTING', payload: { field: 'backFilePath', value: undefined } });
+        } finally {
+            setIsProcessing(false); setStatusMessage('');
+        }
+    };
+
     const handleForceRescue = async () => { handleFlatten(); };
 
     useEffect(() => {
@@ -525,18 +571,87 @@ export const usePdfManager = () => {
         const signal = controller.signal;
 
         const startSmartScan = async () => {
-            const visiblePages: number[] = [];
-            // [Simplified] Immediate visible pages rendering
-            const approxLimit = Math.min(pdfDoc.numPages, 10);
-            for (let i = 1; i <= approxLimit; i++) {
-                if (signal.aborted) break;
-                await renderSinglePage(i, pdfDoc, signal);
+            if (signal.aborted) return;
+            const priorityPages = new Set<number>();
+            const prefetchPages = new Set<number>();
+
+            const addPageWith2P = (p: number, targetSet: Set<number>) => {
+                if (p === null || p <= 0) return;
+                if (job.twoPageLayoutMode) {
+                    const p1 = (p - 1) * 2 + 1;
+                    const p2 = (p - 1) * 2 + 2;
+                    if (p1 <= pdfDoc.numPages) targetSet.add(p1);
+                    if (p2 <= pdfDoc.numPages) targetSet.add(p2);
+                } else {
+                    if (p <= pdfDoc.numPages) targetSet.add(p);
+                }
+            };
+            
+            // 1. 현재 시트 (최우선순위)
+            const currentSheetPages = getSheetPageNumbers({ ...job, ...ui, currentSheet: ui.currentSheet });
+            currentSheetPages.forEach(p => { if(p) addPageWith2P(p, priorityPages); });
+
+            // 2. 주변 시트 (앞뒤 3시트, 프리페치 범위 확대)
+            const startSheet = Math.max(1, ui.currentSheet - 3);
+            const endSheet = Math.min(ui.totalPageCount, ui.currentSheet + 3);
+
+            for (let s = startSheet; s <= endSheet; s++) {
+                const sheetPages = getSheetPageNumbers({ ...job, ...ui, currentSheet: s });
+                sheetPages.forEach(p => { if(p) addPageWith2P(p, prefetchPages); });
             }
+
+            // 3. 초기 1~20페이지 (기본 미리보기 보장 범위 확대)
+            const initialLimit = Math.min(pdfDoc.numPages, 20);
+            for (let i = 1; i <= initialLimit; i++) prefetchPages.add(i);
+
+            // [ORDERING] Priority(현재 시트) -> Prefetch(주변 및 초기) 순서로 큐 생성
+            const queue = [
+                ...Array.from(priorityPages),
+                ...Array.from(prefetchPages).filter(p => !priorityPages.has(p))
+            ];
+
+            // 4. 병렬 렌더링 (Concurrent Loop)
+            const activePromises = new Set<Promise<void>>();
+            
+            for (const pNum of queue) {
+                if (signal.aborted) break;
+                const cacheKey = `p${pNum}`;
+                if (pageImageUrls[cacheKey]) continue;
+
+                if (activePromises.size >= MAX_CONCURRENT_RENDERS) {
+                    await Promise.race(activePromises);
+                }
+
+                const p = renderSinglePage(pNum, pdfDoc, signal, false).finally(() => {
+                    activePromises.delete(p);
+                });
+                activePromises.add(p);
+            }
+
+            // 5. 뒷면 문서 렌더링 (이중 문서일 경우)
+            if (backPdfDoc) {
+                for (let i = 1; i <= backPdfDoc.numPages; i++) {
+                    if (signal.aborted) break;
+                    const bCacheKey = `back_p${i}`;
+                    if (pageImageUrls[bCacheKey]) continue;
+
+                    if (activePromises.size >= MAX_CONCURRENT_RENDERS) {
+                        await Promise.race(activePromises);
+                    }
+
+                    const p = renderSinglePage(i, backPdfDoc, signal, true).finally(() => {
+                        activePromises.delete(p);
+                    });
+                    activePromises.add(p);
+                }
+            }
+
+            await Promise.all(activePromises);
         };
 
-        const timer = setTimeout(startSmartScan, 0);
+        const timer = setTimeout(startSmartScan, 100);
         return () => { clearTimeout(timer); controller.abort(); };
-    }, [pdfDoc, ui.currentSheet, isProcessing, job.rows, job.cols, pageImageUrls]);
+    }, [pdfDoc, backPdfDoc, ui.currentSheet, isProcessing, job.rows, job.cols, job.mode, job.doubleSided, job.twoPageLayoutMode, job.backFilePath]);
 
     useEffect(() => {
         const electronAPI = (window as any).electronAPI;
@@ -548,7 +663,7 @@ export const usePdfManager = () => {
     return {
         originalFile, file, tempPath, pdfDoc, rasterizedPages, pageImageUrls,
         isMixedOrientation, isAllRotated, isPartiallyRotated, 
-        isProcessing, statusMessage, handleFileLoad, handleReset, handleForceRescue, handleFlatten, 
+        isProcessing, statusMessage, handleFileLoad, handleBackFileLoad, handleReset, handleForceRescue, handleFlatten, 
         flattenProgress, setFlattenProgress,
         isProblematic, isDecrypted,
         passwordRequest, respondToPasswordRequest,

@@ -104,7 +104,8 @@ export function generateSheetLayout(
         });
         const { 
             gridBox, trimBox, bleedClipBox, contentBox, cropMarkFlags, isRotated, 
-            centerMarkX, scaleX, scaleY, originalSize, stampItems, isAutoRotated 
+            centerMarkX, scaleX, scaleY, originalSize, stampItems, isAutoRotated,
+            distLeft, distRight, distTop, distBottom
         } = geometry;
 
         let twoPageLayout: SlotLayout['twoPageLayout'];
@@ -120,6 +121,7 @@ export function generateSheetLayout(
         slots.push({
             pageNumber,
             virtualPageNumber,
+            isBackDoc: (settings.doubleSided && (settings.currentSheet % 2 === 0) && !!settings.backFilePath),
             numberingValue: numberingValues[idx],
             rotation: geometry.rotation,
             layoutRotation: geometry.layoutRotation,
@@ -135,7 +137,16 @@ export function generateSheetLayout(
             scaleX,
             scaleY,
             originalSize,
-            stampItems
+            stampItems,
+            // [NEW] 명시적 위치 및 거리 정보 주입 (내보내기 엔진 동기화)
+            colIndex: c,
+            rowIndex: r,
+            totalCols: cols,
+            totalRows: rows,
+            distLeft,
+            distRight,
+            distTop,
+            distBottom
         });
     }
 

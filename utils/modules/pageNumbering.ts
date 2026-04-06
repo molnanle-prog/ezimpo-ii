@@ -17,7 +17,9 @@ export const getSheetPageNumbers = (settings: JobSettings & UIState): (number | 
         // Items per single side
         const itemsPerSide = itemsPerSheet;
         // How many source pages are consumed per physical sheet unit (Front+Back or just Front)
-        const pagesPerSheetUnit = doubleSided ? itemsPerSide * 2 : itemsPerSide;
+        // 뒷면 반복/별도 파일인 경우 물리 시트 당 앞면 슬롯만큼만 소모함
+        const isDualDoc = !!settings.backFilePath || !!settings.repeatBackPage;
+        const pagesPerSheetUnit = (doubleSided && !isDualDoc) ? itemsPerSide * 2 : itemsPerSide;
 
         // Current Physical Sheet Index (0-based)
         // If double sided, currentSheet 1=Front, 2=Back -> both are part of Physical Sheet 0
@@ -32,55 +34,67 @@ export const getSheetPageNumbers = (settings: JobSettings & UIState): (number | 
         // Total Physical Sheets Needed
         const totalPhysicalSheets = calculateTotalSheets(settings, sourcePageCount);
 
+        // [Dual-Doc / Repeat-Back Logic Integration]
+        const hasBackFile = !!settings.backFilePath && (settings.backSourcePageCount || 0) > 0;
+        const bPageCount = settings.backSourcePageCount || 0;
+
         for (let i = 0; i < itemsPerSheet; i++) {
             let logicalIndex = i;
 
-            // 1. Stack Order (Vertical Flow)
+            // 1. 내부 인덱스 계산 (Stack/Reverse)
             if (nUpStackOrder) {
                 const r = Math.floor(i / cols);
                 const c = i % cols;
-                // Transpose index within the sheet layout
                 logicalIndex = c * rows + r;
             }
-
-            // 2. Reverse Order (Invert sequence on the page)
             if (nUpReverseOrder) {
                 logicalIndex = (itemsPerSide - 1) - logicalIndex;
             }
 
-            // 3. Determine actual Source Page Number
-            let pNum = 0;
+            // 2. 물리적 위치 기반의 절대 선형 인덱스 (0-based)
+            // 적재순 배열(Stack Order)일 경우: 각 슬롯이 시트를 관통하며 쌓임
+            // 일반 배열일 경우: 시트 내 슬롯을 채우고 다음 시트로 넘어감
+            let absoluteIndex = 0;
             if (nUpStackOrder) {
-                // [FIX] True Cut & Stack across sheets
-                // Each slot position forms a vertical stack through the sheets.
-                // Page jumps by totalPhysicalSheets for each slot index.
-                if (!doubleSided) {
-                    pNum = (logicalIndex * totalPhysicalSheets) + physicalSheetIdx + 1;
+                 // [FIX] 물리 시트 당 1, 5, 9... 식의 건너뛰기를 위해서는 "총 물리 시트 수"가 멀티플라이어가 되어야 함
+                 const realPhysicalSheets = (doubleSided && !isDualDoc) ? Math.floor(totalPhysicalSheets / 2) : (doubleSided ? Math.round(totalPhysicalSheets / 2) : totalPhysicalSheets);
+                 absoluteIndex = (logicalIndex * realPhysicalSheets) + physicalSheetIdx;
+            } else {
+                 // 일반 배열은 "물리 시트 단위 소비량"만큼 건너뜀
+                 absoluteIndex = (physicalSheetIdx * pagesPerSheetUnit) + logicalIndex;
+            }
+
+            let pNum: number | null = 0;
+
+            if (hasBackFile) {
+                // [CASE A] 앞면 파일 + 뒷면 파일 분리 모드
+                if (!isBack) {
+                    pNum = absoluteIndex + 1;
                 } else {
-                    // Double Sided: 
-                    // logicalIndex 0: Page 1 (Front), Page 2 (Back)
-                    // logicalIndex 1: Page (1 + 2*totalSheets), Page (2 + 2*totalSheets)
-                    // etc.
-                    if (!isBack) {
-                        pNum = (logicalIndex * totalPhysicalSheets * 2) + (physicalSheetIdx * 2) + 1;
-                    } else {
-                        pNum = (logicalIndex * totalPhysicalSheets * 2) + (physicalSheetIdx * 2) + 2;
-                    }
+                    // 뒷면은 뒷면 파일에서 사이클링 (M:N)
+                    pNum = (absoluteIndex % bPageCount) + 1;
+                }
+            } else if (settings.repeatBackPage) {
+                // [CASE B] 단일 파일 내 뒷면 고정 반복 모드
+                if (!isBack) {
+                    pNum = absoluteIndex + 1;
+                } else {
+                    // 뒷면은 무조건 원본의 마지막 페이지 고정
+                    pNum = sourcePageCount; 
                 }
             } else {
-                // Original Sequential Flow
+                // [CASE C] 표준 순차 조판 (1:1 페어링)
                 if (!doubleSided) {
-                    pNum = basePageIndex + logicalIndex + 1;
+                    pNum = absoluteIndex + 1;
                 } else {
                     if (!isBack) {
-                        pNum = basePageIndex + (logicalIndex * 2) + 1;
+                        pNum = (absoluteIndex * 2) + 1;
                     } else {
-                        pNum = basePageIndex + (logicalIndex * 2) + 2;
+                        pNum = (absoluteIndex * 2) + 2;
                     }
                 }
             }
 
-            // [FIX] 유효 범위 체크를 여기서 하지 않고 그대로 반환하여, 호출자(impositionCalc)가 Blank 처리하도록 함
             pageNumbers[i] = pNum;
         }
 
