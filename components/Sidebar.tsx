@@ -9,7 +9,6 @@ import { PaperSection } from './sidebar/PaperSection';
 import { TrimBleedSection } from './sidebar/TrimBleedSection';
 import { GutterSection } from './sidebar/GutterSection';
 import { MarksSection } from './sidebar/MarksSection';
-import { PdfUtilitySection } from './sidebar/PdfUtilitySection';
 import { KeywordManager } from './KeywordManager';
 
 interface SidebarProps {
@@ -31,13 +30,11 @@ const SECTION_IDS = {
   LAYOUT: 'layout',
   GUTTER: 'gutter',
   MARKS: 'marks',
-  UTILITY: 'utility',
 };
 
 // 기본 순서 정의
 const DEFAULT_ORDER = [
   SECTION_IDS.FILE,
-  SECTION_IDS.UTILITY,
   SECTION_IDS.TEMPLATE,
   SECTION_IDS.PAPER,
   SECTION_IDS.TRIM,
@@ -178,8 +175,6 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({ onFileLoad, onBackF
         return <GutterSection />;
       case SECTION_IDS.MARKS:
         return <MarksSection />;
-      case SECTION_IDS.UTILITY:
-        return <PdfUtilitySection />;
       default:
         return null;
     }
@@ -220,6 +215,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({ onFileLoad, onBackF
       {/* Content Area with Drag & Drop */}
       <div className="flex-1 overflow-y-auto p-[clamp(2px,0.5vh,10px)] custom-scrollbar flex flex-col gap-[clamp(2px,0.5vh,6px)]">
         <KeywordManager />
+
         {sectionOrder.map((id) => (
           <div
             key={id}

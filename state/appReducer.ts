@@ -46,6 +46,8 @@ export type Action =
   | { type: 'TOGGLE_KEYWORD_MANAGER'; payload?: boolean }
   | { type: 'OPEN_PDF_MERGE'; payload?: 'combine' | 'split' | 'edit' }
   | { type: 'CLOSE_PDF_MERGE' }
+  | { type: 'SET_UI_SETTING'; payload: { field: keyof UIState; value: any } }
+  | { type: 'RESET_STATE' }
   | { type: 'UPDATE_USER_KEYWORD'; payload: { oldKeyword: string; newKeyword: UserKeyword } };
 
 /**
@@ -501,7 +503,14 @@ function rawReducer(state: AppState, action: Action): AppState {
       if (field === 'mode' && value !== ImpositionMode.PerfectBinding) nextUI.showBlankPageInspector = false;
       return { ...state, job: nextJob, ui: nextUI };
     }
-    case 'SET_UI_SETTING': return { ...state, ui: { ...state.ui, [action.payload.field]: action.payload.value } };
+    case 'SET_UI_SETTING':
+      return {
+        ...state,
+        ui: {
+          ...state.ui,
+          [action.payload.field]: action.payload.value,
+        },
+      };
     case 'SET_NESTED_SETTING': {
       const { parent, field, value } = action.payload;
       const nextJobState = { ...state.job, [parent]: { ...(state.job[parent as keyof Pick<JobSettings, 'numbering' | 'pageNumbering' | 'blankPageConfig'>] as any), [field]: value } };
@@ -619,6 +628,7 @@ function rawReducer(state: AppState, action: Action): AppState {
       localStorage.setItem(USER_KEYWORDS_KEY, JSON.stringify(nk));
       return { ...state, userKeywords: nk };
     }
+    case 'RESET_STATE': return initialState;
     default: return state;
   }
 }
