@@ -84,6 +84,8 @@ export interface UIState {
   showBlankPageInspector?: boolean; // [New] 빈페이지 삽입 패널
   isMixedOrientation: boolean; // [NEW] Added for conditional scaling logic
   showKeywordManager?: boolean; // [NEW] 스마트 키워드 관리 모달
+  showPdfMergeModal?: boolean; // [NEW] PDF 병합/나누기 모달
+  pdfMergeModalTab?: 'combine' | 'split' | 'edit'; // [NEW] 오픈 시 활성화 탭
 }
 
 export type JobSettingField = keyof Omit<JobSettings, 'numbering' | 'pageNumbering' | 'blankPageConfig'>;

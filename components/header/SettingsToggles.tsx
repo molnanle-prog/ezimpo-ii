@@ -11,7 +11,6 @@ interface SettingsTogglesProps {
 
 export const SettingsToggles: React.FC<SettingsTogglesProps> = ({ onFileLoad }) => {
   const { state: { job: settings, ui }, dispatch } = useSettings();
-  const [showMergeModal, setShowMergeModal] = useState(false);
 
   const toggleInspector = (field: 'showNumberingInspector' | 'showPageNumberingInspector' | 'showTwoPageInspector' | 'showBlankPageInspector') => {
     dispatch({
@@ -52,7 +51,7 @@ export const SettingsToggles: React.FC<SettingsTogglesProps> = ({ onFileLoad }) 
 
         {/* PDF 유틸리티 버튼 (블루 테마) */}
         <button
-          onClick={() => setShowMergeModal(true)}
+          onClick={() => dispatch({ type: 'OPEN_PDF_MERGE', payload: 'combine' })}
           className="flex items-center space-x-2 px-3 py-1.5 rounded-full border transition-all text-xs font-black uppercase tracking-tight whitespace-nowrap bg-blue-500/10 border-blue-500/50 text-blue-400 hover:bg-blue-500/20 hover:text-white"
           title="PDF 유틸리티 (병합/교차/회전)"
         >
@@ -157,10 +156,6 @@ export const SettingsToggles: React.FC<SettingsTogglesProps> = ({ onFileLoad }) 
             <span className="text-[8px] ml-1 bg-orange-500/30 px-1.5 py-0.5 rounded font-black text-orange-300 ring-1 ring-orange-500/30">ON</span>
           )}
         </button>
-      </div>
-
-      <div style={{ display: showMergeModal ? 'block' : 'none' }}>
-        <PdfMergeModal onClose={() => setShowMergeModal(false)} onFileLoad={onFileLoad} />
       </div>
     </>
   );

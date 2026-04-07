@@ -44,6 +44,8 @@ export type Action =
   | { type: 'DELETE_USER_KEYWORD'; payload: string }
   | { type: 'PUSH_EXPORT_HISTORY'; payload: ExportHistoryItem }
   | { type: 'TOGGLE_KEYWORD_MANAGER'; payload?: boolean }
+  | { type: 'OPEN_PDF_MERGE'; payload?: 'combine' | 'split' | 'edit' }
+  | { type: 'CLOSE_PDF_MERGE' }
   | { type: 'UPDATE_USER_KEYWORD'; payload: { oldKeyword: string; newKeyword: UserKeyword } };
 
 /**
@@ -252,7 +254,9 @@ export const initialState: AppState = {
     showBlankPageInspector: false,
     showPageNumberingInspector: false,
     showTwoPageInspector: false,
-    isMixedOrientation: false
+    isMixedOrientation: false,
+    showPdfMergeModal: false,
+    pdfMergeModalTab: 'combine'
   },
   past: [],
   future: [],
@@ -608,6 +612,8 @@ function rawReducer(state: AppState, action: Action): AppState {
       return { ...state, exportHistory: nextHistory };
     }
     case 'TOGGLE_KEYWORD_MANAGER': return { ...state, ui: { ...state.ui, showKeywordManager: action.payload ?? !state.ui.showKeywordManager } };
+    case 'OPEN_PDF_MERGE': return { ...state, ui: { ...state.ui, showPdfMergeModal: true, pdfMergeModalTab: action.payload || 'combine' } };
+    case 'CLOSE_PDF_MERGE': return { ...state, ui: { ...state.ui, showPdfMergeModal: false } };
     case 'UPDATE_USER_KEYWORD': {
       const nk = state.userKeywords.map(k => k.keyword === action.payload.oldKeyword ? action.payload.newKeyword : k);
       localStorage.setItem(USER_KEYWORDS_KEY, JSON.stringify(nk));

@@ -15,6 +15,7 @@ import { DownloadModal } from './components/DownloadModal'; // [NEW]
 import { PreflightModal } from './components/PreflightModal'; // [NEW]
 import { FlattenProgressModal } from './components/FlattenProgressModal'; // [NEW]
 import { KeywordManagerModal } from './components/KeywordManagerModal';
+import { PdfMergeModal } from './components/PdfMergeModal';
 import { ImpositionMode } from './types';
 import { SettingsProvider, useSettings } from './state/AppContext';
 import { useLicense } from './hooks/useLicense';
@@ -540,6 +541,13 @@ const AppContent: React.FC = () => {
           isOpen={!!downloadProgress}
           progress={downloadProgress || { percent: 0, transferred: 0, total: 0, bytesPerSecond: 0 }}
         />
+        {ui.showPdfMergeModal && (
+          <PdfMergeModal 
+            onClose={() => dispatch({ type: 'CLOSE_PDF_MERGE' })} 
+            onFileLoad={handleFileLoad} 
+            initialTab={ui.pdfMergeModalTab}
+          />
+        )}
       </main>
     </div>
   );

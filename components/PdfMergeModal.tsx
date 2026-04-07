@@ -9,6 +9,7 @@ const pdfjs = (pdfjsLib as any).default || pdfjsLib;
 interface PdfMergeModalProps {
   onClose: () => void;
   onFileLoad: (file: File, isReplacement: boolean) => void;
+  initialTab?: 'combine' | 'split' | 'edit';
 }
 
 type MergeMode = 'merge' | 'interleave' | 'reverse' | 'shuffle';
@@ -33,12 +34,12 @@ interface VisualPageItem {
   fileName?: string;
 }
 
-export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoad }) => {
+export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoad, initialTab = 'combine' }) => {
   const [files, setFiles] = useState<FileItem[]>([]);
   const [visualPages, setVisualPages] = useState<VisualPageItem[]>([]);
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set());
   
-  const [activeTab, setActiveTab] = useState<'combine' | 'split' | 'edit'>('combine');
+  const [activeTab, setActiveTab] = useState<'combine' | 'split' | 'edit'>(initialTab);
   const [splitMode, setSplitMode] = useState<'horizontal' | 'vertical' | 'saddle'>('horizontal');
   const [centerBleed, setCenterBleed] = useState(0);
   const [targetPages, setTargetPages] = useState('');

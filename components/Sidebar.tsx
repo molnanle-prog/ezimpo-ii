@@ -9,6 +9,7 @@ import { PaperSection } from './sidebar/PaperSection';
 import { TrimBleedSection } from './sidebar/TrimBleedSection';
 import { GutterSection } from './sidebar/GutterSection';
 import { MarksSection } from './sidebar/MarksSection';
+import { PdfUtilitySection } from './sidebar/PdfUtilitySection';
 import { KeywordManager } from './KeywordManager';
 
 interface SidebarProps {
@@ -30,11 +31,13 @@ const SECTION_IDS = {
   LAYOUT: 'layout',
   GUTTER: 'gutter',
   MARKS: 'marks',
+  UTILITY: 'utility',
 };
 
 // 기본 순서 정의
 const DEFAULT_ORDER = [
   SECTION_IDS.FILE,
+  SECTION_IDS.UTILITY,
   SECTION_IDS.TEMPLATE,
   SECTION_IDS.PAPER,
   SECTION_IDS.TRIM,
@@ -61,15 +64,37 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({ onFileLoad, onBackF
   const isHandleActiveRef = useRef(false);
 
   // [Load] 컴포넌트 마운트 시 로컬 스토리지에서 순서 불러오기
-  // 질문하신 내용 확인: 여기서 저장된 순서를 불러옵니다.
   useEffect(() => {
     try {
       const savedOrder = localStorage.getItem(STORAGE_KEY);
       if (savedOrder) {
-        const parsed = JSON.parse(savedOrder);
-        const isValid = DEFAULT_ORDER.every(id => parsed.includes(id));
-        if (isValid) {
-          setSectionOrder(parsed);
+        let parsed = JSON.parse(savedOrder);
+        
+        // 1. 더 이상 존재하지 않는 섹션 제거
+        let filtered = parsed.filter((id: string) => Object.values(SECTION_IDS).includes(id));
+        
+        // 2. 새로운 섹션이 추가되었는지 확인
+        const missing = DEFAULT_ORDER.filter(id => !filtered.includes(id));
+        
+        if (missing.length > 0 || filtered.length !== parsed.length) {
+          // [Logic] 기존 순서를 유지하되, 빠진 항목(missing)들을 DEFAULT_ORDER상의 위치에 맞게 끼워넣음
+          let finalOrder = [...filtered];
+          
+          // DEFAULT_ORDER를 순회하며 missing 항목을 올바른 위치에 삽입
+          DEFAULT_ORDER.forEach((id, index) => {
+            if (missing.includes(id)) {
+              // 해당 ID를 원래 있어야 할 인덱스 근처로 삽입 시도
+              finalOrder.splice(index, 0, id);
+            }
+          });
+
+          // 중복 제거 및 유효성 검증
+          const uniqueOrder = Array.from(new Set(finalOrder)).filter(id => Object.values(SECTION_IDS).includes(id));
+          
+          setSectionOrder(uniqueOrder);
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(uniqueOrder));
+        } else {
+          setSectionOrder(filtered);
         }
       }
     } catch (e) {
@@ -153,6 +178,8 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({ onFileLoad, onBackF
         return <GutterSection />;
       case SECTION_IDS.MARKS:
         return <MarksSection />;
+      case SECTION_IDS.UTILITY:
+        return <PdfUtilitySection />;
       default:
         return null;
     }
