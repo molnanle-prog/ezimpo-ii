@@ -3,7 +3,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   FolderOpen, Layout, Hash, Check, X, Grid, BookOpen, Files,
   MonitorPlay, Key, Wrench, AlertTriangle, Maximize2, Settings2, FileUp, Info, Bold, Type, CaseUpper, RotateCw,
-  ChevronRight, Scissors, Layers, MousePointer2, Printer, Copy, Phone, Mail, HelpCircle, Binary, FileDigit, Library, Zap, ZapOff, HardDrive,
+  ChevronRight, Scissors, Layers, MousePointer2, Printer, Copy, Phone, Mail, HelpCircle, Binary, FileDigit, Library, Zap, ZapOff, HardDrive, PlusSquare, Columns, Rows,
   Scale, Link, Sparkles, PanelLeft, PanelRight, ShieldCheck, Box, Loader2, Download, Package, Trash2, RefreshCw, FilePlus, Heart, Terminal, Search, Globe, FolderInput, Cpu, ListOrdered, FileCog, Play, MoreHorizontal, ArrowLeftRight, Lock, Unlock, GripHorizontal, CreditCard, FolderSync, CheckCircle2, FileCheck, AlertCircle
 } from 'lucide-react';
 import { PROFESSIONAL_FONTS } from '../constants/fonts';
@@ -1273,53 +1273,6 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
     </div>
   );
 
-  const renderPdfMergeGuide = () => (
-    <div className="space-y-8 text-zinc-800 pb-8">
-      <div className="border-b pb-5">
-        <h3 className="text-3xl font-bold text-zinc-900 flex items-center tracking-tight">
-          <Layers className="mr-3 text-blue-500" size={32} /> PDF 전문 유틸리티
-        </h3>
-        <p className="mt-3 text-lg text-zinc-600 font-medium leading-relaxed">
-          여러 개의 PDF 파일을 하나로 합치거나, 페이지를 섞어서 새로운 문서를 만드는 독립적인 유틸리티입니다.<br />
-          상단 메뉴 바의 <strong className="bg-zinc-200 text-zinc-800 px-2 py-0.5 rounded text-sm mx-1 shadow-sm"><Layers size={14} className="inline mb-0.5" /> PDF 유틸</strong> 버튼을 눌러 실행합니다.
-        </p>
-      </div>
-
-      <div className="bg-blue-50/50 border border-blue-100 p-8 rounded-3xl">
-        <h4 className="font-bold text-blue-900 mb-5 text-2xl tracking-tight flex items-center gap-2">
-          <Settings2 className="text-blue-500" /> 제공되는 병합 모드 (Mode)
-        </h4>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-          <div className="bg-white p-6 rounded-2xl border border-blue-100 shadow-sm hover:shadow-md transition-all hover:-translate-y-1">
-            <strong className="text-xl text-blue-700 tracking-tight flex items-center justify-between mb-3">순차 병합 <span className="text-xs bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full uppercase">Merge</span></strong>
-            <p className="text-zinc-600 font-medium leading-relaxed text-sm">목록에 있는 순서대로 전체 페이지를 단순히 이어 붙입니다.<br /><span className="text-zinc-400 mt-2 block">(A파일 1~2p, B파일 1~2p)</span></p>
-          </div>
-          <div className="bg-white p-6 rounded-2xl border border-blue-100 shadow-sm hover:shadow-md transition-all hover:-translate-y-1">
-            <strong className="text-xl text-blue-700 tracking-tight flex items-center justify-between mb-3">교차 병합 <span className="text-xs bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full uppercase">Interleave</span></strong>
-            <p className="text-zinc-600 font-medium leading-relaxed text-sm">두 파일의 페이지를 한 장씩 번갈아가며 합칩니다. 앞면/뒷면 스캔본을 합칠 때 유용합니다.<br /><span className="text-zinc-400 mt-2 block">(A-1p, B-1p, A-2p, B-2p)</span></p>
-          </div>
-          <div className="bg-white p-6 rounded-2xl border border-blue-100 shadow-sm hover:shadow-md transition-all hover:-translate-y-1">
-            <strong className="text-xl text-blue-700 tracking-tight flex items-center justify-between mb-3">역순 병합 <span className="text-xs bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full uppercase">Reverse</span></strong>
-            <p className="text-zinc-600 font-medium leading-relaxed text-sm">각 파일의 페이지 순서를 거꾸로 뒤집어서 병합합니다.<br /><span className="text-zinc-400 mt-2 block">(3p, 2p, 1p 순서)</span></p>
-          </div>
-        </div>
-
-        <div className="mt-8 bg-white rounded-2xl border border-blue-100 p-6 flex flex-col md:flex-row items-center gap-6">
-          <h4 className="font-bold text-zinc-900 text-lg whitespace-nowrap">사용 순서 🚀</h4>
-          <div className="flex flex-wrap items-center gap-2 text-zinc-700 font-medium text-sm">
-            <div className="bg-zinc-50 border border-zinc-200 px-3 py-1.5 rounded-lg flex items-center gap-1.5"><span className="text-blue-600 font-black">1.</span> 파일 추가</div>
-            <ChevronRight size={16} className="text-zinc-300" />
-            <div className="bg-zinc-50 border border-zinc-200 px-3 py-1.5 rounded-lg flex items-center gap-1.5"><span className="text-blue-600 font-black">2.</span> 드래그 정렬</div>
-            <ChevronRight size={16} className="text-zinc-300" />
-            <div className="bg-zinc-50 border border-zinc-200 px-3 py-1.5 rounded-lg flex items-center gap-1.5"><span className="text-blue-600 font-black">3.</span> 모드 지정</div>
-            <ChevronRight size={16} className="text-zinc-300" />
-            <div className="bg-zinc-50 border border-zinc-200 px-3 py-1.5 rounded-lg flex items-center gap-1.5"><span className="text-blue-600 font-black">4.</span> 즉시 불러오기 / 내보내기</div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-
   const renderExportGuide = () => (
     <div className="space-y-8 text-zinc-800 pb-8">
       <div className="border-b pb-5">
@@ -1593,6 +1546,133 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
     </div>
   );
 
+  const renderPdfMergeGuide = () => (
+    <div className="space-y-10 text-zinc-800 pb-12">
+      <div className="border-b-2 border-blue-100 pb-6">
+        <h3 className="text-4xl font-black text-zinc-900 flex items-center tracking-tighter">
+          <Layers className="mr-4 text-blue-500" size={40} /> PDF 전문 유틸리티 가이드
+        </h3>
+        <p className="mt-4 text-xl text-zinc-600 font-bold leading-relaxed">
+          별도의 외부 프로그램 없이도 PDF를 합치고, 나누고, 페이지를 자유롭게 편집할 수 있습니다.
+        </p>
+      </div>
+
+      <div className="space-y-12">
+        {/* 1. Combine */}
+        <section>
+          <div className="flex items-center gap-3 mb-6">
+            <div className="bg-blue-600 text-white p-2 rounded-xl shadow-lg">
+              <PlusSquare size={24} />
+            </div>
+            <h4 className="text-2xl font-black text-zinc-900">1. 합치기 (Combine)</h4>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="bg-white border-2 border-zinc-100 rounded-3xl p-6 shadow-sm">
+              <strong className="text-blue-600 text-lg block mb-2">단순 병합 / 역순 병합</strong>
+              <p className="text-sm text-zinc-600 leading-relaxed font-medium">
+                여러 개의 파일을 드래그한 순서대로 하나로 합치거나, 페이지 순서를 반대로 뒤집어 합칩니다.
+              </p>
+            </div>
+            <div className="bg-purple-50 border-2 border-purple-100 rounded-3xl p-6 shadow-sm">
+              <strong className="text-purple-700 text-lg block mb-2">교차 병합 (Interleave)</strong>
+              <p className="text-sm text-purple-900 leading-relaxed font-medium">
+                두 파일을 1-1, 2-2 순으로 교차하여 합칩니다. 단면 스캐너로 앞/뒷면을 따로 스캔했을 때 유용합니다.
+              </p>
+            </div>
+            <div className="bg-indigo-50 border-2 border-indigo-100 rounded-3xl p-6 shadow-sm md:col-span-2">
+              <strong className="text-indigo-700 text-lg block mb-2">2in1 레이아웃 (좌우/상하 합치기)</strong>
+              <p className="text-sm text-indigo-900 leading-relaxed font-medium">
+                합쳐지는 두 페이지를 한 장의 큰 페이지에 좌우 혹은 상하로 나란히 배치하여 저장합니다.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* 2. Split */}
+        <section>
+          <div className="flex items-center gap-3 mb-6">
+            <div className="bg-orange-600 text-white p-2 rounded-xl shadow-lg">
+              <Columns size={24} />
+            </div>
+            <h4 className="text-2xl font-black text-zinc-900">2. 나누기 (Split)</h4>
+          </div>
+          <div className="bg-orange-50 border-2 border-orange-100 rounded-3xl p-8 space-y-6">
+            <div className="flex flex-col md:flex-row gap-6">
+              <div className="flex-1">
+                <strong className="text-orange-700 text-lg block mb-2">중앙 분할 (나누기)</strong>
+                <p className="text-sm text-orange-900 leading-relaxed font-medium">
+                  2in1으로 조판된 페이지를 정확히 절반으로 잘라 낱장 PDF로 만듭니다. 
+                  <strong>중앙 중첩 도련</strong> 설정을 통해 잘린 경계면이 자연스럽게 이어지도록 보정할 수 있습니다.
+                </p>
+              </div>
+              <div className="flex-1">
+                <strong className="text-orange-700 text-lg block mb-2">중철 해체 (Saddle Stitch Split)</strong>
+                <p className="text-sm text-orange-900 leading-relaxed font-medium">
+                  중철 조판된 PDF(예: 8-1, 2-7 페이지)를 분석하여 원본의 1, 2, 3.. 순서대로 재구성하여 추출합니다.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 3. Extract & Insert */}
+        <section>
+          <div className="flex items-center gap-3 mb-6">
+            <div className="bg-emerald-600 text-white p-2 rounded-xl shadow-lg">
+              <Rows size={24} />
+            </div>
+            <h4 className="text-2xl font-black text-zinc-900">3. 추출 / 삭제 / 삽입</h4>
+          </div>
+          <div className="bg-zinc-50 border-2 border-zinc-100 rounded-3xl p-8">
+            <ul className="space-y-6">
+              <li className="flex items-start gap-4">
+                <div className="bg-emerald-100 text-emerald-600 p-1.5 rounded-xl shrink-0 mt-1 shadow-sm"><Check size={18} /></div>
+                <div>
+                  <strong className="text-xl text-zinc-900 block mb-1">페이지 추출 (Keep) 및 삭제 (Delete) 분리</strong>
+                  <p className="text-base text-zinc-600 font-medium leading-relaxed">
+                    남길 페이지와 지울 페이지를 각각의 전용 창에서 관리할 수 있습니다. 
+                    <span className="text-emerald-600 font-bold ml-1">쉼표(,)와 하이픈(-)</span>을 사용하여 범위를 지정하세요 (예: 1-5, 10).
+                  </p>
+                </div>
+              </li>
+              <li className="flex items-start gap-4">
+                <div className="bg-blue-100 text-blue-600 p-1.5 rounded-xl shrink-0 mt-1 shadow-sm"><PlusSquare size={18} /></div>
+                <div>
+                  <strong className="text-xl text-zinc-900 block mb-1">빈 페이지 삽입 위치 선택 (앞/뒤)</strong>
+                  <p className="text-base text-zinc-600 font-medium leading-relaxed">
+                    지정한 페이지의 <strong>'앞(Before)'</strong> 또는 <strong>'뒤(After)'</strong>에 빈 페이지를 즉시 삽입할 수 있는 스위치가 추가되었습니다.
+                  </p>
+                </div>
+              </li>
+              <li className="flex items-start gap-4">
+                <div className="bg-amber-100 text-amber-600 p-1.5 rounded-xl shrink-0 mt-1 shadow-sm"><Zap size={18} /></div>
+                <div>
+                  <strong className="text-xl text-zinc-900 block mb-1">지능형 원본 페이지 인덱싱</strong>
+                  <p className="text-base text-zinc-600 font-medium leading-relaxed italic">
+                    "앞에서 삽입된 빈 페이지 때문에 페이지 번호가 밀려 계산이 힘드셨나요?" <br/>
+                    이제 <strong>항상 원본 문서의 페이지 번호</strong>를 기준으로 동작합니다. 3, 4, 5라고 쓰면 순차적인 밀림 걱정 없이 원본의 3, 4, 5 위치에 각각 정확히 삽입됩니다.
+                  </p>
+                </div>
+              </li>
+            </ul>
+          </div>
+        </section>
+
+        {/* Pro Tip */}
+        <div className="bg-blue-50 border-4 border-dashed border-blue-200 rounded-3xl p-8 flex items-start gap-6">
+          <Info className="text-blue-500 shrink-0" size={48} />
+          <div>
+            <h4 className="text-2xl font-black text-blue-900 mb-2">저장 후 앱으로 즉시 불러오기</h4>
+            <p className="text-lg text-blue-800 leading-relaxed font-bold">
+              편집 완료 후 <strong>[저장 후 결과 불러오기]</strong> 버튼을 누르면, 생성된 파일이 이지임포트 메인 화면에 즉시 로드됩니다. 
+              내보내기 전 최종 수정이 필요할 때 매우 편리합니다.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
   const renderPageNumGuide = () => (
     <div className="space-y-8 text-zinc-800">
       <h3 className="text-3xl font-bold border-b pb-3 text-zinc-900 flex items-center"><FileDigit className="mr-3 text-emerald-500" size={32} /> 페이지 번호 설정 방법</h3>
@@ -1842,6 +1922,18 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
   const renderHistoryGuide = () => {
     const historyData = [
       {
+        version: 'v3.6.5',
+        date: '2026-04-07',
+        title: 'PDF 유틸리티(PDF Utility) 고도화 및 안정화',
+        highlights: [
+          { title: '파일 로딩 방식 개선 (저장 후 로딩)', content: "대용량 파일 핸들링 안정성을 위해 '직접 로드' 방식을 '저장 후 로드' 방식으로 개선했습니다." },
+          { title: '중철 해체(Saddle Stitch Split) 정밀 로직', content: "중앙 중첩 도련(Center Bleed) 보정 기능 추가 및 출력 정합성을 정밀하게 교정했습니다." },
+          { title: '파일 로딩 UI/UX 자동화', content: "로딩 성공 시 모달 자동 닫기 및 엔진 경로 동기화 로직을 최적화했습니다." },
+          { title: '내보내기 엔진 및 병합 로직 안정화', content: "PDF 병합 시 구문 오류 수정 및 프론트엔드-엔진 간 데이터 정합성을 강화했습니다." }
+        ],
+        isLatest: true
+      },
+      {
         version: 'v3.6.4',
         date: '2026-04-01',
         title: 'C# 엔진 최적화 및 작업 모드(반복 배열) 대기능 개선',
@@ -1852,7 +1944,7 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
           { title: '내보내기 엔진 통신 로직 동기화 및 안정화', content: "프론트엔드의 레이아웃 계산 데이터와 백엔드 엔진의 렌더링 파라미터를 정밀하게 일치시켜, 복잡한 회전이나 스케일이 적용된 작업물에서도 오차 없는 결과물을 보장합니다." },
           { title: '전체 시스템 버전 및 정보 일괄 업그레이드 (v3.6.4)', content: "프로그램 전반의 라이선스 체크, 버전 검증 로직 및 사용자 인터페이스의 모든 표기 정보를 최신 규격인 v3.6.4로 업그레이드 완료하였습니다." }
         ],
-        isLatest: true
+        isLatest: false
       },
       {
         version: 'v3.6.3',
@@ -1981,7 +2073,7 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
           <h3 className="text-2xl font-black text-zinc-900 flex items-center">
             <RefreshCw className="mr-3 text-blue-500" size={28} /> 전체 업데이트 내역
           </h3>
-          <span className="text-[10px] bg-zinc-100 text-zinc-500 px-3 py-1 rounded-full font-bold">Total History (v1.0.0 ~ v3.6.4)</span>
+          <span className="text-[10px] bg-zinc-100 text-zinc-500 px-3 py-1 rounded-full font-bold">Total History (v1.0.0 ~ v3.6.5)</span>
         </div>
 
         <div className="space-y-3">

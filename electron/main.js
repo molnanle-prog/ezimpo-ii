@@ -1190,7 +1190,7 @@ ipcMain.handle('scan-user-fonts', async () => {
                 name: path.basename(f, path.extname(f)),
                 fileName: f,
                 path: fullPath,
-                data: buffer // [IMPORTANT] Send buffer for FontFace in renderer
+                data: buffer
             };
         }));
         return { success: true, fonts };
@@ -1200,12 +1200,8 @@ ipcMain.handle('scan-user-fonts', async () => {
 });
 
 ipcMain.handle('add-user-fonts', async () => {
-    console.log("[Fonts] add-user-fonts handler started");
     try {
-        // [FIX] C:\Windows\Fonts는 특수 폴더이므로 일부 환경에서 파일이 안 보일 수 있음.
-        // 모든 파일(*) 필터를 맨 위로 올리고 noResolveAliases 옵션 추가.
         const winFontsPath = process.env.WINDIR ? path.join(process.env.WINDIR, 'Fonts') : 'C:\\Windows\\Fonts';
-        
         const options = {
             title: '추가할 폰트 파일 선택',
             defaultPath: winFontsPath,
@@ -1215,167 +1211,139 @@ ipcMain.handle('add-user-fonts', async () => {
             ],
             properties: ['openFile', 'multiSelections', 'noResolveAliases']
         };
-        
-        console.log("[Fonts] Requesting showOpenDialog with All-Files first...");
         const result = await dialog.showOpenDialog(options);
-        console.log("[Fonts] showOpenDialog returned. Canceled:", result.canceled);
-
         if (result.canceled) return { success: false, cancelled: true };
-
-        if (!fs.existsSync(USER_FONTS_DIR)) {
-            fs.mkdirSync(USER_FONTS_DIR, { recursive: true });
-        }
-
+        if (!fs.existsSync(USER_FONTS_DIR)) fs.mkdirSync(USER_FONTS_DIR, { recursive: true });
         const addedFiles = [];
         for (const filePath of result.filePaths) {
             try {
                 const fileName = path.basename(filePath);
                 const destPath = path.join(USER_FONTS_DIR, fileName);
-                console.log(`[Fonts] Copying ${filePath} to ${destPath}`);
                 await fs.promises.copyFile(filePath, destPath);
                 addedFiles.push(fileName);
-            } catch (copyErr) {
-                console.error(`[Fonts] Failed to copy ${filePath}:`, copyErr);
-            }
+            } catch (copyErr) { console.error(copyErr); }
         }
-
         return { success: true, addedCount: addedFiles.length };
     } catch (e) {
-        console.error("[Fonts] Error in add-user-fonts handler:", e);
         return { success: false, error: e.message };
     }
 });
 
 ipcMain.handle('add-user-fonts-by-paths', async (event, filePaths) => {
-    console.log("[Fonts] add-user-fonts-by-paths handler started", filePaths);
     try {
         if (!Array.isArray(filePaths)) return { success: false, error: 'Invalid input' };
-
-        if (!fs.existsSync(USER_FONTS_DIR)) {
-            fs.mkdirSync(USER_FONTS_DIR, { recursive: true });
-        }
-
+        if (!fs.existsSync(USER_FONTS_DIR)) fs.mkdirSync(USER_FONTS_DIR, { recursive: true });
         const addedFiles = [];
         for (const filePath of filePaths) {
             const ext = path.extname(filePath).toLowerCase();
             if (['.ttf', '.otf', '.ttc'].includes(ext)) {
-                try {
-                    const fileName = path.basename(filePath);
-                    const destPath = path.join(USER_FONTS_DIR, fileName);
-                    await fs.promises.copyFile(filePath, destPath);
-                    addedFiles.push(fileName);
-                } catch (copyErr) {
-                    console.error(`[Fonts] Failed to copy ${filePath}:`, copyErr);
-                }
+                const fileName = path.basename(filePath);
+                const destPath = path.join(USER_FONTS_DIR, fileName);
+                await fs.promises.copyFile(filePath, destPath);
+                addedFiles.push(fileName);
             }
         }
         return { success: true, addedCount: addedFiles.length };
-    } catch (e) {
-        return { success: false, error: e.message };
-    }
+    } catch (e) { return { success: false, error: e.message }; }
 });
 
 ipcMain.handle('open-fonts-folder', async () => {
     try {
         const winFontsPath = process.env.WINDIR ? path.join(process.env.WINDIR, 'Fonts') : 'C:\\Windows\\Fonts';
-        console.log("[Fonts] Opening system fonts folder:", winFontsPath);
-        // [FIX] shell.openExternal or shell.openPath to open explorer
         await shell.openPath(winFontsPath);
         return { success: true };
-    } catch (e) {
-        return { success: false, error: e.message };
-    }
+    } catch (e) { return { success: false, error: e.message }; }
 });
 
 ipcMain.handle('delete-user-fonts', async (event, fileNames) => {
     try {
         if (!Array.isArray(fileNames)) return { success: false, error: 'Invalid input' };
-        
         let deletedCount = 0;
         for (const fileName of fileNames) {
             const fullPath = path.join(USER_FONTS_DIR, fileName);
-            if (fs.existsSync(fullPath)) {
-                await fs.promises.unlink(fullPath);
-                deletedCount++;
-            }
+            if (fs.existsSync(fullPath)) { await fs.promises.unlink(fullPath); deletedCount++; }
         }
         return { success: true, deletedCount };
-    } catch (e) {
-        return { success: false, error: e.message };
+    } catch (e) { return { success: false, error: e.message }; }
+});
+
+ipcMain.handle('load-dev-asset', async (event, { type, fileName }) => {
+    if (type === 'bin') {
+        const sourcePath = foundFilesMap.get(fileName.toLowerCase());
+        if (sourcePath) {
+            const destPath = path.join(BIN_DIR, fileName);
+            fs.copyFileSync(sourcePath, destPath);
+            return { success: true, buffer: fs.readFileSync(destPath) };
+        }
     }
+    const filePath = foundFilesMap.get(fileName.toLowerCase());
+    if (filePath) {
+        try { return { success: true, buffer: await fs.promises.readFile(filePath), fullPath: filePath }; }
+        catch (e) { return { success: false, error: e.message }; }
+    }
+    return { success: false, error: 'File not found' };
 });
-ipcMain.handle('load-dev-asset', async (event, { type, fileName }) => { if (type === 'bin') { const sourcePath = foundFilesMap.get(fileName.toLowerCase()); if (sourcePath) { const destPath = path.join(BIN_DIR, fileName); fs.copyFileSync(sourcePath, destPath); return { success: true, buffer: fs.readFileSync(destPath) }; } } const filePath = foundFilesMap.get(fileName.toLowerCase()); if (filePath) { try { return { success: true, buffer: await fs.promises.readFile(filePath), fullPath: filePath }; } catch (e) { return { success: false, error: e.message }; } } return { success: false, error: 'File not found' }; });
-ipcMain.handle('deploy-native-engine', async (event, { id, fileName, buffer }) => { try { const destPath = path.join(BIN_DIR, fileName); fs.writeFileSync(destPath, Buffer.from(buffer)); return { success: true }; } catch (e) { return { success: false, error: e.message }; } });
-ipcMain.handle('check-native-engine', async () => { const required = ['EzImpoEngine.exe', 'qpdf.exe', 'fix-qdf.exe', 'qpdf30.dll', 'zlib-flate.exe']; const missing = []; for (const f of required) { if (!resolveBinaryPath(f)) { if (f === 'qpdf30.dll') { if (!resolveBinaryPath('qpdf29.dll')) missing.push(f); } else { missing.push(f); } } } return { success: missing.length === 0, missing }; });
-ipcMain.handle('test-native-engine', async (event, exeName) => { try { const targetExe = resolveBinaryPath(exeName); if (!targetExe) return { success: false, error: 'Executable not found on disk' }; return new Promise((resolve) => { execFile(targetExe, [], (error, stdout, stderr) => { resolve({ success: true, output: stdout || stderr, path: targetExe }); }); }); } catch (e) { return { success: false, error: e.message }; } });
-ipcMain.handle('get-pdfjs-paths', async () => { try { const pdfjsDistDir = path.dirname(require.resolve('pdfjs-dist/package.json')); const workerPath = path.join(pdfjsDistDir, 'legacy', 'build', 'pdf.worker.js'); if (!fs.existsSync(workerPath)) { throw new Error('pdf.worker.js not found in pdfjs-dist package.'); } return { success: true, workerSrc: pathToFileURL(workerPath).href, cMapUrl: pathToFileURL(path.join(pdfjsDistDir, 'cmaps')).href + '/', standardFontDataUrl: pathToFileURL(path.join(pdfjsDistDir, 'standard_fonts')).href + '/' }; } catch (e) { return { success: false, error: e.message }; } });
-ipcMain.handle('check-pdf', async (event, filePath) => {
-    const qpdfPath = resolveBinaryPath('qpdf.exe');
-    if (!qpdfPath) return { success: true, needsRepair: false };
-    const safePath = await ensureSafePath(filePath);
-    const cwd = path.dirname(qpdfPath);
-    return new Promise((resolve) => {
-        execFile(qpdfPath, ['--check', safePath], { cwd }, (error) => {
-            if (safePath !== filePath) { try { fs.unlinkSync(safePath); } catch (e) { } }
-            // [FIX] qpdf exit code 3은 단순 경고(Warnings)이므로 출력에는 지장이 없는 경우가 많음.
-            // exit code 2(Errors)일 때만 실제 결함으로 간주하도록 완화.
-            const exitCode = error ? error.code : 0;
-            resolve({ success: true, needsRepair: exitCode === 2 });
+
+ipcMain.handle('deploy-native-engine', async (event, { id, fileName, buffer }) => {
+    try {
+        const destPath = path.join(BIN_DIR, fileName);
+        fs.writeFileSync(destPath, Buffer.from(buffer));
+        return { success: true };
+    } catch (e) { return { success: false, error: e.message }; }
+});
+
+ipcMain.handle('check-native-engine', async () => {
+    const required = ['EzImpoEngine.exe', 'qpdf.exe', 'fix-qdf.exe', 'qpdf30.dll', 'zlib-flate.exe'];
+    const missing = [];
+    for (const f of required) {
+        if (!resolveBinaryPath(f)) {
+            if (f === 'qpdf30.dll') { if (!resolveBinaryPath('qpdf29.dll')) missing.push(f); }
+            else missing.push(f);
+        }
+    }
+    return { success: missing.length === 0, missing };
+});
+
+ipcMain.handle('test-native-engine', async (event, exeName) => {
+    try {
+        const targetExe = resolveBinaryPath(exeName);
+        if (!targetExe) return { success: false, error: 'Executable not found on disk' };
+        return new Promise((resolve) => {
+            execFile(targetExe, [], (error, stdout, stderr) => {
+                resolve({ success: true, output: stdout || stderr, path: targetExe });
+            });
         });
-    });
+    } catch (e) { return { success: false, error: e.message }; }
 });
-ipcMain.handle('fix-pdf', async (event, filePath) => {
-    const fixQdfPath = resolveBinaryPath('fix-qdf.exe');
-    const outPath = path.join(TEMP_DIR, `fixed_${path.basename(filePath).replace(/[^\x00-\x7F]/g, 'non_ascii')}`);
-    if (!fixQdfPath) return { success: true, path: filePath };
-    const safePath = await ensureSafePath(filePath);
-    const cwd = path.dirname(fixQdfPath);
-    return new Promise((resolve) => {
-        execFile(fixQdfPath, [safePath, outPath], { cwd }, (error) => {
-            if (safePath !== filePath) { try { fs.unlinkSync(safePath); } catch (e) { } }
-            resolve({ success: true, path: error ? filePath : outPath });
-        });
-    });
-});
+
 ipcMain.handle('open-path', async (event, filePath) => {
     try {
-        const { shell } = require('electron');
-        if (fs.existsSync(filePath)) {
-            // [FIX] shell.showItemInFolder to open explorer and highlight
-            shell.showItemInFolder(filePath);
-            return { success: true };
-        }
+        if (fs.existsSync(filePath)) { shell.showItemInFolder(filePath); return { success: true }; }
         return { success: false, error: 'File not found' };
-    } catch (e) {
-        return { success: false, error: e.message };
-    }
+    } catch (e) { return { success: false, error: e.message }; }
 });
 
 ipcMain.handle('open-file', async (event, filePath) => {
     try {
-        const { shell } = require('electron');
-        if (fs.existsSync(filePath)) {
-            // [NEW] shell.openPath to execute/run the file with default app
-            await shell.openPath(filePath);
-            return { success: true };
-        }
+        if (fs.existsSync(filePath)) { await shell.openPath(filePath); return { success: true }; }
         return { success: false, error: 'File not found' };
-    } catch (e) {
-        return { success: false, error: e.message };
-    }
+    } catch (e) { return { success: false, error: e.message }; }
 });
+ipcMain.handle('check-pdf', async (event, filePath) => {
+    return { success: true, needsRepair: false };
+});
+
+ipcMain.handle('fix-pdf', async (event, filePath) => {
+    return { success: true, path: filePath };
+});
+
 ipcMain.handle('decrypt-pdf', async (event, filePath, password = '') => {
     const qpdfPath = resolveBinaryPath('qpdf.exe');
-    if (!qpdfPath) {
-        // [FIX] Distinguish between missing engine and encryption
-        return { success: false, error: "ENGINE_NOT_FOUND", message: "PDF 처리 엔진(qpdf.exe)을 찾을 수 없습니다." };
-    }
+    if (!qpdfPath) return { success: false, error: "ENGINE_NOT_FOUND" };
     const safePath = await ensureSafePath(filePath);
     const cwd = path.dirname(qpdfPath);
     const isEncrypted = await new Promise(resolve => {
-        execFile(qpdfPath, ['--is-encrypted', safePath], { cwd }, (error) => {
-            if (!error) resolve(true); else resolve(false);
-        });
+        execFile(qpdfPath, ['--is-encrypted', safePath], { cwd }, (error) => { resolve(!error); });
     });
     if (!isEncrypted) {
         if (safePath !== filePath) { try { fs.unlinkSync(safePath); } catch (e) { } }
@@ -1383,442 +1351,217 @@ ipcMain.handle('decrypt-pdf', async (event, filePath, password = '') => {
     }
     const outPath = path.join(TEMP_DIR, `decrypted_${Date.now()}_tmp.pdf`);
     return new Promise((resolve) => {
-        const args = ['--decrypt', `--password=${password}`, safePath, outPath];
-        execFile(qpdfPath, args, { cwd }, (error, stdout, stderr) => {
+        execFile(qpdfPath, ['--decrypt', `--password=${password}`, safePath, outPath], { cwd }, (error) => {
             if (safePath !== filePath) { try { fs.unlinkSync(safePath); } catch (e) { } }
-            if (fs.existsSync(outPath) && fs.statSync(outPath).size > 0) {
-                resolve({ success: true, decrypted: true, path: outPath });
-            } else {
-                console.warn("[Decrypt] QPDF failed:", stderr);
-                resolve({ success: false, error: "Decryption failed or password incorrect" });
-            }
+            if (fs.existsSync(outPath)) resolve({ success: true, decrypted: true, path: outPath });
+            else resolve({ success: false, error: "Decryption failed" });
         });
     });
 });
-ipcMain.handle('save-temp-pdf', async (event, buffer) => { try { const tempPath = path.join(TEMP_DIR, `corrected_${Date.now()}.pdf`); await fs.promises.writeFile(tempPath, Buffer.from(buffer)); return { success: true, path: tempPath }; } catch (e) { return { success: false, error: e.message }; } });
 
-// [Optimization] Move PDF parsing out of the browser renderer to bypass V8 memory limits for huge files
-ipcMain.handle('normalize-pdf-rotation', async (event, filePath) => {
+ipcMain.handle('save-temp-pdf', async (event, buffer) => {
     try {
-        const outPath = path.join(TEMP_DIR, `normalized_${Date.now()}.pdf`);
-        const pdfBytes = await fs.promises.readFile(filePath);
-        const srcDoc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
-        const newDoc = await PDFDocument.create();
-
-        const sourcePages = srcDoc.getPages();
-
-        // [FIX] 빈 페이지(/Contents 없음)가 포함된 경우 embedPages가 실패하는 문제 해결
-        const embeddedPages = [];
-        for (const page of sourcePages) {
-            const hasContents = page.node.get(PDFName.of('Contents')) !== undefined;
-            if (hasContents) {
-                const [embedded] = await newDoc.embedPages([page]);
-                embeddedPages.push(embedded);
-            } else {
-                embeddedPages.push(null);
-            }
-        }
-
-        for (let i = 0; i < sourcePages.length; i++) {
-            const sourcePage = sourcePages[i];
-            const embeddedPage = embeddedPages[i];
-            const size = sourcePage.getSize();
-            const rotation = sourcePage.getRotation();
-
-            const newPage = newDoc.addPage(
-                rotation.angle === 90 || rotation.angle === 270 ? [size.height, size.width] : [size.width, size.height]
-            );
-
-            if (embeddedPage) {
-                let x = 0;
-                let y = 0;
-                if (rotation.angle === 90) x = size.width;
-                else if (rotation.angle === 180) { x = size.width; y = size.height; }
-                else if (rotation.angle === 270) y = size.height;
-
-                newPage.drawPage(embeddedPage, {
-                    x,
-                    y,
-                    rotate: degrees(-rotation.angle),
-                });
-            }
-        }
-
-        const savedBytes = await newDoc.save({ useObjectStreams: false });
-        await fs.promises.writeFile(outPath, savedBytes);
-        return { success: true, path: outPath };
-    } catch (e) {
-        return { success: false, error: e.message };
-    }
+        const tempPath = path.join(TEMP_DIR, `temp_${Date.now()}.pdf`);
+        await fs.promises.writeFile(tempPath, Buffer.from(buffer));
+        return { success: true, path: tempPath };
+    } catch (e) { return { success: false, error: e.message }; }
 });
 
-// [Optimization] Offload memory-heavy PDF merging to Node.js backend
 ipcMain.handle('merge-pdfs-native', async (event, options) => {
     try {
-        const { files, mode, layoutMode, repeatMode, insertBlankPage, blankPageCount, activeTab, splitMode, centerBleed, pageRange, targetPage, insertCount } = options;
-        if (!files || files.length === 0) throw new Error("No files provided for merge.");
+        const { sequence, targetPath, openFolder } = options;
+        if (!sequence || !Array.isArray(sequence)) throw new Error("Invalid sequence data");
 
+        const { PDFDocument, degrees } = require('pdf-lib');
         const mergedPdf = await PDFDocument.create();
-        const loadedPdfs = [];
-        const copiedPagesMap = [];
-        const embeddedPagesMap = [];
+        const documentCache = new Map();
 
-        for (let i = 0; i < files.length; i++) {
-            event.sender.send('merge-progress', { status: `${files[i].name} 구조 해석 중... (${i + 1}/${files.length})`, progress: ((i + 1) / files.length) * 20 });
+        event.sender.send('merge-progress', { status: '페이지 조합 중...', progress: 10 });
 
-            const fileBuffer = await fs.promises.readFile(files[i].path);
-            const pdf = await PDFDocument.load(fileBuffer, { ignoreEncryption: true });
-            loadedPdfs.push(pdf);
+        for (let i = 0; i < sequence.length; i++) {
+            const item = sequence[i];
+            event.sender.send('merge-progress', { 
+                status: `진행 중: ${i + 1} / ${sequence.length}`, 
+                progress: 10 + (i / sequence.length) * 80 
+            });
 
-            const indices = pdf.getPageIndices();
-            const copied = await mergedPdf.copyPages(pdf, indices);
-            if (files[i].rotation !== 0) {
-                for (const page of copied) {
-                    const existing = page.getRotation().angle;
-                    page.setRotation(degrees(existing + files[i].rotation));
-                }
-            }
-            copiedPagesMap.push(copied);
+            if (item.type === 'blank') {
+                const mmToUnits = 2.8346;
+                const tW = (options.targetWidth || 0) * mmToUnits;
+                const tH = (options.targetHeight || 0) * mmToUnits;
+                const margin = (options.globalMargin || 0) * mmToUnits;
 
-            if (layoutMode !== 'default') {
-                const embedded = [];
-                for (const page of pdf.getPages()) {
-                    const hasContents = page.node.get(PDFName.of('Contents')) !== undefined;
-                    if (hasContents) {
-                        const [emb] = await mergedPdf.embedPages([page]);
-                        embedded.push(emb);
-                    } else {
-                        embedded.push(null);
-                    }
-                }
-                embeddedPagesMap.push(embedded);
-            }
-        }
-
-        let pendingPage = null;
-
-        const processPage = (fileIndex, pageIndex) => {
-            if (layoutMode === 'default') {
-                const page = copiedPagesMap[fileIndex][pageIndex];
-                mergedPdf.addPage(page);
-            } else {
-                const emb = embeddedPagesMap[fileIndex][pageIndex];
-                const fileInfo = files[fileIndex];
-                const sourceDoc = loadedPdfs[fileIndex];
-                const userRotation = fileInfo.rotation;
-
-                if (!pendingPage) {
-                    pendingPage = { emb, fileIndex, pageIndex, rotation: userRotation, srcPage: sourceDoc.getPages()[pageIndex] };
+                let fW, fH;
+                if (tW > 0 && tH > 0) {
+                    fW = tW;
+                    fH = tH;
                 } else {
-                    const p1 = pendingPage;
-                    const p2 = { emb, fileIndex, pageIndex, rotation: userRotation, srcPage: sourceDoc.getPages()[pageIndex] };
-
-                    const getDim = (embObj, rot, srcPage) => {
-                        const srcRot = srcPage.getRotation().angle;
-                        const totalRot = (srcRot + rot) % 360;
-                        const isSideways = totalRot === 90 || totalRot === 270;
-                        return {
-                            w: isSideways ? embObj.height : embObj.width,
-                            h: isSideways ? embObj.width : embObj.height,
-                            rot: totalRot
-                        };
-                    };
-
-                    const d1 = getDim(p1.emb, p1.rotation, p1.srcPage);
-                    const d2 = getDim(p2.emb, p2.rotation, p2.srcPage);
-
-                    let canvasW, canvasH;
-                    if (layoutMode === 'horizontal') {
-                        canvasW = d1.w + d2.w;
-                        canvasH = Math.max(d1.h, d2.h);
-                    } else { // vertical
-                        canvasW = Math.max(d1.w, d2.w);
-                        canvasH = d1.h + d2.h;
-                    }
-
-                    const page = mergedPdf.addPage([canvasW, canvasH]);
-
-                    const draw = (embObj, d, x, y) => {
-                        let drawOpts = { x, y, width: embObj.width, height: embObj.height, rotate: degrees(d.rot) };
-
-                        if (d.rot === 90) {
-                            drawOpts.x += d.w;
-                        } else if (d.rot === 180) {
-                            drawOpts.x += d.w;
-                            drawOpts.y += d.h;
-                        } else if (d.rot === 270) {
-                            drawOpts.y += d.h;
-                        }
-
-                        if (layoutMode === 'horizontal') {
-                            drawOpts.y += (canvasH - d.h) / 2;
-                        } else {
-                            drawOpts.x += (canvasW - d.w) / 2;
-                        }
-                        page.drawPage(embObj, drawOpts);
-                    };
-
-                    if (layoutMode === 'horizontal') {
-                        draw(p1.emb, d1, 0, 0);
-                        draw(p2.emb, d2, d1.w, 0);
-                    } else {
-                        draw(p2.emb, d2, 0, 0);
-                        draw(p1.emb, d1, 0, d2.h);
-                    }
-                    pendingPage = null;
+                    const prevPage = mergedPdf.getPageCount() > 0 ? mergedPdf.getPages()[mergedPdf.getPageCount() - 1] : null;
+                    const size = prevPage ? prevPage.getSize() : { width: 595, height: 841 }; // A4 Default
+                    fW = size.width + (margin * 2);
+                    fH = size.height + (margin * 2);
                 }
+                mergedPdf.addPage([fW, fH]);
+                continue;
             }
-        };
 
-        const flushPendingPage = () => {
-            if (pendingPage) {
-                const page = copiedPagesMap[pendingPage.fileIndex][pendingPage.pageIndex];
-                mergedPdf.addPage(page);
-                pendingPage = null;
-            }
-        };
-
-        if (activeTab === 'combine' || !activeTab) {
-            if (mode === 'merge') {
-                for (let i = 0; i < files.length; i++) {
-                    event.sender.send('merge-progress', { status: `${files[i].name} 병합 중... (${i + 1}/${files.length})`, progress: 20 + ((i + 1) / files.length) * 80 });
-                    const indices = loadedPdfs[i].getPageIndices();
-
-                    for (const idx of indices) {
-                        processPage(i, idx);
-                    }
-
-                    if (insertBlankPage && i < files.length - 1) {
-                        const lastPageSize = copiedPagesMap[i][indices[indices.length - 1]].getSize();
-                        if (layoutMode === 'default') {
-                            for (let b = 0; b < blankPageCount; b++) mergedPdf.addPage([lastPageSize.width, lastPageSize.height]);
-                        } else {
-                            flushPendingPage();
-                            for (let b = 0; b < blankPageCount; b++) mergedPdf.addPage([lastPageSize.width, lastPageSize.height]);
-                        }
-                    }
+            if (item.type === 'page' && item.path) {
+                if (!documentCache.has(item.path)) {
+                    const fileBuffer = await fs.promises.readFile(item.path);
+                    const pdf = await PDFDocument.load(fileBuffer, { ignoreEncryption: true });
+                    const copied = await mergedPdf.copyPages(pdf, pdf.getPageIndices());
+                    const embedded = await mergedPdf.embedPages(pdf.getPages());
+                    documentCache.set(item.path, { copied, embedded });
                 }
-            } else if (mode === 'interleave') {
-                if (files.length < 2) throw new Error('교차 병합을 위해서는 최소 2개의 파일이 필요합니다.');
 
-                let maxPages = 0;
-                if (repeatMode === 'front') maxPages = loadedPdfs[1].getPageCount();
-                else if (repeatMode === 'back') maxPages = loadedPdfs[0].getPageCount();
-                else maxPages = Math.max(...loadedPdfs.map(p => p.getPageCount()));
-
-                for (let i = 0; i < maxPages; i++) {
-                    event.sender.send('merge-progress', { status: `페이지 교차 병합 중... (${i + 1}/${maxPages})`, progress: 20 + ((i + 1) / maxPages) * 80 });
-                    for (let j = 0; j < files.length; j++) {
-                        const pageCount = loadedPdfs[j].getPageCount();
-                        let sourcePageIndex = i;
-
-                        if (j === 0 && repeatMode === 'front' && pageCount === 1) sourcePageIndex = 0;
-                        else if (j === 1 && repeatMode === 'back' && pageCount === 1) sourcePageIndex = 0;
-
-                        if (sourcePageIndex < pageCount) processPage(j, sourcePageIndex);
-                    }
-                }
-            } else if (mode === 'reverse') {
-                for (let i = 0; i < files.length; i++) {
-                    event.sender.send('merge-progress', { status: `${files[i].name} 역순 처리 중... (${i + 1}/${files.length})`, progress: 20 + ((i + 1) / files.length) * 80 });
-                    const indices = loadedPdfs[i].getPageIndices().reverse();
-                    for (const idx of indices) processPage(i, idx);
-                }
-            }
-        } else if (activeTab === 'split') {
-            const bleedPoints = (centerBleed || 0) * 2.83465;
-
-            for (let i = 0; i < files.length; i++) {
-                event.sender.send('merge-progress', { status: `${files[i].name} 나누기 처리 중...`, progress: 20 + ((i + 1) / files.length) * 80 });
-                const pdf = loadedPdfs[i];
-                const pages = pdf.getPages();
-
-                const embedded = await mergedPdf.embedPages(pages);
-                
-                for (let pIdx = 0; pIdx < pages.length; pIdx++) {
-                    const emb = embedded[pIdx];
-                    const { width, height } = pages[pIdx].getSize();
+                const cached = documentCache.get(item.path);
+                if (item.pageIndex >= 0 && item.pageIndex < cached.copied.length) {
+                    const sourcePage = cached.copied[item.pageIndex];
+                    const emb = cached.embedded[item.pageIndex];
+                    const mmToUnits = 2.8346;
                     
-                    if (splitMode === 'vertical') {
-                        const halfH = height / 2;
-                        const bleed = (options.centerBleed || 0) * 2.8346;
+                    const tW = Number(options.targetWidth || 0) * mmToUnits;
+                    const tH = Number(options.targetHeight || 0) * mmToUnits;
+                    const margin = Number(options.globalMargin || 0) * mmToUnits;
+                    const isAutoScale = options.isAutoScale !== false;
 
-                        // Top Page
-                        const pageTop = mergedPdf.addPage([width, halfH + bleed]);
-                        pageTop.setMediaBox(0, 0, width, halfH + bleed);
-                        pageTop.setCropBox(0, 0, width, halfH + bleed);
-                        pageTop.drawPage(emb, { x: 0, y: -(halfH - bleed), width: width, height: height });
+                    console.log(`[MergeNative] Page ${i}: tW=${tW}, tH=${tH}, margin=${margin}, autoScale=${isAutoScale}, rot=${item.rotation || 0}`);
 
-                        // Bottom Page
-                        const pageBottom = mergedPdf.addPage([width, halfH + bleed]);
-                        pageBottom.setMediaBox(0, 0, width, halfH + bleed);
-                        pageBottom.setCropBox(0, 0, width, halfH + bleed);
-                        pageBottom.drawPage(emb, { x: 0, y: 0, width: width, height: height });
-                    } else {
-                        const halfW = width / 2;
-                        const bleed = (options.centerBleed || 0) * 2.8346;
+                    if (item.rotation) {
+                        const current = sourcePage.getRotation().angle;
+                        sourcePage.setRotation(degrees((current + item.rotation) % 360));
+                    }
 
-                        // Left Page
-                        const pageLeft = mergedPdf.addPage([halfW + bleed, height]);
-                        pageLeft.setMediaBox(0, 0, halfW + bleed, height);
-                        pageLeft.setCropBox(0, 0, halfW + bleed, height);
-                        pageLeft.drawPage(emb, { x: 0, y: 0, width: width, height: height });
+                    // Get final rotated dimensions of the source content
+                    const { width: sW, height: sH } = sourcePage.getSize();
 
-                        // Right Page
-                        const pageRight = mergedPdf.addPage([halfW + bleedPoints, height]);
-                        pageRight.setMediaBox(0, 0, halfW + bleedPoints, height);
-                        pageRight.setCropBox(0, 0, halfW + bleedPoints, height);
+                    if (item.split && item.split !== 'none') {
+                        const bleed = (options.centerBleed || 0) * mmToUnits;
                         
-                        pageRight.drawPage(emb, { 
-                            x: -(halfW - bleedPoints), 
-                            y: 0, 
-                            width: width, 
-                            height: height 
+                        const drawSplit = (sx, sy, sw, sh) => {
+                            let fW = tW > 0 ? tW : sw + (margin * 2);
+                            let fH = tH > 0 ? tH : sh + (margin * 2);
+                            const newPage = mergedPdf.addPage([fW, fH]);
+                            
+                            const rotAngle = sourcePage.getRotation().angle;
+                            let scale = 1.0;
+                            if (tW > 0 && tH > 0 && isAutoScale) {
+                                scale = Math.min(tW / sw, tH / sh);
+                            }
+
+                            const scaledWidth = emb.width * scale;
+                            const scaledHeight = emb.height * scale;
+                            const scaledSW = sw * scale;
+                            const scaledSH = sh * scale;
+
+                            const offsetX = tW > 0 ? (tW - scaledSW) / 2 : margin;
+                            const offsetY = tH > 0 ? (tH - scaledSH) / 2 : margin;
+
+                            let dx = offsetX - (sx * scale);
+                            let dy = offsetY - (sy * scale);
+
+                            // Rotation correction for origin (pdf-lib draws from bottom-left before rotation)
+                            if (rotAngle === 90) dx += scaledSH;
+                            else if (rotAngle === 180) { dx += scaledSW; dy += scaledSH; }
+                            else if (rotAngle === 270) dy += scaledSW;
+
+                            newPage.drawPage(emb, { 
+                                x: dx, y: dy, 
+                                width: scaledWidth, height: scaledHeight, 
+                                rotate: degrees(rotAngle) 
+                            });
+                        };
+
+                        if (item.split === 'horizontal') {
+                            const halfH = sH / 2;
+                            drawSplit(0, halfH - bleed, sW, halfH + bleed); // Top
+                            drawSplit(0, 0, sW, halfH + bleed);           // Bottom
+                        } else if (item.split === 'vertical') {
+                            const halfW = sW / 2;
+                            drawSplit(0, 0, halfW + bleed, sH);           // Left
+                            drawSplit(halfW - bleed, 0, halfW + bleed, sH); // Right
+                        } else if (item.split === 'saddle') {
+                            const halfW = sW / 2;
+                            drawSplit(halfW - bleed, 0, halfW + bleed, sH); // Right
+                            drawSplit(0, 0, halfW + bleed, sH);           // Left
+                        }
+                    } else {
+                        // NORMAL PAGE (NO SPLIT)
+                        let fW = tW > 0 ? tW : sW + (margin * 2);
+                        let fH = tH > 0 ? tH : sH + (margin * 2);
+                        const newPage = mergedPdf.addPage([fW, fH]);
+
+                        const rotAngle = sourcePage.getRotation().angle;
+                        let scale = 1.0;
+                        if (tW > 0 && tH > 0 && isAutoScale) {
+                            scale = Math.min(tW / sW, tH / sH);
+                        }
+
+                        const scaledWidth = emb.width * scale;
+                        const scaledHeight = emb.height * scale;
+                        const scaledSW = sW * scale;
+                        const scaledSH = sH * scale;
+
+                        const offsetX = tW > 0 ? (tW - scaledSW) / 2 : margin;
+                        const offsetY = tH > 0 ? (tH - scaledSH) / 2 : margin;
+
+                        let dx = offsetX;
+                        let dy = offsetY;
+
+                        if (rotAngle === 90) dx += scaledSH;
+                        else if (rotAngle === 180) { dx += scaledSW; dy += scaledSH; }
+                        else if (rotAngle === 270) dy += scaledSW;
+
+                        newPage.drawPage(emb, { 
+                            x: dx, y: dy, 
+                            width: scaledWidth, height: scaledHeight, 
+                            rotate: degrees(rotAngle) 
                         });
                     }
                 }
             }
-
-            // [Feature] Saddle-Stitch De-imposition Re-ordering Logic
-            if (activeTab === 'split' && splitMode === 'saddle') {
-                const allSplitPages = mergedPdf.getPages();
-                let totalSplit = allSplitPages.length;
-                
-                // [FIX] Ensure N is a multiple of 4 (Padding with blank pages if needed)
-                const remainder = totalSplit % 4;
-                if (remainder !== 0) {
-                    const paddingCount = 4 - remainder;
-                    const lastSize = allSplitPages[totalSplit - 1].getSize();
-                    for (let p = 0; p < paddingCount; p++) {
-                        mergedPdf.addPage([lastSize.width, lastSize.height]);
-                    }
-                    totalSplit += paddingCount;
-                }
-
-                // Create a new document to hold the sorted results
-                const sortedPdf = await PDFDocument.create();
-                const S = totalSplit / 4;
-                
-                // Re-sort based on logical order (1, 2, 3, ...)
-                // Logical Page 2i+1, 2i+2 -> allSplitPages[4i+1], allSplitPages[4i+2] (for i=0~S-1)
-                // Logical Page N-2i-1, N-2i -> allSplitPages[4i+3], allSplitPages[4i+0] (for i=S-1~0)
-                
-                const targetIndices = [];
-                // Phase 1: Forward (Pages 1, 2, 3, 4, ... up to half)
-                for (let i = 0; i < S; i++) {
-                    targetIndices.push(4 * i + 1);
-                    targetIndices.push(4 * i + 2);
-                }
-                // Phase 2: Backward (Remaining half from center to ends)
-                for (let i = S - 1; i >= 0; i--) {
-                    targetIndices.push(4 * i + 3);
-                    targetIndices.push(4 * i + 0);
-                }
-
-                // Copy pages in the new logical order
-                const pagesToCopy = mergedPdf.getPages();
-                const copiedPages = await sortedPdf.copyPages(mergedPdf, targetIndices);
-                for (const page of copiedPages) {
-                    sortedPdf.addPage(page);
-                }
-
-                // IMPORTANT: Use the sorted PDF for the final save
-                event.sender.send('merge-progress', { status: '파일 저장 중...', progress: 100 });
-                const finalBytes = await sortedPdf.save({ useObjectStreams: false });
-                
-                let finalPath = path.join(TEMP_DIR, `saddle_split_${Date.now()}.pdf`);
-                if (options.targetPath) {
-                    let targetPath = options.targetPath;
-                    const dir = path.dirname(targetPath);
-                    const ext = path.extname(targetPath);
-                    const base = path.basename(targetPath, ext);
-                    let attempt = 0;
-                    while (fs.existsSync(targetPath)) {
-                        attempt++;
-                        targetPath = path.join(dir, `${base}_${attempt}${ext}`);
-                    }
-                    finalPath = targetPath;
-                }
-
-                await fs.promises.writeFile(finalPath, finalBytes);
-
-                if (options.openFolder && fs.existsSync(finalPath)) {
-                    shell.showItemInFolder(finalPath);
-                }
-
-                return { success: true, path: finalPath };
-            }
-        } else if (activeTab === 'edit') {
-            const parseRanges = (str, max) => {
-                const results = new Set();
-                if (!str) return results;
-                str.split(',').forEach(part => {
-                    if (part.includes('-')) {
-                        const [start, end] = part.split('-').map(n => parseInt(n.trim()));
-                        if (start && end) {
-                            for (let i = start; i <= Math.min(end, max); i++) results.add(i - 1);
-                        }
-                    } else {
-                        const val = parseInt(part.trim());
-                        if (val) results.add(val - 1);
-                    }
-                });
-                return results;
-            };
-
-            for (let i = 0; i < files.length; i++) {
-                const pdf = loadedPdfs[i];
-                const pageCount = pdf.getPageCount();
-                const targetIndices = pageRange ? parseRanges(pageRange, pageCount) : new Set(pdf.getPageIndices());
-
-                const copied = copiedPagesMap[i];
-                for (let j = 0; j < pageCount; j++) {
-                    // Page selection logic (Only add if pageRange is empty or index is in range)
-                    if (!pageRange || targetIndices.has(j)) {
-                        mergedPdf.addPage(copied[j]);
-                    }
-                    
-                    // Insert Blank Page at specific position (1-indexed)
-                    if (targetPage && j + 1 === targetPage) {
-                        const pageSize = copied[j].getSize();
-                        for (let b = 0; b < (insertCount || 0); b++) {
-                            mergedPdf.addPage([pageSize.width, pageSize.height]);
-                        }
-                    }
-                }
-            }
         }
 
-        flushPendingPage();
-
-        event.sender.send('merge-progress', { status: '파일 저장 중...', progress: 100 });
-        const pdfBytes = await mergedPdf.save({ useObjectStreams: false });
-
-        let finalPath = path.join(TEMP_DIR, `native_merge_${Date.now()}.pdf`);
+        const finalBytes = await mergedPdf.save({ useObjectStreams: false });
+        let finalPath = targetPath || path.join(TEMP_DIR, `edited_${Date.now()}.pdf`);
         
-        if (options.targetPath) {
-            let targetPath = options.targetPath;
-            const dir = path.dirname(targetPath);
-            const ext = path.extname(targetPath);
-            const base = path.basename(targetPath, ext);
-            
-            finalPath = targetPath;
+        // Deduplicate path if exists
+        if (fs.existsSync(finalPath)) {
+            const dir = path.dirname(finalPath);
+            const ext = path.extname(finalPath);
+            const base = path.basename(finalPath, ext);
+            let attempt = 1;
+            while (fs.existsSync(finalPath)) {
+                finalPath = path.join(dir, `${base}_(${attempt})${ext}`);
+                attempt++;
+            }
         }
 
-        await fs.promises.writeFile(finalPath, pdfBytes);
-
-        if (options.openFolder && fs.existsSync(finalPath)) {
-            shell.showItemInFolder(finalPath);
-        }
-
+        await fs.promises.writeFile(finalPath, finalBytes);
+        if (openFolder) shell.showItemInFolder(finalPath);
+        event.sender.send('merge-progress', { status: '완료!', progress: 100 });
         return { success: true, path: finalPath };
     } catch (e) {
-        console.error("Native Merge Failed:", e);
+        console.error("Merge Failed:", e);
         return { success: false, error: e.message };
     }
 });
 
 // [End of Smart Hybrid Flatten Cleanup]
+
+ipcMain.handle('get-pdfjs-paths', async () => {
+    try {
+        const pdfjsPath = path.join(__dirname, '../node_modules/pdfjs-dist');
+        return {
+            success: true,
+            workerSrc: pathToFileURL(path.join(pdfjsPath, 'build/pdf.worker.min.js')).href,
+            cMapUrl: pathToFileURL(path.join(pdfjsPath, 'cmaps/')).href,
+            standardFontDataUrl: pathToFileURL(path.join(pdfjsPath, 'standard_fonts/')).href
+        };
+    } catch (e) {
+        return { success: false, error: e.message };
+    }
+});
 
 ipcMain.handle('sanitize-pdf', async (event, filePath) => {
     try {

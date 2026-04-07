@@ -346,6 +346,7 @@ export const usePdfManager = () => {
     const handleFileLoad = async (uploadedFile: File, isReplacement: boolean, trueOriginalFile?: File) => {
         const pdfjsPaths = await initPdfEngine();
         cleanupResources();
+
         setIsProcessing(true);
         setStatusMessage('초기 구조 분석 중...');
         
