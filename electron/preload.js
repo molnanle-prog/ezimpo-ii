@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onMergeProgress: (callback) => ipcRenderer.on('merge-progress', (_event, data) => callback(data)),
 
   openPath: (filePath) => ipcRenderer.invoke('open-path', filePath),
+  openFile: (filePath) => ipcRenderer.invoke('open-file', filePath),
   clearTempFiles: () => ipcRenderer.send('clear-temp-files'),
 
   // Optimize PDF (Rasterize/Downsample) for Export

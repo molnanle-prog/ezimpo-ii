@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { X, FilePlus, ArrowRight, ArrowDown, Shuffle, RotateCw, Trash2, FileText, Check, AlertTriangle, Loader2, GripVertical, PlusSquare, Columns, Rows } from 'lucide-react';
+import { X, FilePlus, ArrowRight, ArrowDown, Shuffle, RotateCw, Trash2, FileText, Check, AlertTriangle, Loader2, GripVertical, PlusSquare, Columns, Rows, FolderOpen, ExternalLink, CheckCircle2 } from 'lucide-react';
 import { PDFDocument, degrees } from 'pdf-lib';
 import { useSettings } from '../state/AppContext';
 
@@ -167,8 +167,24 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
     setStatusMessage('PDF 처리 중...');
     setProgress(10);
 
+      const getOutputFilename = () => {
+        if (files.length === 0) return `ezimpo_${new Date().getTime()}.pdf`;
+        const firstFile = files[0];
+        const originalName = firstFile.file.name.replace(/\.[^/.]+$/, "");
+        
+        let actionName = '결과';
+        if (activeTab === 'combine') actionName = '합치기';
+        else if (activeTab === 'split') actionName = '나누기';
+        else if (activeTab === 'edit') actionName = '편집';
+        
+        return `${originalName}_${actionName}.pdf`;
+      };
+
+    const outputName = getOutputFilename();
+
     try {
       const electronAPI = (window as any).electronAPI;
+
       if (electronAPI) {
         // [Electron Optimization] Offload to Main Process to prevent V8 2GB memory Allocation Failure
 
@@ -178,6 +194,14 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
           setProgress(data.progress);
         };
         electronAPI.onMergeProgress(progressHandler);
+
+        // [REFINED] Always calculate target path to save to original folder
+        let targetPath = undefined;
+        if ((files[0].file as any).path) {
+          const fullPath = (files[0].file as any).path;
+          const dir = fullPath.substring(0, fullPath.lastIndexOf('\\') + 1 || fullPath.lastIndexOf('/') + 1);
+          targetPath = dir + outputName;
+        }
 
         const options = {
           files: files.map(f => ({ path: (f.file as any).path, rotation: f.rotation, name: f.file.name })),
@@ -191,7 +215,9 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
           centerBleed,
           pageRange,
           targetPages,
-          insertCount
+          insertCount,
+          targetPath,
+          openFolder: !shouldLoad // Only open folder for direct save, not for 'Save and Load'
         };
 
         const result = await electronAPI.mergePdfsNative(options);
@@ -201,34 +227,24 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
         }
 
         if (shouldLoad) {
-          setStatusMessage('앱으로 불러오는 중...');
-          // Dummy file with absolute path to skip ArrayBuffer loading in browser
-          const file = new File([], `merged_${new Date().getTime()}.pdf`, { type: 'application/pdf' });
+          setStatusMessage('저장된 파일을 불러오는 중...');
+          // Use false for isReplacement to trigger a fresh load and reset old state
+          const file = new File([], outputName, { type: 'application/pdf' });
           Object.defineProperty(file, 'path', { value: result.path });
-          onFileLoad(file, true);
-          setStatusMessage('미리보기에 적용되었습니다.');
+          onFileLoad(file, false); 
+          
+          setProgress(100);
+          setTimeout(() => {
+            setIsProcessing(false);
+            onClose();
+          }, 500);
         } else {
-          // Send a message to save it or use Electron's API to show save dialog natively
-          // For now, if shouldLoad is false, we can trigger a download
-          const fileData = await electronAPI.readFileBuffer(result.path);
-          if (fileData.success) {
-            const blob = new Blob([fileData.buffer], { type: 'application/pdf' });
-            const link = document.createElement('a');
-            link.href = URL.createObjectURL(blob);
-            link.download = `merged_${new Date().getTime()}.pdf`;
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-            setStatusMessage('파일이 저장되었습니다.');
-          }
+          setIsProcessing(false);
+          setProgress(100);
+          setStatusMessage('');
         }
 
-        setProgress(100);
-        setTimeout(() => {
-          setIsProcessing(false);
-        }, 1000);
-
-        return; // Exit here, skipping the heavy browser implementation
+        return; // Exit here
       }
 
       // [Web Fallback] For browser-only environments without electronAPI
@@ -439,7 +455,7 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
       if (shouldLoad) {
         setStatusMessage('앱으로 불러오는 중...');
         const blob = new Blob([pdfBytes as unknown as BlobPart], { type: 'application/pdf' });
-        const file = new File([blob], `merged_${new Date().getTime()}.pdf`, { type: 'application/pdf' });
+        const file = new File([blob], outputName, { type: 'application/pdf' });
         onFileLoad(file, true); // [MODIFIED] Use replacement mode
         setStatusMessage('미리보기에 적용되었습니다.');
       } else {
@@ -447,11 +463,11 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
         const blob = new Blob([pdfBytes as unknown as BlobPart], { type: 'application/pdf' });
         const link = document.createElement('a');
         link.href = URL.createObjectURL(blob);
-        link.download = `merged_${new Date().getTime()}.pdf`;
+        link.download = outputName;
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
-        setStatusMessage('파일이 저장되었습니다.');
+        setStatusMessage('다운로드 폴더에 저장되었습니다.');
       }
 
       setProgress(100);
@@ -898,6 +914,23 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
           </div>
         </div>
 
+        {/* Progress Overlay */}
+        {isProcessing && (
+          <div className="absolute inset-0 z-[60] bg-zinc-950/80 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center animate-in fade-in duration-200">
+            <div className="w-16 h-16 bg-blue-600/20 rounded-full flex items-center justify-center mb-4 ring-2 ring-blue-500/50">
+              <Loader2 className="text-blue-500 animate-spin" size={32} />
+            </div>
+            <h3 className="text-lg font-bold text-white mb-2">{statusMessage || 'PDF 처리 중...'}</h3>
+            <div className="w-64 h-2 bg-zinc-800 rounded-full overflow-hidden mb-2">
+              <div 
+                className="h-full bg-blue-500 transition-all duration-300 ease-out" 
+                style={{ width: `${progress}%` }}
+              ></div>
+            </div>
+            <span className="text-xs text-zinc-500 font-mono">{progress}%</span>
+          </div>
+        )}
+
         {/* Footer */}
         <div className="p-4 border-t border-zinc-800 bg-zinc-950 flex items-center justify-between">
           <div className="text-xs text-zinc-500">
@@ -934,7 +967,7 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
               ) : (
                 <FilePlus size={14} />
               )}
-              <span>바로 불러오기</span>
+              <span>저장후 불러오기</span>
             </button>
           </div>
         </div>

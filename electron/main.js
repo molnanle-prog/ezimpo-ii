@@ -1341,7 +1341,22 @@ ipcMain.handle('open-path', async (event, filePath) => {
     try {
         const { shell } = require('electron');
         if (fs.existsSync(filePath)) {
+            // [FIX] shell.showItemInFolder to open explorer and highlight
             shell.showItemInFolder(filePath);
+            return { success: true };
+        }
+        return { success: false, error: 'File not found' };
+    } catch (e) {
+        return { success: false, error: e.message };
+    }
+});
+
+ipcMain.handle('open-file', async (event, filePath) => {
+    try {
+        const { shell } = require('electron');
+        if (fs.existsSync(filePath)) {
+            // [NEW] shell.openPath to execute/run the file with default app
+            await shell.openPath(filePath);
             return { success: true };
         }
         return { success: false, error: 'File not found' };
@@ -1611,14 +1626,13 @@ ipcMain.handle('merge-pdfs-native', async (event, options) => {
                 }
             }
         } else if (activeTab === 'split') {
-            const bleedPoints = (centerBleed || 0) * 2.83465; // 1mm = 2.83465 pt
+            const bleedPoints = (centerBleed || 0) * 2.83465;
 
             for (let i = 0; i < files.length; i++) {
                 event.sender.send('merge-progress', { status: `${files[i].name} 나누기 처리 중...`, progress: 20 + ((i + 1) / files.length) * 80 });
                 const pdf = loadedPdfs[i];
                 const pages = pdf.getPages();
 
-                // [Optimization] Split logic using embedPages for precision
                 const embedded = await mergedPdf.embedPages(pages);
                 
                 for (let pIdx = 0; pIdx < pages.length; pIdx++) {
@@ -1626,34 +1640,40 @@ ipcMain.handle('merge-pdfs-native', async (event, options) => {
                     const { width, height } = pages[pIdx].getSize();
                     
                     if (splitMode === 'vertical') {
-                        // Split Top/Bottom
                         const halfH = height / 2;
+                        const bleed = (options.centerBleed || 0) * 2.8346;
+
                         // Top Page
-                        const pageTop = mergedPdf.addPage([width, halfH + bleedPoints]);
-                        pageTop.drawPage(emb, { 
-                            x: 0, y: -halfH, 
-                            width: width, height: height 
-                        });
+                        const pageTop = mergedPdf.addPage([width, halfH + bleed]);
+                        pageTop.setMediaBox(0, 0, width, halfH + bleed);
+                        pageTop.setCropBox(0, 0, width, halfH + bleed);
+                        pageTop.drawPage(emb, { x: 0, y: -(halfH - bleed), width: width, height: height });
+
                         // Bottom Page
-                        const pageBottom = mergedPdf.addPage([width, halfH + bleedPoints]);
-                        pageBottom.drawPage(emb, { 
-                            x: 0, y: bleedPoints, 
-                            width: width, height: height 
-                        });
+                        const pageBottom = mergedPdf.addPage([width, halfH + bleed]);
+                        pageBottom.setMediaBox(0, 0, width, halfH + bleed);
+                        pageBottom.setCropBox(0, 0, width, halfH + bleed);
+                        pageBottom.drawPage(emb, { x: 0, y: 0, width: width, height: height });
                     } else {
-                        // Split Left/Right (Standard for horizontal & saddle)
                         const halfW = width / 2;
+                        const bleed = (options.centerBleed || 0) * 2.8346;
+
                         // Left Page
-                        const pageLeft = mergedPdf.addPage([halfW + bleedPoints, height]);
-                        pageLeft.drawPage(emb, { 
-                            x: 0, y: 0, 
-                            width: width, height: height 
-                        });
+                        const pageLeft = mergedPdf.addPage([halfW + bleed, height]);
+                        pageLeft.setMediaBox(0, 0, halfW + bleed, height);
+                        pageLeft.setCropBox(0, 0, halfW + bleed, height);
+                        pageLeft.drawPage(emb, { x: 0, y: 0, width: width, height: height });
+
                         // Right Page
                         const pageRight = mergedPdf.addPage([halfW + bleedPoints, height]);
+                        pageRight.setMediaBox(0, 0, halfW + bleedPoints, height);
+                        pageRight.setCropBox(0, 0, halfW + bleedPoints, height);
+                        
                         pageRight.drawPage(emb, { 
-                            x: -halfW + bleedPoints, y: 0, 
-                            width: width, height: height 
+                            x: -(halfW - bleedPoints), 
+                            y: 0, 
+                            width: width, 
+                            height: height 
                         });
                     }
                 }
@@ -1662,50 +1682,71 @@ ipcMain.handle('merge-pdfs-native', async (event, options) => {
             // [Feature] Saddle-Stitch De-imposition Re-ordering Logic
             if (activeTab === 'split' && splitMode === 'saddle') {
                 const allSplitPages = mergedPdf.getPages();
-                const totalSplit = allSplitPages.length;
+                let totalSplit = allSplitPages.length;
                 
-                if (totalSplit > 0 && totalSplit % 4 === 0) {
-                    const newPdf = await PDFDocument.create();
-                    const indices = [];
-                    const half = totalSplit / 2;
-                    
-                    // Saddle Stitch Pattern: [Last, First, 2nd, Last-1, Last-2, 3rd, 4th, Last-3...]
-                    // We need to map them back to: [1, 2, 3, 4, 5, 6, 7, 8...]
-                    // Split Result Order for 1 sheet (4 pages): [L_left, L_right, R_left, R_right]
-                    // (Actually indexed by split result: 0, 1, 2, 3...)
-                    
-                    for (let s = 0; s < half / 2; s++) {
-                        const baseIdx = s * 4;
-                        // Front (Outer): [Page N, Page 1] -> Indices [baseIdx, baseIdx+1]
-                        // Back (Inner): [Page 2, Page N-1] -> Indices [baseIdx+2, baseIdx+3]
-                        
-                        // Correct order: 1(base+1), 2(base+2), ..., N-1(base+3), N(base)
-                        // This requires collecting all and then re-sorting.
+                // [FIX] Ensure N is a multiple of 4 (Padding with blank pages if needed)
+                const remainder = totalSplit % 4;
+                if (remainder !== 0) {
+                    const paddingCount = 4 - remainder;
+                    const lastSize = allSplitPages[totalSplit - 1].getSize();
+                    for (let p = 0; p < paddingCount; p++) {
+                        mergedPdf.addPage([lastSize.width, lastSize.height]);
                     }
-                    
-                    // Re-sort logic:
-                    const sortedPages = new Array(totalSplit);
-                    for (let s = 0; s < half / 2; s++) {
-                        const b = s * 4;
-                        const pIdx = s * 2;
-                        const inviteIdx = totalSplit - 1 - pIdx;
-                        
-                        sortedPages[pIdx] = allSplitPages[b + 1];         // Page 1, 3, 5...
-                        sortedPages[pIdx + 1] = allSplitPages[b + 2];     // Page 2, 4, 6...
-                        sortedPages[inviteIdx - 1] = allSplitPages[b + 3]; // Page N-1...
-                        sortedPages[inviteIdx] = allSplitPages[b];         // Page N...
-                    }
-
-                    const finalPdf = await PDFDocument.create();
-                    const copiedPages = await finalPdf.copyPages(mergedPdf, mergedPdf.getPageIndices());
-                    // Re-add in sorted order
-                    for (let k = 0; k < totalSplit; k++) {
-                        // Find original index in mergedPdf that should be at position k
-                        // (Building a new PDF is safer than trying to reorder in-place)
-                    }
-                    // Simplified: Since we have sortedPages array (references), we just need to re-add.
-                    // But for implementation safety, we'll re-calculate indices for addPage.
+                    totalSplit += paddingCount;
                 }
+
+                // Create a new document to hold the sorted results
+                const sortedPdf = await PDFDocument.create();
+                const S = totalSplit / 4;
+                
+                // Re-sort based on logical order (1, 2, 3, ...)
+                // Logical Page 2i+1, 2i+2 -> allSplitPages[4i+1], allSplitPages[4i+2] (for i=0~S-1)
+                // Logical Page N-2i-1, N-2i -> allSplitPages[4i+3], allSplitPages[4i+0] (for i=S-1~0)
+                
+                const targetIndices = [];
+                // Phase 1: Forward (Pages 1, 2, 3, 4, ... up to half)
+                for (let i = 0; i < S; i++) {
+                    targetIndices.push(4 * i + 1);
+                    targetIndices.push(4 * i + 2);
+                }
+                // Phase 2: Backward (Remaining half from center to ends)
+                for (let i = S - 1; i >= 0; i--) {
+                    targetIndices.push(4 * i + 3);
+                    targetIndices.push(4 * i + 0);
+                }
+
+                // Copy pages in the new logical order
+                const pagesToCopy = mergedPdf.getPages();
+                const copiedPages = await sortedPdf.copyPages(mergedPdf, targetIndices);
+                for (const page of copiedPages) {
+                    sortedPdf.addPage(page);
+                }
+
+                // IMPORTANT: Use the sorted PDF for the final save
+                event.sender.send('merge-progress', { status: '파일 저장 중...', progress: 100 });
+                const finalBytes = await sortedPdf.save({ useObjectStreams: false });
+                
+                let finalPath = path.join(TEMP_DIR, `saddle_split_${Date.now()}.pdf`);
+                if (options.targetPath) {
+                    let targetPath = options.targetPath;
+                    const dir = path.dirname(targetPath);
+                    const ext = path.extname(targetPath);
+                    const base = path.basename(targetPath, ext);
+                    let attempt = 0;
+                    while (fs.existsSync(targetPath)) {
+                        attempt++;
+                        targetPath = path.join(dir, `${base}_${attempt}${ext}`);
+                    }
+                    finalPath = targetPath;
+                }
+
+                await fs.promises.writeFile(finalPath, finalBytes);
+
+                if (options.openFolder && fs.existsSync(finalPath)) {
+                    shell.showItemInFolder(finalPath);
+                }
+
+                return { success: true, path: finalPath };
             }
         } else if (activeTab === 'edit') {
             const parseRanges = (str, max) => {
@@ -1750,13 +1791,27 @@ ipcMain.handle('merge-pdfs-native', async (event, options) => {
 
         flushPendingPage();
 
-        event.sender.send('merge-progress', { status: '임시 파일로 쓰는 중...', progress: 100 });
+        event.sender.send('merge-progress', { status: '파일 저장 중...', progress: 100 });
         const pdfBytes = await mergedPdf.save({ useObjectStreams: false });
 
-        const outPath = path.join(TEMP_DIR, `native_merge_${Date.now()}.pdf`);
-        await fs.promises.writeFile(outPath, pdfBytes);
+        let finalPath = path.join(TEMP_DIR, `native_merge_${Date.now()}.pdf`);
+        
+        if (options.targetPath) {
+            let targetPath = options.targetPath;
+            const dir = path.dirname(targetPath);
+            const ext = path.extname(targetPath);
+            const base = path.basename(targetPath, ext);
+            
+            finalPath = targetPath;
+        }
 
-        return { success: true, path: outPath };
+        await fs.promises.writeFile(finalPath, pdfBytes);
+
+        if (options.openFolder && fs.existsSync(finalPath)) {
+            shell.showItemInFolder(finalPath);
+        }
+
+        return { success: true, path: finalPath };
     } catch (e) {
         console.error("Native Merge Failed:", e);
         return { success: false, error: e.message };

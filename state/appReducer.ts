@@ -341,6 +341,7 @@ function determineSmartSettings(
     if (bs.gutterHorizontal !== undefined) settings.gutterHorizontal = bs.gutterHorizontal;
     if (bs.gutterVertical !== undefined) settings.gutterVertical = bs.gutterVertical;
     if (bs.twoPageLayoutMode !== undefined) settings.twoPageLayoutMode = bs.twoPageLayoutMode;
+    if (bs.autoFlow !== undefined) settings.autoFlow = bs.autoFlow;
   }
 
   // [FINAL SYNC] 특정 모드(NUp, SR)에서 재단 사이즈가 명시적으로 지정되지 않았거나(0), 
