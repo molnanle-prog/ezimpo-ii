@@ -275,6 +275,16 @@ if (!gotTheLock) {
         cleanupTempDir(); // Clean up on startup
         createWindows();
 
+        // [FIX] 개발 환경에서 자가 서명 인증서로 인한 TLS 핸드셰이크 오류(unknown certificate) 해결
+        electron.session.defaultSession.on('certificate-error', (event, webContents, url, error, certificate, callback) => {
+            if (isDev && (url.startsWith('https://localhost') || url.startsWith('https://127.0.0.1'))) {
+                event.preventDefault();
+                callback(true);
+            } else {
+                callback(false);
+            }
+        });
+
         // Handle cold start protocol
         const url = process.argv.find(arg => arg.startsWith('ezimpo://'));
         if (url) {
