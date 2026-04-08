@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronDown, RotateCw, LayoutGrid, List, FilePlus } from 'lucide-react';
+import { ChevronDown, RotateCw, LayoutGrid, List, FilePlus, PlusCircle, Trash2 } from 'lucide-react';
 import { VisualPageItem, FileItem } from './types';
 import { PdfPageItem } from './PdfPageItem';
 import { FILE_COLORS } from './utils';
@@ -22,6 +22,9 @@ interface PdfPageGridProps {
   docAspectRatio: number;
   splitMode: 'horizontal' | 'vertical' | 'saddle' | 'none';
   centerBleed: number;
+  handleQuickInsertBlank: () => void;
+  handleQuickDelete: () => void;
+  handleQuickRotate: () => void;
 }
 
 export const PdfPageGrid: React.FC<PdfPageGridProps> = ({
@@ -41,7 +44,10 @@ export const PdfPageGrid: React.FC<PdfPageGridProps> = ({
   fileInputRef,
   docAspectRatio,
   splitMode,
-  centerBleed
+  centerBleed,
+  handleQuickInsertBlank,
+  handleQuickDelete,
+  handleQuickRotate
 }) => {
   
   const getFileColor = (fileId?: string) => {
@@ -73,7 +79,7 @@ export const PdfPageGrid: React.FC<PdfPageGridProps> = ({
                 onClick={() => setShowSelectMenu(!showSelectMenu)}
                 className="h-[34px] flex items-center space-x-2 px-3 bg-zinc-900 rounded-xl border border-zinc-800 text-[11px] font-extrabold text-zinc-400 hover:text-white hover:bg-zinc-800 transition-all active:scale-95"
               >
-                <span>?�이지 ?�택</span>
+                <span>{'\uD398\uC774\uC9C0 \uC120\uD0DD'}</span>
                 <ChevronDown size={12} className={`transition-transform duration-200 ${showSelectMenu ? 'rotate-180' : ''}`} />
               </button>
               
@@ -83,19 +89,19 @@ export const PdfPageGrid: React.FC<PdfPageGridProps> = ({
                     onClick={() => { setSelectedIndices(new Set(visualPages.map((_, i) => i))); setShowSelectMenu(false); }}
                     className="w-full px-4 py-2.5 text-left text-[11px] font-bold text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
                   >
-                    ?�체 ?�택
+                    {'\uC804\uCCB4 \uC120\uD0DD'}
                   </button>
                   <button 
                     onClick={() => { setSelectedIndices(new Set(visualPages.map((_, i) => i).filter(i => i % 2 === 0))); setShowSelectMenu(false); }}
                     className="w-full px-4 py-2.5 text-left text-[11px] font-bold text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
                   >
-                    ?�???�이지 ?�택
+                    {'\uC9DD\uC218 \uD398\uC774\uC9C0 \uC120\uD0DD'}
                   </button>
                   <button 
                     onClick={() => { setSelectedIndices(new Set(visualPages.map((_, i) => i).filter(i => i % 2 !== 0))); setShowSelectMenu(false); }}
                     className="w-full px-4 py-2.5 text-left text-[11px] font-bold text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
                   >
-                    짝수 ?�이지 ?�택
+                    {'\uD640\uC218 \uD398\uC774\uC9C0 \uC120\uD0DD'}
                   </button>
                 </div>
               )}
@@ -106,7 +112,7 @@ export const PdfPageGrid: React.FC<PdfPageGridProps> = ({
               disabled={selectedIndices.size === 0}
               className={`h-[34px] px-4 text-[11px] font-extrabold transition-all rounded-xl border ${selectedIndices.size > 0 ? 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white hover:bg-zinc-800' : 'bg-transparent border-zinc-900 text-zinc-700 cursor-not-allowed opacity-50'}`}
             >
-              ?�택 ?�제
+              {'\uC120\uD0DD \uD574\uC81C'}
             </button>
           </div>
           
@@ -114,10 +120,42 @@ export const PdfPageGrid: React.FC<PdfPageGridProps> = ({
           <button 
             onClick={handleUndo} 
             disabled={undoStackLength === 0} 
-            className={`h-full flex items-center space-x-2 px-3 bg-zinc-900 rounded-xl border transition-all text-[11px] font-extrabold uppercase tracking-tighter ${undoStackLength > 0 ? 'border-zinc-700 text-orange-400 hover:bg-zinc-800' : 'border-zinc-800 text-zinc-600 opacity-50'}`}
+            className={`h-full flex items-center space-x-2 px-3 bg-zinc-900 rounded-xl border transition-all text-[11px] font-extrabold uppercase tracking-tighter ${undoStackLength > 0 ? 'border-zinc-700 text-orange-400 hover:bg-zinc-800 shadow-lg' : 'border-zinc-800 text-zinc-600 opacity-50'}`}
           >
             <RotateCw size={14} className="rotate-[-180deg]" />
-            <span>?�업 취소</span>
+            <span>{'\uC791\uC5C5 \uCDE8\uC18C'}</span>
+          </button>
+        </div>
+
+        {/* [QUICK ACTIONS] 작업 바로가기 아이콘바 */}
+        <div className="absolute left-1/2 -translate-x-1/2 flex items-center space-x-0.5 bg-zinc-900/80 h-[34px] px-1 rounded-xl border border-zinc-700/50 shadow-2xl backdrop-blur-md">
+          <button 
+            onClick={handleQuickInsertBlank}
+            disabled={selectedIndices.size === 0}
+            title={'\uC120\uD0DD \uD398\uC774\uC9C0 \uB4A4\uC5D0 \uBE48 \uD398\uC774\uC9C0 \uC0BD\uC785'}
+            className={`w-8 h-7 flex items-center justify-center rounded-lg transition-all ${selectedIndices.size > 0 ? 'text-emerald-400 hover:bg-emerald-500/10 hover:shadow-[0_0_15px_rgba(16,185,129,0.2)]' : 'text-zinc-700 opacity-20'}`}
+          >
+            <PlusCircle size={16} />
+          </button>
+          
+          <button 
+            onClick={handleQuickRotate}
+            disabled={selectedIndices.size === 0}
+            title={'\uC120\uD0DD \uD398\uC774\uC9C0 90\uB3C4 \uD68C\uC804'}
+            className={`w-8 h-7 flex items-center justify-center rounded-lg transition-all ${selectedIndices.size > 0 ? 'text-blue-400 hover:bg-blue-500/10 hover:shadow-[0_0_15px_rgba(59,130,246,0.2)]' : 'text-zinc-700 opacity-20'}`}
+          >
+            <RotateCw size={16} />
+          </button>
+          
+          <div className="w-px h-3 bg-zinc-800 mx-1" />
+          
+          <button 
+            onClick={handleQuickDelete}
+            disabled={selectedIndices.size === 0}
+            title={'\uC120\uD0DD \uD398\uC774\uC9C0 \uC0AD\uC81C'}
+            className={`w-8 h-7 flex items-center justify-center rounded-lg transition-all ${selectedIndices.size > 0 ? 'text-red-500 hover:bg-red-500/10 hover:shadow-[0_0_15px_rgba(239,68,68,0.2)]' : 'text-zinc-700 opacity-20'}`}
+          >
+            <Trash2 size={16} />
           </button>
         </div>
 
@@ -135,14 +173,14 @@ export const PdfPageGrid: React.FC<PdfPageGridProps> = ({
           </div>
 
           <div className="h-full flex items-center bg-zinc-900 rounded-xl p-0.5 border border-zinc-800 box-border">
-            <button onClick={() => setViewMode('grid')} title="그리??보기" className={`w-7 h-full flex items-center justify-center rounded-lg transition-all ${viewMode === 'grid' ? 'bg-zinc-800 text-blue-400 shadow-inner' : 'text-zinc-600 hover:text-zinc-400'}`}><LayoutGrid size={15} /></button>
-            <button onClick={() => setViewMode('list')} title="리스??보기" className={`w-7 h-7 flex items-center justify-center rounded-lg transition-all ${viewMode === 'list' ? 'bg-zinc-800 text-blue-400 shadow-inner' : 'text-zinc-600 hover:text-zinc-400'}`}><List size={15} /></button>
+            <button onClick={() => setViewMode('grid')} title={'\uADF8\uB9AC\uB4DC \uBCF4\uAE30'} className={`w-7 h-full flex items-center justify-center rounded-lg transition-all ${viewMode === 'grid' ? 'bg-zinc-800 text-blue-400 shadow-inner' : 'text-zinc-600 hover:text-zinc-400'}`}><LayoutGrid size={15} /></button>
+            <button onClick={() => setViewMode('list')} title={'\uB9AC\uC2A4\uD2B8 \uBCF4\uAE30'} className={`w-7 h-7 flex items-center justify-center rounded-lg transition-all ${viewMode === 'list' ? 'bg-zinc-800 text-blue-400 shadow-inner' : 'text-zinc-600 hover:text-zinc-400'}`}><List size={15} /></button>
           </div>
 
           <div className="h-full flex items-center space-x-2 text-[11px] text-zinc-500 font-extrabold tracking-tighter bg-zinc-900 px-3 rounded-xl border border-zinc-800 uppercase box-border">
-            <span>?�체 <span className="text-zinc-200 ml-0.5">{visualPages.length}</span></span>
+            <span>{'\uC804\uCCB4'} <span className="text-zinc-200 ml-0.5">{visualPages.length}</span></span>
             <span className="text-zinc-700 font-normal opacity-50 mx-1">|</span>
-            <span>?�택 <span className={`ml-0.5 ${selectedIndices.size > 0 ? 'text-blue-400' : 'text-zinc-600'}`}>{selectedIndices.size}</span></span>
+            <span>{'\uC120\uD0DD'} <span className={`ml-0.5 ${selectedIndices.size > 0 ? 'text-blue-400' : 'text-zinc-600'}`}>{selectedIndices.size}</span></span>
           </div>
         </div>
       </div>
@@ -153,7 +191,7 @@ export const PdfPageGrid: React.FC<PdfPageGridProps> = ({
             <div className="w-20 h-20 bg-zinc-800 rounded-3xl flex items-center justify-center mb-6 group-hover:scale-110 group-hover:bg-blue-600/20 group-hover:text-blue-500 transition-all">
               <FilePlus size={32} />
             </div>
-            <p className="font-bold text-xl text-zinc-400">PDF ?�일???�래그하???�으?�요</p>
+            <p className="font-bold text-xl text-zinc-400">{`PDF \uD30C\uC77C\uC744 \uB4DC\uB798\uADF8\uD558\uC5EC \uBD88\uB7EC\uC624\uC138\uC694`}</p>
           </div>
         ) : (
           <div className={`grid gap-4 ${

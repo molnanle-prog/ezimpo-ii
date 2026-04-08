@@ -26,7 +26,7 @@ export const PdfUtilityHeader: React.FC<PdfUtilityHeaderProps> = ({
             <FilePlus className="text-white" size={20} />
           </div>
           <div>
-            <h2 className="font-bold text-lg text-zinc-100 leading-tight">PDF 유틸리티 시각적 편집기</h2>
+            <h2 className="font-bold text-lg text-zinc-100 leading-tight">{`PDF \uC720\uD2F8\uB9AC\uD2F0 \uC791\uC5C5\uACF5\uAC04`}</h2>
           </div>
         </div>
 
@@ -66,7 +66,7 @@ export const PdfUtilityHeader: React.FC<PdfUtilityHeaderProps> = ({
           }`}
         >
           <Shuffle size={14} />
-          <span className="text-xs font-bold">{resetConfirm ? '정말 초기화?' : '초기화'}</span>
+          <span className="text-xs font-bold">{resetConfirm ? '\uC815\uB9D0 \uCD08\uAE30\uD654?' : '\uCD08\uAE30\uD654'}</span>
         </button>
         <button onClick={onClose} className="p-2 text-zinc-500 hover:text-white rounded-full">
           <X size={24} />

@@ -69,13 +69,13 @@ export const PdfPageItem: React.FC<PdfPageItemProps> = ({
           {activeSplit === 'horizontal' ? (
             <div className="w-full h-px border-t-[3px] border-dashed border-blue-400 relative shadow-[0_0_10px_rgba(96,165,250,0.5)]">
               <div className="absolute left-1/2 -translate-x-1/2 -top-3.5 bg-blue-500 text-white text-[9px] px-2 py-0.5 rounded-full font-extrabold shadow-xl border border-blue-400">
-                가�?분할 {activeBleed > 0 ? `(${activeBleed}mm)` : ''}
+                {'\uAC00\uB85C \uBD84\uD560'} {activeBleed > 0 ? `(${activeBleed}mm)` : ''}
               </div>
             </div>
           ) : (
             <div className="h-full w-px border-l-[3px] border-dashed border-blue-400 relative shadow-[0_0_10px_rgba(96,165,250,0.5)]">
               <div className="absolute top-1/2 -translate-y-1/2 -left-4 -rotate-90 origin-center whitespace-nowrap bg-blue-500 text-white text-[9px] px-2 py-0.5 rounded-full font-extrabold shadow-xl border border-blue-400">
-                {activeSplit === 'saddle' ? '중철?�체' : '?�로 분할'} {activeBleed > 0 ? `(${activeBleed}mm)` : ''}
+                {activeSplit === 'saddle' ? '\uC911\uCCA0\uBD84\uD574' : '\uC138\uB85C \uBD84\uD560'} {activeBleed > 0 ? `(${activeBleed}mm)` : ''}
               </div>
             </div>
           )}

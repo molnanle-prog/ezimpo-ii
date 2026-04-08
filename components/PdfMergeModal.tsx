@@ -217,6 +217,9 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
 
       const updatedFiles = [...files];
       updatedFiles.splice(insertIdx, 0, ...newFiles);
+      
+      // [MOD] 새 파일 로드 시 이전 히스토리는 지우고 새 시작점으로 설정
+      setUndoStack([]);
       setFiles(updatedFiles);
       
       const combinedPages = [...visualPages, ...newVisualItems];
@@ -234,6 +237,7 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
   };
 
   const removeFile = (id: string) => {
+    pushHistory(); // [FIX] 파일 삭제 전 히스토리 기록
     setFiles((prev: FileItem[]) => prev.filter((f: FileItem) => f.id !== id));
     setVisualPages((prev: VisualPageItem[]) => prev.filter((p: VisualPageItem) => p.fileId !== id));
     setSelectedIndices(new Set());
@@ -241,20 +245,73 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
 
   const handleReset = () => {
     if (!resetConfirm) { setResetConfirm(true); return; }
+    setUndoStack([]); // [MOD] 초기화 시 히스토리도 함께 비움 (이전 작업으로 되돌리기 방지)
     setFiles([]); setVisualPages([]); setSelectedIndices(new Set());
     setExtractRange(''); setDeleteRange(''); setTargetPages('');
     setInsertCount(1); setStatusMessage(''); setProgress(0); setResetConfirm(false);
   };
 
+  const handleApplyMergeMode = (newMode: MergeMode) => {
+    pushHistory();
+    setMode(newMode);
+
+    let nextPages: VisualPageItem[] = [...visualPages];
+
+    if (newMode === 'merge') {
+      // 단순 병합: 파일 순서와 각 파일 내의 원래 페이지 인덱스 순서대로 정렬
+      const ordered: VisualPageItem[] = [];
+      files.forEach(f => {
+        const filePages = visualPages
+          .filter(p => p.fileId === f.id)
+          .sort((a, b) => (a.originalPageIndex || 0) - (b.originalPageIndex || 0));
+        ordered.push(...filePages);
+      });
+      // 파일에 속하지 않은 페이지(빈 페이지 등)는 뒤로
+      const rest = visualPages.filter(p => !p.fileId);
+      nextPages = [...ordered, ...rest];
+    } else if (newMode === 'interleave') {
+      // 교차 병합: 각 파일에서 1페이지씩 교대로 배치
+      const fileIds = files.map(f => f.id);
+      const groups = fileIds.map(id => visualPages.filter(p => p.fileId === id).sort((a, b) => (a.originalPageIndex || 0) - (b.originalPageIndex || 0)));
+      
+      const ordered: VisualPageItem[] = [];
+      const maxLength = Math.max(...groups.map(g => g.length));
+      
+      for (let i = 0; i < maxLength; i++) {
+        groups.forEach(group => {
+          if (group[i]) ordered.push(group[i]);
+        });
+      }
+      const rest = visualPages.filter(p => !p.fileId);
+      nextPages = [...ordered, ...rest];
+    } else if (newMode === 'reverse') {
+      // 역순 정렬: 현재 상태의 순서를 완전히 뒤집음
+      nextPages = [...visualPages].reverse();
+    } else if (newMode === 'shuffle') {
+      // 페이지 셔플: 무작위 섞기
+      nextPages = [...visualPages].sort(() => Math.random() - 0.5);
+    }
+
+    setVisualPages(nextPages);
+    setSelectedIndices(new Set());
+  };
+
   const handleMerge = async (shouldLoad: boolean, nextPagesSource?: VisualPageItem[]) => {
     if (files.length === 0) return;
+    
+    // [ADD] 작업 내역이 없는 상태에서 전송/저장 시도 시 안내 (사용자 혼선 방지)
+    if (!shouldLoad && undoStack.length === 0) {
+      alert("작업 내역이 없습니다.\n편집 작업이 필요 없는 경우, 임포즈 화면에서 직접 원본 파일을 불러와 사용해 주세요.");
+      return;
+    }
+
     if (shouldLoad) pushHistory();
     const targetPages = nextPagesSource || visualPages;
     setIsProcessing(true); setStatusMessage('PDF 처리 중...'); setProgress(10);
 
     const getOutputFilename = () => {
       const originalName = files[0]?.file?.name?.replace(/\.[^/.]+$/, "") || "ezimpo_result";
-      return `${originalName}_편집됨.pdf`;
+      return `${originalName}_유틸적용.pdf`;
     };
     const outputName = getOutputFilename();
 
@@ -276,7 +333,7 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
         }
 
         const result = await electronAPI.mergePdfsNative({
-          sequence: processSequence, targetPath, openFolder: !shouldLoad,
+          sequence: processSequence, targetPath, openFolder: false, // [MOD] 전송 시 폴더 열림 방지 (Silent Save)
           centerBleed, targetWidth, targetHeight, isAutoScale, 
           marginTop: margins.top, marginBottom: margins.bottom, 
           marginLeft: margins.left, marginRight: margins.right
@@ -302,9 +359,13 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
           setMargins({ top: 0, bottom: 0, left: 0, right: 0 });
           setProgress(100); setTimeout(() => { setIsProcessing(false); setStatusMessage(''); }, 500);
         } else {
-          const finalFile = new File([], outputName, { type: 'application/pdf' });
-          Object.defineProperty(finalFile, 'path', { value: result.path });
-          onFileLoad(finalFile, false);
+          // [PATCH] 임포즈 전송 시 실제 버퍼를 읽어서 전달 (저장하지 않아도 정상 로딩되도록 보장)
+          const res = await electronAPI.readFileBuffer(result.path);
+          if (res.success) {
+            const finalFile = new File([res.buffer], outputName, { type: 'application/pdf' });
+            Object.defineProperty(finalFile, 'path', { value: result.path });
+            onFileLoad(finalFile, false);
+          }
           setIsProcessing(false); setProgress(0); setStatusMessage('');
           onClose();
         }
@@ -370,6 +431,36 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
     setVisualPages(nextPages); setSelectedIndices(new Set());
   };
 
+  const handleQuickInsertBlank = () => {
+    if (selectedIndices.size === 0) return;
+    pushHistory();
+    const nextPages = [...visualPages];
+    // 인덱스 변화를 피하기 위해 뒤에서부터 삽입
+    Array.from(selectedIndices).sort((a, b) => b - a).forEach(idx => {
+      nextPages.splice(idx + 1, 0, { 
+        id: `blank-${Math.random().toString(36).substring(2, 9)}`, 
+        type: 'blank', rotation: 0, isDeleted: false 
+      });
+    });
+    setVisualPages(nextPages);
+    setSelectedIndices(new Set());
+  };
+
+  const handleQuickDelete = () => {
+    if (selectedIndices.size === 0) return;
+    pushHistory();
+    setVisualPages(prev => prev.filter((_, i) => !selectedIndices.has(i)));
+    setSelectedIndices(new Set());
+  };
+
+  const handleQuickRotate = () => {
+    if (selectedIndices.size === 0) return;
+    pushHistory();
+    setVisualPages(prev => prev.map((p, i) => 
+      selectedIndices.has(i) ? { ...p, rotation: (p.rotation + 90) % 360 } : p
+    ));
+  };
+
   const handleExportSelected = async (shouldDelete: boolean, indices: Set<number>) => {
     setIsProcessing(true); setStatusMessage("선택한 페이지를 새 PDF로 저장 중...");
     try {
@@ -415,7 +506,7 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
         <div className="flex-1 flex overflow-hidden">
           <PdfUtilitySidebar 
             files={files} fileInputRef={fileInputRef} openAccordion={openAccordion} setOpenAccordion={setOpenAccordion} activeTab={activeTab} setActiveTab={setActiveTab}
-            mode={mode} setMode={setMode} handleMerge={handleMerge} splitMode={splitMode} setSplitMode={setSplitMode} centerBleed={centerBleed} setCenterBleed={setCenterBleed}
+            mode={mode} setMode={setMode} handleApplyMergeMode={handleApplyMergeMode} handleMerge={handleMerge} splitMode={splitMode} setSplitMode={setSplitMode} centerBleed={centerBleed} setCenterBleed={setCenterBleed}
             handleSplitExecution={handleSplitExecution} selectedIndices={selectedIndices} pushHistory={pushHistory} setVisualPages={setVisualPages} setSelectedIndices={setSelectedIndices}
             batchMode={batchMode} setBatchMode={setBatchMode} extractRange={extractRange} setExtractRange={setExtractRange} deleteRange={deleteRange} setDeleteRange={setDeleteRange}
             handleBatchExecution={batchMode === 'extract' ? () => {
@@ -435,6 +526,7 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
             visualPages={visualPages} files={files} selectedIndices={selectedIndices} setSelectedIndices={setSelectedIndices} showSelectMenu={showSelectMenu} setShowSelectMenu={setShowSelectMenu} 
             selectMenuRef={selectMenuRef} handleUndo={handleUndo} undoStackLength={undoStack.length} layoutMode={layoutMode} setLayoutMode={setLayoutMode} viewMode={viewMode} setViewMode={setViewMode} 
             fileInputRef={fileInputRef} docAspectRatio={docAspectRatio} splitMode={splitMode} centerBleed={centerBleed}
+            handleQuickInsertBlank={handleQuickInsertBlank} handleQuickDelete={handleQuickDelete} handleQuickRotate={handleQuickRotate}
           />
         </div>
         <PdfProcessingOverlay isProcessing={isProcessing} progress={progress} statusMessage={statusMessage} />
