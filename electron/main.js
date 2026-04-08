@@ -1389,7 +1389,10 @@ ipcMain.handle('merge-pdfs-native', async (event, options) => {
                 const mmToUnits = 2.8346;
                 const tW = (options.targetWidth || 0) * mmToUnits;
                 const tH = (options.targetHeight || 0) * mmToUnits;
-                const margin = (options.globalMargin || 0) * mmToUnits;
+                const mTop = (options.marginTop || 0) * mmToUnits;
+                const mBottom = (options.marginBottom || 0) * mmToUnits;
+                const mLeft = (options.marginLeft || 0) * mmToUnits;
+                const mRight = (options.marginRight || 0) * mmToUnits;
 
                 let fW, fH;
                 if (tW > 0 && tH > 0) {
@@ -1398,8 +1401,8 @@ ipcMain.handle('merge-pdfs-native', async (event, options) => {
                 } else {
                     const prevPage = mergedPdf.getPageCount() > 0 ? mergedPdf.getPages()[mergedPdf.getPageCount() - 1] : null;
                     const size = prevPage ? prevPage.getSize() : { width: 595, height: 841 }; // A4 Default
-                    fW = size.width + (margin * 2);
-                    fH = size.height + (margin * 2);
+                    fW = size.width + mLeft + mRight;
+                    fH = size.height + mTop + mBottom;
                 }
                 mergedPdf.addPage([fW, fH]);
                 continue;
@@ -1422,10 +1425,13 @@ ipcMain.handle('merge-pdfs-native', async (event, options) => {
                     
                     const tW = Number(options.targetWidth || 0) * mmToUnits;
                     const tH = Number(options.targetHeight || 0) * mmToUnits;
-                    const margin = Number(options.globalMargin || 0) * mmToUnits;
+                    const mTop = Number(options.marginTop || 0) * mmToUnits;
+                    const mBottom = Number(options.marginBottom || 0) * mmToUnits;
+                    const mLeft = Number(options.marginLeft || 0) * mmToUnits;
+                    const mRight = Number(options.marginRight || 0) * mmToUnits;
                     const isAutoScale = options.isAutoScale !== false;
 
-                    console.log(`[MergeNative] Page ${i}: tW=${tW}, tH=${tH}, margin=${margin}, autoScale=${isAutoScale}, rot=${item.rotation || 0}`);
+                    console.log(`[MergeNative] Page ${i}: tW=${tW}, tH=${tH}, mTop=${mTop}, mBottom=${mBottom}, mLeft=${mLeft}, mRight=${mRight}, autoScale=${isAutoScale}, rot=${item.rotation || 0}`);
 
                     if (item.rotation) {
                         const current = sourcePage.getRotation().angle;
@@ -1439,8 +1445,8 @@ ipcMain.handle('merge-pdfs-native', async (event, options) => {
                         const bleed = (options.centerBleed || 0) * mmToUnits;
                         
                         const drawSplit = (sx, sy, sw, sh) => {
-                            let fW = tW > 0 ? tW : sw + (margin * 2);
-                            let fH = tH > 0 ? tH : sh + (margin * 2);
+                            let fW = tW > 0 ? tW : sw + mLeft + mRight;
+                            let fH = tH > 0 ? tH : sh + mTop + mBottom;
                             const newPage = mergedPdf.addPage([fW, fH]);
                             
                             const rotAngle = sourcePage.getRotation().angle;
@@ -1454,8 +1460,8 @@ ipcMain.handle('merge-pdfs-native', async (event, options) => {
                             const scaledSW = sw * scale;
                             const scaledSH = sh * scale;
 
-                            const offsetX = tW > 0 ? (tW - scaledSW) / 2 : margin;
-                            const offsetY = tH > 0 ? (tH - scaledSH) / 2 : margin;
+                            const offsetX = tW > 0 ? (tW - scaledSW) / 2 : mLeft;
+                            const offsetY = tH > 0 ? (tH - scaledSH) / 2 : mBottom;
 
                             let dx = offsetX - (sx * scale);
                             let dy = offsetY - (sy * scale);
@@ -1487,8 +1493,8 @@ ipcMain.handle('merge-pdfs-native', async (event, options) => {
                         }
                     } else {
                         // NORMAL PAGE (NO SPLIT)
-                        let fW = tW > 0 ? tW : sW + (margin * 2);
-                        let fH = tH > 0 ? tH : sH + (margin * 2);
+                        let fW = tW > 0 ? tW : sW + mLeft + mRight;
+                        let fH = tH > 0 ? tH : sH + mTop + mBottom;
                         const newPage = mergedPdf.addPage([fW, fH]);
 
                         const rotAngle = sourcePage.getRotation().angle;
@@ -1502,8 +1508,8 @@ ipcMain.handle('merge-pdfs-native', async (event, options) => {
                         const scaledSW = sW * scale;
                         const scaledSH = sH * scale;
 
-                        const offsetX = tW > 0 ? (tW - scaledSW) / 2 : margin;
-                        const offsetY = tH > 0 ? (tH - scaledSH) / 2 : margin;
+                        const offsetX = tW > 0 ? (tW - scaledSW) / 2 : mLeft;
+                        const offsetY = tH > 0 ? (tH - scaledSH) / 2 : mBottom;
 
                         let dx = offsetX;
                         let dy = offsetY;
