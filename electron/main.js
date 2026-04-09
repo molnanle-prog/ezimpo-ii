@@ -8,6 +8,18 @@ const { pathToFileURL } = require('url');
 const { PDFDocument, rgb, degrees, PDFName } = require('pdf-lib');
 const chokidar = require('chokidar');
 
+/** 
+ * [SECURITY] Obfuscated Handshake Token Generator
+ * 문자열 검색을 통한 토큰 유출을 방지하기 위해 분할 생성합니다.
+ */
+const _getHk = () => {
+    const p1 = "EzImpo_Secure";
+    const p2 = "Handshake";
+    const p3 = "Token_v3_X9Z";
+    return `${p1}_${p2}_${p3}`;
+};
+const SECURE_TOKEN = _getHk();
+
 // Register Custom Protocol
 if (process.defaultApp) {
     if (process.argv.length >= 2) {
@@ -80,18 +92,20 @@ const cleanupTempDir = () => {
 
 const resolveBinaryPath = (fileName) => {
     if (isDev) {
-        // 1. Check project local bin
         const devBinPaths = [
             path.join(process.cwd(), 'electron', 'bin', fileName),
             path.join(process.cwd(), 'public', 'bin', fileName),
-            path.join(TARGET_ROOT, 'bin', fileName) // [NEW] Check Desktop public folder for binaries
+            path.join(TARGET_ROOT, 'bin', fileName)
         ];
         for (const p of devBinPaths) {
             if (fs.existsSync(p)) return p;
         }
     }
+    
+    // [SECURITY] 배포 환경 리소스를 최우선으로 확인하여 외부 바이너리 주입 방지
     const resourcePath = path.join(process.resourcesPath, 'bin', fileName);
     if (fs.existsSync(resourcePath)) return resourcePath;
+
     const userDataPath = path.join(BIN_DIR, fileName);
     if (fs.existsSync(userDataPath)) return userDataPath;
     return null;
@@ -149,9 +163,9 @@ function createWindows() {
             nodeIntegration: false,
             contextIsolation: true,
             preload: path.join(app.getAppPath(), 'electron', 'preload.js'),
-            sandbox: false,
+            sandbox: true, // [SECURITY] 렌더러 샌드박스 활성화
             webSecurity: false,
-            spellcheck: false,
+            spellcheck: false, // [SECURITY] 오타 교정 기능 비활성화 (보안 위험 감소)
         }
     });
 
@@ -361,6 +375,12 @@ if (!gotTheLock) {
         } catch (e) {
             console.warn('[Updater] Failed to initialize autoUpdater:', e.message);
         }
+
+        // [STABILITY] 프로그램 종료 시 임시 파일 강제 정화
+        app.on('will-quit', () => {
+            console.log("[Cleanup] App is quitting. Cleaning up...");
+            cleanupTempDir();
+        });
     });
 }
 
@@ -487,12 +507,12 @@ ipcMain.handle('normalize-pdf-native', async (event, { filePath, options }) => {
         const outputPath = path.join(TEMP_DIR, `normalized_${Date.now()}.pdf`);
         const safeInputPath = await ensureSafePath(filePath);
 
-        const jobTicket = {
-            mode: "NORMALIZE", // [NEW] 정규화 전전용 모드
-            inputPath: safeInputPath,
-            outputPath: outputPath,
-            authToken: "EzImpo_Secure_Handshake_Token_v3_X9Z",
-            preserveCmyk: true,
+            const jobTicket = {
+                mode: "NORMALIZE", // [NEW] 정규화 전전용 모드
+                inputPath: safeInputPath,
+                outputPath: outputPath,
+                authToken: SECURE_TOKEN,
+                preserveCmyk: true,
             outlineFonts: options?.outlineFonts || true, // [NEW] 전문가용 윤곽선 처리 활성화
             coordinateNormalization: true,
             sheets: [] // 정규화 모드에서는 시트 정보 불필요
@@ -533,7 +553,7 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
             const jobTicket = {
                 inputPath: safeInputPath,
                 outputPath: outputPath,
-                authToken: "EzImpo_Secure_Handshake_Token_v3_X9Z", // [SECURITY] 방어 토큰
+                authToken: SECURE_TOKEN, // [SECURITY] 방어 토큰 (은닉됨)
                 contentRotation: 0, // [FIX] 개별 아이템에서 이미 계산됨 (중복 방지)
                 rotatePage1: false, // [FIX] 프론트엔드(usePdfExport)에서 이미 180도 가산됨 (중복 방지)
                 autoRotate: false, // [FIX] 개별 아이템에서 이미 계산됨 (중복 방지)

@@ -2,10 +2,10 @@
 
 
 a = Analysis(
-    ['LicenseGuard.py'],
+    ['dist\\LicenseGuard.py'],
     pathex=[],
     binaries=[],
-    datas=[],
+    datas=[('dist/pyarmor_runtime_000000', 'pyarmor_runtime_000000')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
@@ -35,4 +35,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    icon=['dist\\icon.ico'],
 )

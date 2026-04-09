@@ -19,7 +19,12 @@ from cryptography.fernet import Fernet  # [NEW] 암호화 라이브러리 추가
 
 # --- 보안 설정 ---
 APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxFWYTfEQN0dh8MelBk00ki2JAYbLXkCax47N4O0YQqhqqaykmKfzIkk9GfKucsAzuANg/exec"
-SECRET_SALT = "EzImpo_Secure_Handshake_Token_v3_X9Z" # JS와 공유하는 시크릿 키
+# [SECURITY] Obfuscated Secret Salt
+def _get_secure_salt():
+    parts = ["EzImpo", "Secure", "Handshake", "Token", "v3", "X9Z"]
+    return "_".join(parts)
+
+SECRET_SALT = _get_secure_salt() # JS와 공유하는 시크릿 키
 
 # 파일 경로 상수
 CONFIG_FILE = "launcher.json"

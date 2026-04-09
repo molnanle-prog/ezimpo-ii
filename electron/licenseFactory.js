@@ -5,7 +5,17 @@ const { exec } = require('child_process');
 const CryptoJS = require("crypto-js");
 const { app } = require('electron');
 
-const SECRET_SALT = "EzImpo_Secure_Handshake_Token_v3_X9Z";
+/** 
+ * [SECURITY] Obfuscated Secret Salt & Token
+ * AI 및 문자열 검색을 통한 유출을 방지하기 위해 분할 생성합니다.
+ */
+const _getHk = () => {
+    const p1 = "EzImpo_Secure";
+    const p2 = "Handshake";
+    const p3 = "Token_v3_X9Z";
+    return `${p1}_${p2}_${p3}`;
+};
+const SECRET_SALT = _getHk();
 const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxFWYTfEQN0dh8MelBk00ki2JAYbLXkCax47N4O0YQqhqqaykmKfzIkk9GfKucsAzuANg/exec";
 // const HARDCODED_VERSION = "3.6.0"; // [DEPRECATED] Use app.getVersion()
 
@@ -199,7 +209,7 @@ const activateLicense = async (inputKey, companyName, userName, pin, contact) =>
     params.append('progName', progName);
     params.append('progVer', progVer);
     params.append('version', progVer); // [NEW] Alias to ensure server identifies version correctly
-    params.append('token', "EzImpo_Secure_Handshake_Token_v3_X9Z");
+    params.append('token', SECRET_SALT);
     params.append('_t', Date.now().toString());
 
     try {
@@ -272,7 +282,7 @@ const checkStatusAndVersion = async (key) => {
     params.append('progName', progName);
     params.append('progVer', progVer);
     params.append('version', progVer); // [NEW] Alias to ensure server updates License table version
-    params.append('token', "EzImpo_Secure_Handshake_Token_v3_X9Z");
+    params.append('token', SECRET_SALT);
     params.append('_t', Date.now().toString());
 
     try {
@@ -321,7 +331,7 @@ const requestPurchase = async (company, depositor, contact) => {
     params.append('progName', progName);
     params.append('progVer', progVer);
     params.append('version', progVer); // [NEW] Alias
-    params.append('token', "EzImpo_Secure_Handshake_Token_v3_X9Z");
+    params.append('token', SECRET_SALT);
     params.append('_t', Date.now().toString());
 
     try {
@@ -365,7 +375,7 @@ const sendBeacon = async () => {
 
         const params = new URLSearchParams();
         params.append('action', 'log_startup');
-        params.append('token', "EzImpo_Secure_Handshake_Token_v3_X9Z");
+        params.append('token', SECRET_SALT);
         params.append('machineId', currentHwid);
         params.append('userName', pcUser);
         params.append('company', companyToSend);
