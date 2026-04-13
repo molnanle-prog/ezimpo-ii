@@ -15,6 +15,7 @@ import { DownloadModal } from './components/DownloadModal'; // [NEW]
 import { PreflightModal } from './components/PreflightModal'; // [NEW]
 import { FlattenProgressModal } from './components/FlattenProgressModal'; // [NEW]
 import { KeywordManagerModal } from './components/KeywordManagerModal';
+import { PrivacyModal } from './components/PrivacyModal'; // [NEW]
 import { ImpositionMode } from './types';
 import { SettingsProvider, useSettings } from './state/AppContext';
 import { useLicense } from './hooks/useLicense';
@@ -539,6 +540,20 @@ const AppContent: React.FC = () => {
         <DownloadModal
           isOpen={!!downloadProgress}
           progress={downloadProgress || { percent: 0, transferred: 0, total: 0, bytesPerSecond: 0 }}
+        />
+
+        {/* [NEW] Privacy Consent Blocker */}
+        <PrivacyModal 
+          isOpen={!ui.privacyAgreed} 
+          onAgree={() => dispatch({ type: 'SET_PRIVACY_AGREE', payload: true })}
+          onExit={() => {
+            const electronAPI = (window as any).electronAPI;
+            if (electronAPI?.closeWindow) {
+              electronAPI.closeWindow();
+            } else {
+              window.close();
+            }
+          }}
         />
       </main>
     </div>

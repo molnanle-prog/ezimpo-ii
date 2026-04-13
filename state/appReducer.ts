@@ -6,6 +6,7 @@ const STICKY_SETTINGS_KEY = 'ezimpo_sticky_settings_v361';
 const USER_KEYWORDS_KEY = 'ezimpo_user_keywords';
 const EXPORT_HISTORY_KEY = 'ezimpo_export_history';
 const FIX_GEOMETRY_KEY = 'ezimpo_pref_fix_geometry';
+const PRIVACY_AGREED_KEY = 'ezimpo_privacy_v1_agreed'; // [NEW]
 
 export interface AppState {
   job: JobSettings;
@@ -47,6 +48,7 @@ export type Action =
   | { type: 'OPEN_PDF_MERGE'; payload?: 'combine' | 'split' | 'edit' }
   | { type: 'CLOSE_PDF_MERGE' }
   | { type: 'SET_UI_SETTING'; payload: { field: keyof UIState; value: any } }
+  | { type: 'SET_PRIVACY_AGREE'; payload: boolean } // [NEW]
   | { type: 'RESET_STATE' }
   | { type: 'UPDATE_USER_KEYWORD'; payload: { oldKeyword: string; newKeyword: UserKeyword } };
 
@@ -221,6 +223,13 @@ const getInitialFixGeometry = (): boolean => {
   } catch { return true; }
 };
 
+const getPrivacyAgreed = (): boolean => {
+  try {
+    const saved = localStorage.getItem(PRIVACY_AGREED_KEY);
+    return saved === 'true';
+  } catch { return false; }
+};
+
 function ensureNumberingValidity(numbering: any): any {
   const base = FACTORY_INITIAL_JOB.numbering;
   const effectiveNumbering = numbering || {};
@@ -258,7 +267,8 @@ export const initialState: AppState = {
     showTwoPageInspector: false,
     isMixedOrientation: false,
     showPdfMergeModal: false,
-    pdfMergeModalTab: 'combine'
+    pdfMergeModalTab: 'combine',
+    privacyAgreed: getPrivacyAgreed()
   },
   past: [],
   future: [],
@@ -627,6 +637,10 @@ function rawReducer(state: AppState, action: Action): AppState {
       const nk = state.userKeywords.map(k => k.keyword === action.payload.oldKeyword ? action.payload.newKeyword : k);
       localStorage.setItem(USER_KEYWORDS_KEY, JSON.stringify(nk));
       return { ...state, userKeywords: nk };
+    }
+    case 'SET_PRIVACY_AGREE': {
+      localStorage.setItem(PRIVACY_AGREED_KEY, String(action.payload));
+      return { ...state, ui: { ...state.ui, privacyAgreed: action.payload } };
     }
     case 'RESET_STATE': return initialState;
     default: return state;
