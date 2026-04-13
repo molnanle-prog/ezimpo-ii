@@ -55,6 +55,11 @@ const getLegacyLicensePath = () => {
     return path.join(homeDir, 'Documents', 'EzSoft', 'Common', 'ez_license_v1.json');
 };
 
+const getLegacyMachineId = () => {
+    // 구버전에서 사용했을 법한 단순한 방식의 기기 ID 생성 (hostname + username)
+    return `FALLBACK-${os.hostname()}-${os.userInfo().username}`;
+};
+
 const getLicensePath = () => {
     if (!app) return getLegacyLicensePath();
     const userDataPath = app.getPath('userData');
@@ -66,22 +71,25 @@ const getLicensePath = () => {
 
 const migrateLicenseIfNeeded = () => {
     try {
-        const legacyPath = getLegacyLicensePath();
         const newPath = getLicensePath();
+        if (fs.existsSync(newPath)) return false; // 이미 현재 위치에 파일이 있으면 생략
 
-        if (fs.existsSync(legacyPath) && !fs.existsSync(newPath)) {
-            console.log("[License] Migrating legacy license to AppData...");
-            const data = fs.readFileSync(legacyPath);
-            fs.writeFileSync(newPath, data);
+        const candidates = [
+            getLegacyLicensePath(),
+            path.join(app.getPath('appData'), 'EzImpo', 'ez_license_v1.json'),
+            path.join(app.getPath('appData'), 'ezimpo-studio', 'ez_license_v1.json'),
+            path.join(app.getPath('appData'), 'ezimpo', 'ez_license_v1.json'),
+            path.join(os.homedir(), 'AppData', 'Roaming', 'EzImpo', 'ez_license_v1.json')
+        ];
 
-            try {
-                fs.unlinkSync(legacyPath);
-                const legacyDir = path.dirname(legacyPath);
-                fs.rmdirSync(legacyDir);
-                fs.rmdirSync(path.dirname(legacyDir));
-            } catch (e) { /* 무시 */ }
-
-            return true;
+        for (const legacyPath of candidates) {
+            if (fs.existsSync(legacyPath)) {
+                console.log(`[License] Migrating legacy license from ${legacyPath} to AppData...`);
+                const data = fs.readFileSync(legacyPath);
+                fs.writeFileSync(newPath, data);
+                // 기존 파일은 백업을 위해 그대로 두거나 필요한 경우에만 삭제 (안전을 위해 이번엔 유지)
+                return true;
+            }
         }
     } catch (e) {
         console.warn("[License] Migration failed:", e);
@@ -179,8 +187,23 @@ const verifyLicense = async () => {
         const decryptedData = decrypt(fileObj.data);
 
         if (!decryptedData) return { isValid: false, msg: "파일 손상", data: null };
-        if (decryptedData.hwid !== currentHwid) return { isValid: false, msg: "HWID 불일치", data: null };
+        
+        // [COMPATIBILITY] HWID 체크 보강 (신규 UUID vs 구형 FALLBACK ID)
+        const legacyHwid = getLegacyMachineId();
+        const isHwidMatch = (decryptedData.hwid === currentHwid || decryptedData.hwid === legacyHwid);
+
+        if (!isHwidMatch) return { isValid: false, msg: "HWID 불일치", data: null };
+        
         if (decryptedData.expiry && decryptedData.expiry < Date.now()) return { isValid: false, msg: "기간 만료", data: decryptedData };
+
+        // [SILENT UPDATE] 구형 ID로 인증된 경우, 현재의 UUID 방식으로 파일을 갱신해줌 (보안 레벨업)
+        if (decryptedData.hwid === legacyHwid && decryptedData.hwid !== currentHwid) {
+            console.log("[License] Migrating legacy HWID to UUID...");
+            decryptedData.hwid = currentHwid;
+            const encryptedString = encrypt(decryptedData);
+            const fileContainer = { version: "1.1", created: new Date().toISOString(), data: encryptedString };
+            fs.writeFileSync(filePath, JSON.stringify(fileContainer, null, 2));
+        }
 
         return { isValid: true, msg: "정품 인증됨", data: decryptedData };
     } catch (e) {
@@ -188,7 +211,7 @@ const verifyLicense = async () => {
     }
 };
 
-const activateLicense = async (inputKey, companyName, userName, pin, contact) => {
+const activateLicense = async (inputKey, companyName, userName, pin, contact, forceMove = false) => {
     const currentHwid = await getMachineId();
 
     let rawName = app ? app.getName() : "EzImpo";
@@ -210,6 +233,7 @@ const activateLicense = async (inputKey, companyName, userName, pin, contact) =>
     params.append('progVer', progVer);
     params.append('version', progVer); // [NEW] Alias to ensure server identifies version correctly
     params.append('token', SECRET_SALT);
+    if (forceMove) params.append('forceMove', 'true'); // [NEW] 기기 강제 이동 요청
     params.append('_t', Date.now().toString());
 
     try {
@@ -257,9 +281,9 @@ const activateLicense = async (inputKey, companyName, userName, pin, contact) =>
 
             const savePath = getLicensePath();
             fs.writeFileSync(savePath, JSON.stringify(fileContainer, null, 2));
-            return { success: true, path: savePath };
+            return { success: true, valid: true, data: licensePayload };
         } else {
-            return { success: false, msg: json.msg || "인증 실패" };
+            return { success: false, valid: false, msg: json.msg || "인증 실패", code: json.code };
         }
     } catch (e) {
         return { success: false, msg: `통신 오류: ${e.message}` };

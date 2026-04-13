@@ -1923,13 +1923,19 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
     const historyData = [
       {
         version: 'v3.6.5',
-        date: '2026-04-07',
-        title: 'PDF 유틸리티(PDF Utility) 고도화 및 안정화',
+        date: '2026-04-14',
+        title: 'PDF 유틸리티 안정화 및 라이선스 보안 고도화 통합 업데이트',
         highlights: [
+          // 기존 04-07 작업 내역
           { title: '파일 로딩 방식 개선 (저장 후 로딩)', content: "대용량 파일 핸들링 안정성을 위해 '직접 로드' 방식을 '저장 후 로드' 방식으로 개선했습니다." },
-          { title: '중철 해체(Saddle Stitch Split) 정밀 로직', content: "중앙 중첩 도련(Center Bleed) 보정 기능 추가 및 출력 정합성을 정밀하게 교정했습니다." },
+          { title: '중철 해체(Saddle Stitch Split) 정밀 로직', content: "중중 도련(Center Bleed) 보정 기능 추가 및 출력 정합성을 정밀하게 교정했습니다." },
           { title: '파일 로딩 UI/UX 자동화', content: "로딩 성공 시 모달 자동 닫기 및 엔진 경로 동기화 로직을 최적화했습니다." },
-          { title: '내보내기 엔진 및 병합 로직 안정화', content: "PDF 병합 시 구문 오류 수정 및 프론트엔드-엔진 간 데이터 정합성을 강화했습니다." }
+          { title: '내보내기 엔진 및 병합 로직 안정화', content: "PDF 병합 시 구문 오류 수정 및 프론트엔드-엔진 간 데이터 정합성을 강화했습니다." },
+          // 오늘(04-14) 추가 작업 내역
+          { title: '✨ 라이선스 기기 이전(Migration) 시스템 도입', content: "7일 쿨다운 정책 및 PIN 번호 본인 인증을 통한 PC 이동 보안 시스템을 구축했습니다." },
+          { title: '🛡️ 보안 아키텍처 전면 개편 (Security Hardening)', content: "webSecurity 활성화 및 ezimpo-file:// 전용 프로토콜 적용으로 데이터 보안성을 극대화했습니다." },
+          { title: '🔄 기존 사용자 라이선스 자동 마이그레이션', content: "업데이트 시 기존 인증 정보가 소실되지 않도록 지능형 경로 추적 및 구형 HWID 호환 로직을 탑재했습니다." },
+          { title: '💬 에러 안내 정교화 및 UI 개선', content: "기기 이동 제한 시 남은 쿨다운 일수를 실시간으로 안내하며, 라이선스 수동 해제 능을 추가했습니다." }
         ],
         isLatest: true
       },

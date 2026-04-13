@@ -613,7 +613,7 @@ function rawReducer(state: AppState, action: Action): AppState {
         } 
       };
     }
-    case 'RESET_SETTINGS': return { ...state, job: { ...FACTORY_INITIAL_JOB, userPresets: getPaperPresets(), jobTemplates: getJobTemplates(), fixPageGeometry: getInitialFixGeometry() }, ui: initialState.ui };
+    case 'RESET_SETTINGS': return { ...state, job: { ...FACTORY_INITIAL_JOB, userPresets: getPaperPresets(), jobTemplates: getJobTemplates(), fixPageGeometry: getInitialFixGeometry() }, ui: { ...initialState.ui, privacyAgreed: state.ui.privacyAgreed } };
     case 'ADD_USER_KEYWORD': {
       const nextKeywords = [...state.userKeywords.filter(k => k.keyword !== action.payload.keyword), action.payload];
       localStorage.setItem(USER_KEYWORDS_KEY, JSON.stringify(nextKeywords));
@@ -642,7 +642,7 @@ function rawReducer(state: AppState, action: Action): AppState {
       localStorage.setItem(PRIVACY_AGREED_KEY, String(action.payload));
       return { ...state, ui: { ...state.ui, privacyAgreed: action.payload } };
     }
-    case 'RESET_STATE': return initialState;
+    case 'RESET_STATE': return { ...initialState, ui: { ...initialState.ui, privacyAgreed: state.ui.privacyAgreed } };
     default: return state;
   }
 }

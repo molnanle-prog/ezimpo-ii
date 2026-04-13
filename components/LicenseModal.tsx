@@ -137,26 +137,48 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
                     licenseKey: result.key || cleanKey,
                     machineId: machineId,
                     expiryDate: result.expiryDate ?? undefined,
-                    pinLen: result.pinLen || cleanPin.length, // [NEW] PIN 자리수 전달
+                    pinLen: result.pinLen || cleanPin.length, 
                     company: cleanCompany,
                     userName: cleanUser,
                     contact: cleanContact
                 });
                 
-                // [NEW] 성공 즉시 UI에 별표 자리수 반영 (재랜더링 전 선제적 업데이트)
                 const newPinLen = result.pinLen || cleanPin.length;
                 setInputPin('*'.repeat(newPinLen));
-                setForceEdit(false); // [NEW] 인증 성공 시 수정 모드 자동 종료
+                setForceEdit(false);
 
                 if (cleanKey === "TEST") {
                     alert("테스트 모드 인증이 완료되었습니다.\n(50일간 모든 기능을 제한 없이 사용할 수 있습니다.)");
                 } else {
                     alert("정식 라이선스 인증이 완료되었습니다.\n(InstallLog가 서버에 기록되었습니다)");
                 }
-                // [FIX] 창을 바로 닫지 않고 '인증 완료'된 상태를 보여줌으로써 사용자 혼동 방지
-                // onClose(); 
+            } else if (result.code === 'DEVICE_LIMIT') {
+                if (window.confirm("이 라이선스는 이미 다른 PC에서 사용 중입니다.\n현재 PC로 라이선스를 이동하시겠습니까?\n(이동 후 7일간 다시 이동할 수 없습니다.)")) {
+                    setLoading(true);
+                    const moveResult = await verifyLicenseKey(cleanKey, cleanCompany, cleanPin, cleanUser, cleanContact, true);
+                    if (moveResult.valid) {
+                        onLicenseUpdate({
+                            status: 'active',
+                            licenseKey: moveResult.key || cleanKey,
+                            machineId: machineId,
+                            expiryDate: moveResult.expiryDate ?? undefined,
+                            pinLen: moveResult.pinLen || cleanPin.length,
+                            company: cleanCompany,
+                            userName: cleanUser,
+                            contact: cleanContact
+                        });
+                        alert("라이선스 기기 이동이 완료되었습니다.\n이제 이 PC에서 정식 버전을 사용하실 수 있습니다.");
+                        setForceEdit(false);
+                    } else {
+                        // 이동 실패 시 구체적인 사유 표시
+                        setError(moveResult.msg || "라이선스 이동 중 오류가 발생했습니다.");
+                    }
+                }
+            } else if (result.code === 'MOVE_COOLDOWN') {
+                setError(`[기기 이동 제한] 최근에 라이선스를 다른 PC로 이동한 기록이 있습니다.\n라이선스 보호를 위해 이동 후 7일 이내에는 다시 이동할 수 없습니다.\n\n※ 급한 용무인 경우 에이에스컴(AS-COM)으로 문의주세요.`);
             } else {
-                setError(result.msg || "유효하지 않은 라이선스 정보입니다.");
+                // 서버에서 보내준 상세 메시지가 있으면 그것을 표시
+                setError(result.msg || "유효하지 않은 라이선스 정보입니다.\n상호명, PIN, 연락처 등을 다시 확인해주세요.");
             }
         } catch (e) {
             setError("시스템 오류가 발생했습니다. 네트워크 상태를 확인해주세요.");
@@ -257,45 +279,66 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
                             {/* Status Box */}
                             <div className={`border rounded-lg py-2.5 px-4 flex items-center justify-between shadow-inner transition-colors ${isFullActive ? 'bg-[#1a2d1a] border-[#264d26]' : 'bg-[#2d1a1a] border-[#4d2626]'
                                 }`}>
-                                <div className="space-y-0.5">
+                                <div className="flex-1 min-w-0 mr-3">
                                     <p className="text-[10px] text-zinc-500 font-medium">현재 상태 및 만료일</p>
-                                    <div className="flex items-center space-x-2">
-                                        <p className={`text-base font-bold ${isFullActive ? 'text-[#5ce65c]' : 'text-[#e65c5c]'}`}>
-                                            {isFullActive ? '인증완료 (또는 테스트)' : '체험판(인증하기)'}
+                                    <div className="flex items-center space-x-2 overflow-hidden">
+                                        <p className={`text-sm font-bold whitespace-nowrap ${isFullActive ? 'text-[#5ce65c]' : 'text-[#e65c5c]'}`}>
+                                            {isFullActive ? '인증 완료' : '체험판 (인증하기)'}
                                         </p>
                                         {isFullActive && (
-                                            <span className="text-[11px] bg-green-500/20 text-green-400 px-2 py-0.5 rounded-full font-bold flex items-center">
+                                            <span className="text-[10px] bg-green-500/20 text-green-400 px-2 py-0.5 rounded-full font-bold flex items-center whitespace-nowrap border border-green-500/20">
                                                 <Calendar size={10} className="mr-1" /> {formatExpiryDate(currentInfo.expiryDate)}
                                             </span>
                                         )}
                                     </div>
                                 </div>
-                                {/* [NEW] 정보 수정 및 재인증 버튼 */}
-                                {!forceEdit ? (
-                                    <button
-                                        onClick={() => {
-                                            setForceEdit(true);
-                                            // 수정 모드로 들어갈 때 PIN 입력 유도 (비밀번호 가리기 제거)
-                                            setInputPin('');
-                                        }}
-                                        className="text-[10px] bg-blue-500/10 text-blue-400 hover:bg-blue-500/20 px-3 py-1.5 rounded-md border border-blue-500/30 font-bold transition-all"
-                                    >
-                                        정보 수정
-                                    </button>
-                                ) : (
-                                    <button
-                                        onClick={() => {
-                                            setForceEdit(false);
-                                            setInputPin(isLocked ? '********' : '');
-                                        }}
-                                        className="text-[10px] bg-red-500/10 text-red-400 hover:bg-red-500/20 px-3 py-1.5 rounded-md border border-red-500/30 font-bold transition-all"
-                                    >
-                                        수정 취소
-                                    </button>
+                                {isFullActive && (
+                                    <div className="flex items-center space-x-1.5 shrink-0">
+                                        {!forceEdit ? (
+                                            <>
+                                                <button
+                                                    onClick={() => {
+                                                        if (window.confirm("이 PC에서 라이선스 인증을 해제하시겠습니까?")) {
+                                                            const electronAPI = (window as any).electronAPI;
+                                                            electronAPI.license.deactivate().then((res: any) => {
+                                                                if (res.success) {
+                                                                    alert("이 기기에서 라이선스가 해제되었습니다.");
+                                                                    onLicenseUpdate({ status: 'trial', licenseKey: '', machineId: '' });
+                                                                    setForceEdit(false);
+                                                                }
+                                                            });
+                                                        }
+                                                    }}
+                                                    className="text-[10px] bg-zinc-800 text-zinc-400 hover:text-white hover:bg-zinc-700 px-2 py-1 rounded-md border border-zinc-700 font-bold transition-all whitespace-nowrap"
+                                                >
+                                                    해제
+                                                </button>
+                                                <button
+                                                    onClick={() => {
+                                                        setForceEdit(true);
+                                                        setInputPin('');
+                                                    }}
+                                                    className="text-[10px] bg-blue-500/10 text-blue-400 hover:bg-blue-500/20 px-2 py-1 rounded-md border border-blue-500/30 font-bold transition-all whitespace-nowrap"
+                                                >
+                                                    수정
+                                                </button>
+                                            </>
+                                        ) : (
+                                            <button
+                                                onClick={() => {
+                                                    setForceEdit(false);
+                                                    setInputPin(isLocked ? '********' : '');
+                                                }}
+                                                className="text-[10px] bg-red-500/10 text-red-400 hover:bg-red-500/20 px-2 py-1 rounded-md border border-red-500/30 font-bold transition-all whitespace-nowrap"
+                                            >
+                                                취소
+                                            </button>
+                                        )}
+                                        <div className={`p-1 rounded-full shrink-0 ${isFullActive ? 'bg-[#264d26]/30' : 'bg-[#4d2626]/30'}`}>
+                                            {isFullActive ? <Check size={14} className="text-[#5ce65c]" /> : <Info size={14} className="text-[#e65c5c]" />}
+                                        </div>
+                                    </div>
                                 )}
-                                <div className={`p-1.5 rounded-full ${isFullActive ? 'bg-[#264d26]/30' : 'bg-[#4d2626]/30'}`}>
-                                    {isFullActive ? <Check size={18} className="text-[#5ce65c]" /> : <Info size={18} className="text-[#e65c5c]" />}
-                                </div>
                             </div>
 
                             {/* Form Fields */}
