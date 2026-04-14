@@ -10,7 +10,6 @@ import { calculateTotalSheets } from '../utils/sheetCalc';
 import { sanitizePdf } from '../utils/pdfHelpers';
 import { initPdfEngine } from '../App';
 import { SMART_KEYWORDS } from '../constants';
-import { toSecurePath } from '../utils/pathUtils';
 
 export const usePdfExport = (
     originalFile: File | null,
@@ -76,7 +75,7 @@ export const usePdfExport = (
 
             let pdfDataSource: any;
             if (isElectron && workingSourcePath) {
-                pdfDataSource = { url: toSecurePath(workingSourcePath) };
+                pdfDataSource = { url: `file:///${workingSourcePath.replace(/\\/g, '/')}` };
             } else {
                 pdfDataSource = { data: await originalFile.arrayBuffer() };
             }
@@ -98,7 +97,7 @@ export const usePdfExport = (
             const backPageDimensions = new Map<number, { width: number; height: number }>();
             if (isElectron && job.backFilePath) {
                 try {
-                    const backPdfDataSource = { url: toSecurePath(job.backFilePath) };
+                    const backPdfDataSource = { url: `file:///${job.backFilePath.replace(/\\/g, '/')}` };
                     const backPdfDocjs = await pdfjsLib.getDocument(backPdfDataSource).promise;
                     for (let i = 1; i <= backPdfDocjs.numPages; i++) {
                         const page = await backPdfDocjs.getPage(i);

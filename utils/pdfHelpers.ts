@@ -62,7 +62,9 @@ export const sanitizePdf = async (
                         blob: new Blob([readRes.buffer], { type: 'application/pdf' }), 
                         rasterizedPages: [], 
                         isProblematic: false, 
-                        rotationApplied: true,
+                        // [CRITICAL FIX] 네이티브 엔진은 물리적 회전 박제(Baking)를 수행하지 않습니다!
+                        // 따라서 메타데이터 회전이 그대로 살아있으므로, 프론트엔드가 자체적으로 needsSwap 연산을 할 수 있도록 false를 유지해야 합니다.
+                        rotationApplied: false,
                         tempPath: res.outputPath // path 정보 유지
                     } as any;
                 }
