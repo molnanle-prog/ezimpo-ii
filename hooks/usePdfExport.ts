@@ -159,6 +159,7 @@ export const usePdfExport = (
                 if (!sourcePath) throw new Error("입력 파일 경로를 찾을 수 없습니다.");
 
                 let finalDpi = exportSettings.targetDpi;
+                let metadataRotation = 0;
 
                 // 1. [SAFETY-GUARD] 파일에 메타데이터 오차(isProblematic)가 남아있는 경우:
                 // 원본 내보내기 시 반드시 300DPI 이미지 방식으로 강제 전환하여 인쇄 사고를 방지합니다.
@@ -220,6 +221,18 @@ export const usePdfExport = (
                         console.warn("[Export-Guard] Preflight failed, skipping emergency bake", preflightErr);
                     }
                     
+                    try {
+                        const finalSourceBuf = await electronAPI.readFileBuffer(sourcePath);
+                        if (finalSourceBuf.success && finalSourceBuf.buffer) {
+                             const tmpDoc = await PDFDocument.load(finalSourceBuf.buffer, { ignoreEncryption: true });
+                             const metaPage = tmpDoc.getPage(0);
+                             metadataRotation = metaPage.getRotation().angle;
+                             console.log("[Export-Guard] Intercepted raw metadata rotation for final pipeline:", metadataRotation);
+                        }
+                    } catch (e) {
+                         console.warn("[Export-Guard] Failed to parse metadata rotation:", e);
+                    }
+
                     setExportStatus('정규화된 벡터 데이터를 엔진으로 전달 중...');
                     await new Promise(r => setTimeout(r, 300));
                 }
@@ -257,8 +270,18 @@ export const usePdfExport = (
                             // All geometric calculations (scale, bbox, center-alignment) are now 
                             // unified in layout.ts. We simply pass those pre-calculated values 
                             // to the engine to guarantee 100% parity with the preview.
-                            const finalRotation = (slot.rotation || 0) % 360;
-                            const needsSwap = finalRotation === 90 || finalRotation === 270;
+                            let finalRotation = (slot.rotation || 0) % 360;
+                            let needsSwap = finalRotation === 90 || finalRotation === 270;
+
+                            // [ULTIMATE ZERO-METADATA PARITY GUARD]
+                            // 만약 물리적 세탁(Baking)이 실패하여 파이프라인에 메타데이터 회전이 남아있다면,
+                            // C# 엔진(Zero-Metadata 원칙)이 대지를 스퀴즈(Squash)하지 않도록 반드시 치환 연산을 강제해야 합니다.
+                            if (metadataRotation === 90 || metadataRotation === 270) {
+                                if (!needsSwap) {
+                                    needsSwap = true;
+                                    finalRotation = (finalRotation + metadataRotation) % 360;
+                                }
+                            }
 
                             // [FIX] Aspect Ratio Mismatch Prevention:
                             // If rotated 90/270 deg, the engine expects the target box to match the visual footprint.
