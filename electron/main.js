@@ -1379,31 +1379,66 @@ ipcMain.handle('open-file', async (event, filePath) => {
     } catch (e) { return { success: false, error: e.message }; }
 });
 ipcMain.handle('check-pdf', async (event, filePath) => {
-    return { success: true, needsRepair: false };
+    const qpdfPath = resolveBinaryPath('qpdf.exe');
+    if (!qpdfPath) return { success: true, needsRepair: false };
+    const safePath = await ensureSafePath(filePath);
+    return new Promise(resolve => {
+        execFile(qpdfPath, ['--check', safePath], (error) => {
+            if (safePath !== filePath) { try { fs.unlinkSync(safePath); } catch (e) { } }
+            resolve({ success: true, needsRepair: !!error });
+        });
+    });
 });
 
 ipcMain.handle('fix-pdf', async (event, filePath) => {
-    return { success: true, path: filePath };
+    const qpdfPath = resolveBinaryPath('qpdf.exe');
+    if (!qpdfPath) return { success: true, path: filePath };
+    const safePath = await ensureSafePath(filePath);
+    const outPath = path.join(TEMP_DIR, `fixed_${Date.now()}_tmp.pdf`);
+    return new Promise(resolve => {
+        // [FIX] --repair-file 을 사용하여 손상된 구조를 최대한 복구합니다.
+        execFile(qpdfPath, [safePath, '--replace-input', '--repair-file'], (error) => {
+             // --replace-input을 사용했으므로 safePath가 수정됨
+             if (fs.existsSync(safePath)) {
+                 fs.renameSync(safePath, outPath);
+                 resolve({ success: true, path: outPath });
+             } else {
+                 resolve({ success: false, error: "Repair failed" });
+             }
+        });
+    });
 });
 
 ipcMain.handle('decrypt-pdf', async (event, filePath, password = '') => {
     const qpdfPath = resolveBinaryPath('qpdf.exe');
     if (!qpdfPath) return { success: false, error: "ENGINE_NOT_FOUND" };
+    
     const safePath = await ensureSafePath(filePath);
     const cwd = path.dirname(qpdfPath);
-    const isEncrypted = await new Promise(resolve => {
-        execFile(qpdfPath, ['--is-encrypted', safePath], { cwd }, (error) => { resolve(!error); });
-    });
-    if (!isEncrypted) {
-        if (safePath !== filePath) { try { fs.unlinkSync(safePath); } catch (e) { } }
-        return { success: true, decrypted: false, path: filePath };
-    }
     const outPath = path.join(TEMP_DIR, `decrypted_${Date.now()}_tmp.pdf`);
+
     return new Promise((resolve) => {
-        execFile(qpdfPath, ['--decrypt', `--password=${password}`, safePath, outPath], { cwd }, (error) => {
+        // [LAZY DECRYPT] 
+        // 사전 체크 없이 무조건 시도합니다.
+        // 비-암호화 파일은 자동으로 통과되어 복사본이 생성됩니다.
+        const args = ['--decrypt', `--password=${password}`, safePath, outPath];
+        
+        execFile(qpdfPath, args, { cwd }, (error, stdout, stderr) => {
             if (safePath !== filePath) { try { fs.unlinkSync(safePath); } catch (e) { } }
-            if (fs.existsSync(outPath)) resolve({ success: true, decrypted: true, path: outPath });
-            else resolve({ success: false, error: "Decryption failed" });
+            
+            if (!error && fs.existsSync(outPath)) {
+                // 성공: 암호가 없거나, 제공된 암호가 맞거나, 암호화되지 않은 경우
+                resolve({ success: true, decrypted: true, path: outPath });
+            } else {
+                const errStr = stderr || stdout || "";
+                // [CRITICAL] 실제 비밀번호가 필요한 경우에만 특정 에러 코드를 전송
+                if (errStr.includes("password required") || errStr.includes("incorrect password")) {
+                    resolve({ success: false, error: "PASSWORD_REQUIRED" });
+                } else {
+                    // 기타 로딩 시의 구조적 오류 등
+                    resolve({ success: false, error: "LOAD_FAILED", detail: errStr });
+                }
+            }
         });
     });
 });
