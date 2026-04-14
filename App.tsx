@@ -519,6 +519,13 @@ const AppContent: React.FC = () => {
           latestVersion={updateInfo.latestVersion}
           downloadUrl={updateInfo.downloadUrl}
           notice={updateInfo.notice}
+          onAutoUpdate={() => {
+            const electronAPI = (window as any).electronAPI;
+            if (electronAPI?.checkForUpdates) {
+              electronAPI.checkForUpdates(true);
+              setShowUpdateModal(false);
+            }
+          }}
         />
         <PreflightModal
           isOpen={showPreflightModal}

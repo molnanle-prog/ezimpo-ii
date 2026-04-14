@@ -396,12 +396,26 @@ export const usePdfManager = () => {
                         }
                     }
 
-                    let decryptRes = await electronAPI.decryptPdf(pathForSanitization, '');
-                    if (!decryptRes.success) {
-                        const userPass = await askPassword("이 파일은 암호화되어 있습니다.\n비밀번호를 입력해주세요.");
-                        if (userPass) decryptRes = await electronAPI.decryptPdf(pathForSanitization, userPass);
-                        else { const err = new Error("비밀번호 입력이 취소되었습니다."); err.name = "ActionCancelled"; throw err; }
-                    }
+                     // [LAZY DECRYPT] 
+                     // 일단 빈 암호로 시도하고, '정말로' 암호가 필요한 경우에만 묻습니다.
+                     let decryptRes = await electronAPI.decryptPdf(pathForSanitization, '');
+                     
+                     if (!decryptRes.success) {
+                         if (decryptRes.error === 'PASSWORD_REQUIRED') {
+                             const userPass = await askPassword("이 파일은 비밀번호로 보호되어 있습니다.\n파일을 열기 위한 비밀번호를 입력해주세요.");
+                             if (userPass) {
+                                 decryptRes = await electronAPI.decryptPdf(pathForSanitization, userPass);
+                                 if (!decryptRes.success) throw new Error("비밀번호가 일치하지 않거나 처리에 실패했습니다.");
+                             } else { 
+                                 const err = new Error("비밀번호 입력이 취소되었습니다."); 
+                                 err.name = "ActionCancelled"; 
+                                 throw err; 
+                             }
+                         } else {
+                             // 암호 문제가 아닌 다른 로딩 실패 사유 처리
+                             throw new Error(`파일 분석 실패: ${decryptRes.error || '알 수 없는 오류'}`);
+                         }
+                     }
 
                     if (decryptRes.success && decryptRes.decrypted) pathForSanitization = decryptRes.path;
 

@@ -8,10 +8,13 @@ interface UpdateModalProps {
   latestVersion: string;
   currentVersion: string;
   downloadUrl: string;
+  onAutoUpdate: () => void; // [NEW]
   notice?: string;
 }
 
-export const UpdateModal: React.FC<UpdateModalProps> = ({ isOpen, onClose, latestVersion, currentVersion, downloadUrl, notice }) => {
+export const UpdateModal: React.FC<UpdateModalProps> = ({ 
+    isOpen, onClose, latestVersion, currentVersion, downloadUrl, onAutoUpdate, notice 
+}) => {
   if (!isOpen) return null;
 
   return (
@@ -51,18 +54,25 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({ isOpen, onClose, lates
             )}
 
             <div className="pt-2">
-                <a 
-                    href={downloadUrl} 
-                    target="_blank" 
-                    rel="noreferrer"
-                    className="flex items-center justify-center space-x-2 w-full py-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-sm font-black transition-all shadow-lg shadow-indigo-900/40 active:scale-95 group"
+                {/* [MODIFIED] 자동 업데이트 트리거 버튼으로 변경 */}
+                <button 
+                    onClick={onAutoUpdate}
+                    className="flex items-center justify-center space-x-2 w-full py-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-sm font-black transition-all shadow-lg shadow-indigo-900/40 active:scale-95 group mb-3"
                 >
                     <Download size={18} className="group-hover:animate-bounce" />
-                    <span>지금 업데이트 다운로드</span>
-                </a>
-                <p className="text-[10px] text-zinc-500 text-center mt-3">
-                    다운로드 후 설치 프로그램을 실행하면 자동으로 덮어쓰기 됩니다.
-                </p>
+                    <span>지금 즉시 업데이트 시작</span>
+                </button>
+
+                <div className="flex justify-center border-t border-zinc-800 pt-3">
+                    <a 
+                        href={downloadUrl} 
+                        target="_blank" 
+                        rel="noreferrer"
+                        className="text-[11px] text-zinc-500 hover:text-zinc-300 underline underline-offset-2 transition-colors"
+                    >
+                        자동 업데이트가 안되나요? 수동 다운로드 (GitHub)
+                    </a>
+                </div>
             </div>
         </div>
       </div>
