@@ -7,6 +7,7 @@ const { exec, execFile } = require('child_process');
 const { pathToFileURL } = require('url');
 const { PDFDocument, rgb, degrees, PDFName } = require('pdf-lib');
 const chokidar = require('chokidar');
+const { normalizePdf } = require('../pdfNormalizer_standalone');
 
 /** 
  * [SECURITY] Obfuscated Handshake Token Generator
@@ -57,6 +58,7 @@ const USER_FONTS_DIR = path.join(process.cwd(), 'user_fonts');
 let mainWindow;
 let rasterizerWindow;
 let isManualUpdateCheck = false;
+let lastLoadedFilePath = null; // [DEBUG] Tracking for sidebar debug tools
 
 const initDirs = () => {
     if (!fs.existsSync(TEMP_DIR)) fs.mkdirSync(TEMP_DIR, { recursive: true });
@@ -515,86 +517,70 @@ ipcMain.handle('license-reset', async () => { return licenseFactory.deleteLicens
 ipcMain.handle('save-identity', async (event, { company, userName }) => { return { success: true }; });
 ipcMain.handle('license-request-purchase', async (event, { company, depositor, contact }) => { return await licenseFactory.requestPurchase(company, depositor, contact); });
 
-// [NATIVE ENGINE NORMALIZATION]
-// [NEW] QPDF를 사용하여 PDF의 회전 메타데이터를 물리적으로 박제(Flatten)합니다.
-// 이 과정을 거치면 모든 페이지의 Rotate 태그가 0이 되어 엔진에서 이중 회전 오류가 발생하지 않습니다.
-ipcMain.handle('normalize-pdf-qpdf', async (event, { filePath }) => {
+
+// [NEW] Standalone PDF Normalizer (pdf-lib based)
+// 회전 메타데이터를 물리적으로 박제하고 CropBox를 동기화합니다.
+ipcMain.handle('normalize-pdf-standalone', async (event, { filePath }) => {
     try {
-        const qpdfPath = resolveBinaryPath('qpdf.exe');
-        if (!qpdfPath) throw new Error("QPDF executable not found");
+        let actualPath = filePath;
+        console.log(`[NormalizeStandalone] Input request path: "${filePath}"`);
+        
+        const exists = fs.existsSync(actualPath);
+        if (!exists) {
+            console.error(`[NormalizeStandalone] Path does not exist: "${actualPath}"`);
+            return { success: false, error: `파일을 찾을 수 없습니다: ${actualPath}` };
+        }
 
-        const outputPath = path.join(TEMP_DIR, `qnorm_${Date.now()}_${path.basename(filePath)}`);
-        const safeInputPath = await ensureSafePath(filePath);
-        const cwd = path.dirname(qpdfPath);
-
-        return new Promise((resolve, reject) => {
-            // --flatten-rotation: 회전 메타데이터를 Content Stream의 CTM으로 변환
-            // --normalize-content=y: 컨텐츠 스트림 정규화
-            const args = ['--flatten-rotation', '--normalize-content=y', safeInputPath, outputPath];
-            
-            execFile(qpdfPath, args, { cwd }, (err, stdout, stderr) => {
-                if (err) {
-                    console.error("[QpdfNormalize] Error:", stderr || stdout || err.message);
-                    // 특정 오류 발생 시에도 결과 파일이 생성되었다면 성공으로 간주 (Warning 무시)
-                    if (fs.existsSync(outputPath)) {
-                        resolve({ success: true, outputPath });
-                    } else {
-                        reject(err);
-                    }
-                } else {
-                    console.log(`[QpdfNormalize] Success: ${outputPath}`);
-                    resolve({ success: true, outputPath });
-                }
-            });
-        });
+        const safeInputPath = await ensureSafePath(actualPath);
+        const buffer = await fs.promises.readFile(safeInputPath);
+        
+        console.log(`[NormalizeStandalone] Processing: ${path.basename(actualPath)}`);
+        const { data, warnings } = await normalizePdf(buffer);
+        
+        // [FIX] 한글 등 비-ASCII 캐릭터가 임시 경로에 섞여 엔진 오류를 유발하는 것을 방지하기 위해 파일명을 추상화합니다.
+        const safeOutputName = `snorm_${Date.now()}_${Math.random().toString(36).substring(7)}.pdf`;
+        const outputPath = path.join(TEMP_DIR, safeOutputName);
+        await fs.promises.writeFile(outputPath, data);
+        
+        // 정규화에 사용된 임시 파일 삭제
+        if (safeInputPath !== actualPath) {
+            try { await fs.promises.unlink(safeInputPath); } catch (e) {}
+        }
+        
+        console.log(`[NormalizeStandalone] Normalization success: ${outputPath}`);
+        lastLoadedFilePath = outputPath; // [SYNC] Update global path to the clean version
+        return { success: true, outputPath, warnings };
     } catch (e) {
-        console.error("[QpdfNormalize] Failed:", e);
+        console.error("[NormalizeStandalone] Failed:", e);
+        return { success: false, error: e.message };
+    }
+});
+// [DEBUG] 정규화 결과물을 직접 확인팀기 위한 임시 저장 기능
+ipcMain.handle('save-debug-pdf', async (event, { sourcePath, defaultName }) => {
+    try {
+        if (!fs.existsSync(sourcePath)) return { success: false, error: "Source file not found" };
+        
+        const { filePath, canceled } = await dialog.showSaveDialog({
+            title: '정규화 디버그 파일 저장',
+            defaultPath: defaultName || 'normalized_debug.pdf',
+            filters: [{ name: 'PDF Documents', extensions: ['pdf'] }]
+        });
+
+        if (canceled || !filePath) return { success: false, cancelled: true };
+
+        await fs.promises.copyFile(sourcePath, filePath);
+        return { success: true, path: filePath };
+    } catch (e) {
+        console.error("[DebugSave] Failed:", e);
         return { success: false, error: e.message };
     }
 });
 
-// [NATIVE ENGINE NORMALIZATION - LEGACY/ENGINE]
-ipcMain.handle('normalize-pdf-native', async (event, { filePath, options }) => {
-    try {
-        const exeName = 'EzImpoEngine.exe';
-        const targetExe = resolveBinaryPath(exeName);
-        if (!targetExe) throw new Error("Native Engine not found");
-
-        const outputPath = path.join(TEMP_DIR, `normalized_${Date.now()}.pdf`);
-        const safeInputPath = await ensureSafePath(filePath);
-
-            const jobTicket = {
-                mode: "NORMALIZE", // [NEW] 정규화 전전용 모드
-                inputPath: safeInputPath,
-                outputPath: outputPath,
-                authToken: SECURE_TOKEN,
-                preserveCmyk: true,
-            outlineFonts: options?.outlineFonts || true, // [NEW] 전문가용 윤곽선 처리 활성화
-            coordinateNormalization: true,
-            sheets: [] // 정규화 모드에서는 시트 정보 불필요
-        };
-
-        const ticketPath = path.join(TEMP_DIR, `normalize_ticket_${Date.now()}.json`);
-        await fs.promises.writeFile(ticketPath, JSON.stringify(jobTicket, null, 2), 'utf8');
-
-        return new Promise((resolve, reject) => {
-            const engineDir = path.dirname(targetExe);
-            execFile(targetExe, [ticketPath], { cwd: engineDir }, (err, stdout, stderr) => {
-                if (err) {
-                    console.error("[NativeNormalize] Engine Error:", stderr || stdout || err.message);
-                    reject(err);
-                } else {
-                    resolve({ success: true, outputPath });
-                }
-            });
-        });
-    } catch (e) {
-        console.error("[NativeNormalize] Failed:", e);
-        return { success: false, error: e.message };
-    }
+// [DEBUG] 현재 로드된 파일의 실제 전체 경로를 반환합니다.
+ipcMain.handle('get-last-loaded-path', async () => {
+    return { path: lastLoadedFilePath };
 });
 
-// [NATIVE ENGINE PROCESS]
 ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, originalFilePath, originalFileName, assets, settings, licenseInfo }) => {
     try {
         const exeName = 'EzImpoEngine.exe';
@@ -610,10 +596,10 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                 inputPath: safeInputPath,
                 outputPath: outputPath,
                 authToken: SECURE_TOKEN, // [SECURITY] 방어 토큰 (은닉됨)
-                contentRotation: 0, // [FIX] 개별 아이템에서 이미 계산됨 (중복 방지)
-                rotatePage1: false, // [FIX] 프론트엔드(usePdfExport)에서 이미 180도 가산됨 (중복 방지)
-                autoRotate: false, // [FIX] 개별 아이템에서 이미 계산됨 (중복 방지)
-                impositionMode: settings ? settings.mode : 'STEP_AND_REPEAT',
+                contentRotation: settings ? (settings.contentRotation || 0) : 0, 
+                rotatePage1: settings ? (settings.rotatePage1 === true) : false, 
+                autoRotate: isAutoRotateEnabled, 
+                impositionMode: (settings && settings.twoPageLayoutMode) ? 'STEP_AND_REPEAT' : (settings ? settings.mode : 'STEP_AND_REPEAT'),
                 showCropMarks: false, // [FIX] 엔진의 자동 재단선을 끄고 JS에서 직접 그린 Marks만 사용
                 ShowCropMarks: false, // [FIX] 대문자 버전 지원 (엔진 케이스 대응)
                 DrawMarks: false,     // [FIX] 추가적인 재단선 방지 플래그
@@ -682,7 +668,8 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
             layouts.forEach(layout => {
                 const sheet = { paperWidth: layout.paperWidth, paperHeight: layout.paperHeight, items: [], marks: [], texts: [] };
                 layout.slots.forEach((slot, c) => {
-                    const { trimBox, contentBox, pageNumber, rotation, isRotated, twoPageLayout, cropMarkFlags, bleedClipBox, numberingValue, centerMarkX } = slot;
+                    const { trimBox, contentBox, pageNumber, rotation, isRotated, twoPageLayout, TwoPageLayout, cropMarkFlags, bleedClipBox, numberingValue, centerMarkX } = slot;
+                    const spreadData = twoPageLayout || TwoPageLayout;
                     const slotCenterX = trimBox.x + trimBox.width / 2;
                     const slotCenterY = trimBox.y + trimBox.height / 2;
                     let targetX = contentBox.x;
@@ -693,22 +680,28 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                     // [FIX] renderer에서 계산해온 finalRotation(자동회전+원본회전+시트회전)을 최우선 적용
                     const effectiveRotation = (rotation !== undefined) ? rotation : (isRotated ? 180 : 0);
 
-                    if (pageNumber && !twoPageLayout) {
-                        const item = {
-                            ...slot, // [NEW] renderer의 모든 스케일 및 비율 관련 속성 전달
-                            originalSize: slot.originalSize || { width: trimBox.width, height: trimBox.height },
-                            scaleX: slot.scaleX,
-                            scaleY: slot.scaleY,
-                            
-                            sourcePageIndex: pageNumber - 1,
-                            x: targetX,
-                            y: targetY,
-                            width: targetW,
-                            height: targetH,
-                            rotation: effectiveRotation,
-                            Rotation: effectiveRotation, // [NEW] 별칭 지원
-                            isTwoPageItem: false,
-                            stretch: slot.forceStretch || false,
+                    if (pageNumber && !spreadData) {
+                            const item = {
+                                ...slot, // [NEW] renderer의 모든 스케일 및 비율 관련 속성 전달
+                                originalSize: slot.originalSize || { width: trimBox.width, height: trimBox.height },
+                                scaleX: slot.scaleX,
+                                scaleY: slot.scaleY,
+                                
+                                sourcePageIndex: pageNumber - 1,
+                                SourcePageIndex: pageNumber - 1, // [NEW] 별칭 지원
+                                x: targetX,
+                                X: targetX, // [NEW] 별칭 지원
+                                y: targetY,
+                                Y: targetY, // [NEW] 별칭 지원
+                                width: targetW,
+                                Width: targetW, // [NEW] 별칭 지원
+                                height: targetH,
+                                Height: targetH, // [NEW] 별칭 지원
+                                rotation: effectiveRotation,
+                                Rotation: effectiveRotation, // [NEW] 별칭 지원
+                                isTwoPageItem: false,
+                                IsTwoPageItem: false, // [NEW] 별칭 지원
+                                stretch: slot.forceStretch || false,
                             // scaleX/Y가 위에서 오버라이드 됨
                             keepRatio: slot.keepRatio !== false,
                             aspectRatioMode: slot.aspectRatioMode || 'Meet',
@@ -717,9 +710,16 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                         };
                         if (bleedClipBox) item.clip = { x: bleedClipBox.x, y: bleedClipBox.y, width: bleedClipBox.width, height: bleedClipBox.height };
                         sheet.items.push(item);
-                    } else if (twoPageLayout) {
+                    } else if (spreadData) {
                         const isOriginal = settings && settings.targetDpi === 'original';
-                        twoPageLayout.slides.forEach(slide => {
+                        const slides = spreadData.slides || spreadData.Slides || [];
+                        slides.forEach(slide => {
+                            // slide property casing normalization
+                            const sSourcePage = slide.sourcePage || slide.SourcePage;
+                            const sBox = slide.box || slide.Box;
+                            const sClipBox = slide.clipBox || slide.ClipBox;
+                            const sRotation = slide.rotation !== undefined ? slide.rotation : slide.Rotation;
+
                             const item = {
                                 ...slot, // [NEW] renderer의 모든 속성 전달
                                 originalSize: slot.originalSize || { width: trimBox.width, height: trimBox.height },
@@ -727,14 +727,20 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                                 scaleY: slot.scaleY,
 
                                 source: isOriginal ? 'pdf' : 'raster', // [FIX] 원본 내보내기 시 벡터 보존
-                                sourcePageIndex: slide.sourcePage - 1,
-                                x: slide.box.x,
-                                y: slide.box.y,
-                                width: slide.box.width,
-                                height: slide.box.height,
-                                rotation: effectiveRotation,
-                                Rotation: effectiveRotation, 
+                                sourcePageIndex: sSourcePage - 1,
+                                SourcePageIndex: sSourcePage - 1,
+                                x: sBox.x,
+                                X: sBox.x,
+                                y: sBox.y,
+                                Y: sBox.y,
+                                width: sBox.width,
+                                Width: sBox.width,
+                                height: sBox.height,
+                                Height: sBox.height,
+                                rotation: (sRotation !== undefined) ? sRotation : effectiveRotation,
+                                Rotation: (sRotation !== undefined) ? sRotation : effectiveRotation, 
                                 isTwoPageItem: true,
+                                IsTwoPageItem: true,
                                 stretch: slot.forceStretch || false,
                                 // scaleX/Y가 위에서 오버라이드 됨
                                 keepRatio: slot.keepRatio !== false,
@@ -743,18 +749,18 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                                 ShowCropMarks: false  // [FIX] 대문자 버전 지원
                             };
                             let finalClip = null;
-                            if (slide.clipBox && bleedClipBox) {
-                                finalClip = getIntersection(slide.clipBox, bleedClipBox);
+                            if (sClipBox && bleedClipBox) {
+                                finalClip = getIntersection(sClipBox, bleedClipBox);
                                 if (!finalClip) finalClip = { x: 0, y: 0, width: 0, height: 0 };
-                            } else if (slide.clipBox) finalClip = slide.clipBox;
+                            } else if (sClipBox) finalClip = sClipBox;
                             else if (bleedClipBox) finalClip = bleedClipBox;
                             if (finalClip) item.clip = { x: finalClip.x, y: finalClip.y, width: finalClip.width, height: finalClip.height };
                             sheet.items.push(item);
                             if (settings.twoPageBorderEnabled) {
-                                const bx = slide.box.x;
-                                const by = slide.box.y;
-                                const bw = slide.box.width;
-                                const bh = slide.box.height;
+                                const bx = sBox.x;
+                                const by = sBox.y;
+                                const bw = sBox.width;
+                                const bh = sBox.height;
                                 const bt = Math.max(0.1, settings.twoPageBorderThickness);
                                 const bc = settings.twoPageBorderColor ? { ...settings.twoPageBorderColor } : { c: 0, m: 0, y: 0, k: 100 };
                                 const bcStr = `cmyk(${bc.c},${bc.m},${bc.y},${bc.k})`; // [FIX] 엔진 호환을 위한 문자열 형식 추가
@@ -1430,22 +1436,61 @@ ipcMain.handle('check-pdf', async (event, filePath) => {
             let hasRotation = false;
             let isLargePage = false;
             let needsRepair = !!error;
+            let pages = null; // [FIX] Define in outer scope to avoid ReferenceError
 
             if (!error && stdout) {
                 try {
-                    const pages = JSON.parse(stdout);
+                    pages = JSON.parse(stdout);
+                    
+                    // [DEBUG] Raw metadata investigation
+                    if (pages && pages.length > 0) {
+                        console.log(`[CheckPDF-Raw] First Page Boxes: ${JSON.stringify({
+                            rotate: pages[0].rotate,
+                            media: pages[0].mediabox,
+                            crop: pages[0].cropbox,
+                            trim: pages[0].trimbox
+                        })}`);
+                    }
+
                     const LARGE_THRESHOLD = 5000; // 약 1.7m (현수막/도면 허용)
+                    const OFFSET_THRESHOLD = 0.5; // 0.5pt 이상의 오프셋은 '이동 메타'로 간주
 
                     if (Array.isArray(pages)) {
-                        pages.forEach(pg => {
-                            if (pg.rotate && pg.rotate !== 0) hasRotation = true;
-                            
-                            const box = pg.cropbox || pg.mediabox || [];
-                            if (box.length >= 4) {
-                                const w = Math.abs(box[2] - box[0]);
-                                const h = Math.abs(box[3] - box[1]);
-                                if (w > LARGE_THRESHOLD || h > LARGE_THRESHOLD) isLargePage = true;
+                        pages.forEach((pg, idx) => {
+                            // 1. 회전 체크
+                            if (pg.rotate && pg.rotate !== 0) {
+                                console.log(`[CheckPDF] Page ${idx+1}: Rotation detected (${pg.rotate} deg)`);
+                                hasRotation = true;
                             }
+                            
+                            // 2. 모든 박스(Media, Crop, Trim, Art, Bleed) 전수 조사
+                            const boxes = [
+                                { name: 'mediabox', data: pg.mediabox },
+                                { name: 'cropbox', data: pg.cropbox },
+                                { name: 'trimbox', data: pg.trimbox },
+                                { name: 'artbox', data: pg.artbox },
+                                { name: 'bleedbox', data: pg.bleedbox }
+                            ];
+
+                            boxes.forEach(b => {
+                                if (b.data && Array.isArray(b.data) && b.data.length >= 4) {
+                                    const [x, y, x2, y2] = b.data;
+                                    
+                                    // 오프셋 감지: 원점이 0,0이 아니면 정규화 필요
+                                    if (Math.abs(x) > OFFSET_THRESHOLD || Math.abs(y) > OFFSET_THRESHOLD) {
+                                        console.log(`[CheckPDF] Page ${idx+1}: Non-zero origin detected in ${b.name} [${x}, ${y}]`);
+                                        hasRotation = true; 
+                                    }
+
+                                    // 크기 체크 (Large Page)
+                                    const width = Math.abs(x2 - x);
+                                    const height = Math.abs(y2 - y);
+                                    if (width > LARGE_THRESHOLD || height > LARGE_THRESHOLD) {
+                                        console.log(`[CheckPDF] Page ${idx+1}: Large page detected (${Math.round(width)}x${Math.round(height)})`);
+                                        isLargePage = true;
+                                    }
+                                }
+                            });
                         });
                     }
                 } catch (e) {
@@ -1454,12 +1499,15 @@ ipcMain.handle('check-pdf', async (event, filePath) => {
                 }
             }
 
+            // [DEBUG] Track last loaded file for sidebar tools
+            lastLoadedFilePath = filePath;
+
             resolve({ 
                 success: true, 
                 needsRepair, 
                 hasRotation, 
                 isLargePage,
-                detail: error ? (stderr || stdout).substring(0, 200) : null
+                pages: pages || []
             });
         });
     });
@@ -1522,6 +1570,7 @@ ipcMain.handle('save-temp-pdf', async (event, buffer) => {
     try {
         const tempPath = path.join(TEMP_DIR, `temp_${Date.now()}.pdf`);
         await fs.promises.writeFile(tempPath, Buffer.from(buffer));
+        lastLoadedFilePath = tempPath; // [SYNC] Update global path tracker
         return { success: true, path: tempPath };
     } catch (e) { return { success: false, error: e.message }; }
 });
@@ -1799,91 +1848,6 @@ ipcMain.handle('perform-preflight-scan', async (event, filePath) => {
     return await pdfInspector.scan(filePath);
 });
 
-// [NEW] QPDF 기반 초고속 네이티브 정규화 (페이지 회전 물리적 고정)
-ipcMain.handle('native-normalize-pdf', async (event, { filePath, rotationMap }) => {
-    const qpdfPath = resolveBinaryPath('qpdf.exe');
-    if (!qpdfPath) return { success: false, error: "QPDF 엔진을 찾을 수 없습니다." };
-
-    const safeInputPath = await ensureSafePath(filePath);
-    const outPath = path.join(TEMP_DIR, `native_norm_${Date.now()}.pdf`);
-    const cwd = path.dirname(qpdfPath);
-
-    return new Promise((resolve) => {
-        // [FIX] 물리적 회전 교정 (Vector-Safe): 
-        // QPDF를 사용하여 페이지를 물리적으로 0도로 고정하고 메타데이터를 초기화합니다.
-        // 이 과정은 벡터 품질을 100% 유지하면서도 이중 회전 문제를 근본적으로 해결합니다.
-        const args = ['--empty', '--pages', safeInputPath, '1-z', '--', '--decrypt', '--linearize', '--object-streams=disable'];
-        
-        if (rotationMap) {
-            Object.entries(rotationMap).forEach(([angle, pages]) => {
-                const angleNum = parseInt(angle);
-                if (angleNum !== 0 && Array.isArray(pages) && pages.length > 0) {
-                    // 회전값을 물리적으로 본문에 박아 0도로 중화시킵니다.
-                    args.push(`--rotate=-${angleNum}:${pages.join(',')}`);
-                }
-            });
-        }
-        
-        args.push(outPath);
-
-        console.log("[NativeNormalize] Running QPDF:", args.join(' '));
-        execFile(qpdfPath, args, { cwd }, async (error, stdout, stderr) => {
-            if (safeInputPath !== filePath) { try { fs.unlinkSync(safeInputPath); } catch (e) { } }
-            
-            if (error) {
-                console.error("[NativeNormalize] Failed:", stderr || error.message);
-                resolve({ success: false, error: stderr || error.message });
-            } else if (fs.existsSync(outPath)) {
-                // [DEEP METADATA STRIPPING: pdf-lib pass for UI rendering safety]
-                try {
-                    console.log("[NativeNormalize] Running Deep Metadata Stripping...");
-                    const qpdfBytes = await fs.promises.readFile(outPath);
-                    const { PDFDocument, PDFName } = require('pdf-lib');
-                    
-                    const doc = await PDFDocument.load(qpdfBytes, { ignoreEncryption: true });
-                    const catalog = doc.catalog;
-                    
-                    // [EXTREME STRIPPING] 
-                    // pdf.js 프리징 및 내보내기 엉킴 방지를 위해 아크로벳/특수 설정 전면 파기
-                    const junkKeys = [
-                        'StructTreeRoot', 'Metadata', 'PieceInfo', 
-                        'ViewerPreferences', 'OCProperties', 'Names', 'Dests', 
-                        'Outlines', 'Threads', 'AcroForm', 'OpenAction', 
-                        'PageLayout', 'PageMode'
-                    ]; 
-                    
-                    junkKeys.forEach(k => {
-                        const key = PDFName.of(k);
-                        if (catalog.has(key)) {
-                            console.log(`[NativeNormalize] Stripping: ${k}`);
-                            catalog.delete(key);
-                        }
-                    });
-
-                    // [FIX] Force reading direction to L2R if it was specified elsewhere
-                    // Many users have issues with R2L (Right-to-Left) metadata causing page swaps.
-                    catalog.set(PDFName.of('Direction'), PDFName.of('L2R'));
-                    
-                    for (const page of doc.getPages()) {
-                        page.node.delete(PDFName.of('Annots'));
-                        page.node.delete(PDFName.of('StructParents'));
-                        page.node.delete(PDFName.of('PieceInfo'));
-                    }
-                    
-                    const cleanBytes = await doc.save({ useObjectStreams: false });
-                    await fs.promises.writeFile(outPath, cleanBytes);
-                    console.log("[NativeNormalize] Deep Stripping Successful.");
-                } catch (cleanErr) {
-                    console.error("[NativeNormalize] Deep Stripping Failed, continuing with QPDF output:", cleanErr);
-                }
-
-                resolve({ success: true, path: outPath });
-            } else {
-                resolve({ success: false, error: "출력 파일 생성 실패" });
-            }
-        });
-    });
-});
 
 ipcMain.on('window-minimize', () => mainWindow.minimize());
 ipcMain.on('window-maximize', () => mainWindow.isMaximized() ? mainWindow.unmaximize() : mainWindow.maximize());

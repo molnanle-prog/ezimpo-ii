@@ -239,6 +239,7 @@ export interface SlotLayout {
       box: { x: number; y: number; width: number; height: number };
       clipBox?: { x: number; y: number; width: number; height: number };
       isAutoRotated?: boolean; // [NEW] 각 슬라이드별 자동 회전 여부
+      rotation?: number;       // [NEW] 각 슬라이드별 회전 값
     }[];
   };
   colIndex?: number;

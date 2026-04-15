@@ -16,9 +16,7 @@ export const usePdfExport = (
     file: Blob | null,
     totalSheets: number,
     licenseInfo: LicenseInfo,
-    tempPath: string | null,
-    rotationStatus: 'none' | 'partial' | 'all', // [CHANGED] Enum형태로 변경
-    isProblematic: boolean
+    tempPath: string | null
 ) => {
     const { state, dispatch } = useSettings();
     const [isExporting, setIsExporting] = useState(false);
@@ -45,8 +43,20 @@ export const usePdfExport = (
 
             setExportStatus('원본 파일 파일 시스템 매핑 중...');
 
-            // [CRITICAL] 100% WYSIWYG 보장을 위해 세탁된 파일(tempPath) 또는 시스템이 기억하는 최신 경로(job.filePath)를 원본보다 우선 사용합니다.
+            // [Zero-Metadata Path Integrity]
+            // 만약 정규화된 임시 파일(tempPath)이 있다면, 엔진은 반드시 그것만을 소스로 사용해야 합니다.
             let workingSourcePath = tempPath || job.filePath || (originalFile as any).path;
+            
+            console.log(`[Zero-Metadata Export] --- EXPORT PIPELINE START ---`);
+            console.log(`[Zero-Metadata Export] state.job.filePath: ${job.filePath}`);
+            console.log(`[Zero-Metadata Export] manager.tempPath: ${tempPath}`);
+            console.log(`[Zero-Metadata Export] FINAL SOURCE PATH SENT TO C# ENGINE: ${workingSourcePath}`);
+            
+            if (tempPath) {
+                console.log(`[Zero-Metadata Export] STATUS: Successfully Locked to NORMALIZED temporary file.`);
+            } else {
+                console.log(`[Zero-Metadata Export] STATUS: No tempPath found, using original session path.`);
+            }
 
             // [Optimization] If the file is only in memory (Blob from MergeUtility), save it to a real temp file first 
             if (isElectron && !workingSourcePath) {
@@ -159,16 +169,6 @@ export const usePdfExport = (
                 if (!sourcePath) throw new Error("입력 파일 경로를 찾을 수 없습니다.");
 
                 let finalDpi = exportSettings.targetDpi;
-                let metadataRotation = 0;
-
-                // 1. [SAFETY-GUARD] 파일에 메타데이터 오차(isProblematic)가 남아있는 경우:
-                // 원본 내보내기 시 반드시 300DPI 이미지 방식으로 강제 전환하여 인쇄 사고를 방지합니다.
-                if (isProblematic && finalDpi === 'original') {
-                    console.warn("[Safe-Mode] Metadata discrepancy detected. Forcing 300 DPI rasterization.");
-                    finalDpi = 300;
-                    setExportStatus('안전 모드 활성화: 품질 보장을 위해 300DPI 이미지 방식으로 자동 전환 중...');
-                    await new Promise(r => setTimeout(r, 1500));
-                }
 
                 // 2. finalDpi가 300이면 (사용자 선택 or 강제 전환) -> 전체 래스터화 실행
                 if (finalDpi !== 'original') {
@@ -182,57 +182,6 @@ export const usePdfExport = (
                 }
                 // 3. 'original' 선택 시 -> 이미 로딩 단계에서 정규화(QPDF)가 완료된 경로를 그대로 사용
                 else {
-                    setExportStatus('벡터 데이터 최종 무결성 검사 중...');
-                    try {
-                        const preflight = await electronAPI.performPreflightScan(sourcePath);
-                        if (preflight.success && preflight.results?.pages) {
-                            const needsBaking = preflight.results.pages.some((p: any) => {
-                                if (p.rotate !== 0) return true;
-                                if (!p.mediaBox || !p.cropBox) return false;
-                                const m = p.mediaBox, c = p.cropBox;
-                                return Math.abs(m[0] - c[0]) > 20 || Math.abs(m[1] - c[1]) > 20 || 
-                                       Math.abs(m[2] - c[2]) > 20 || Math.abs(m[3] - c[3]) > 20;
-                            });
-
-                            if (needsBaking) {
-                                setExportStatus('스프레드 메타데이터 잔존 감지: 물리적 세탁 강제 실행 중...');
-                                const latestBuf = await electronAPI.readFileBuffer(sourcePath);
-                                if (latestBuf.success) {
-                                    // pdfjs 는 App 에서 제공하거 일종의 전역 변수로 접근 필요 (또는 props)
-                                    // 여기서는 이미 handleExport 상위에서 pdfjsLib 를 사용 중임
-                                    const bakedRes = await sanitizePdf(
-                                        latestBuf.buffer, 
-                                        (window as any).pdfjsLib || pdfjsLib, 
-                                        (msg) => setExportStatus(msg), 
-                                        await initPdfEngine()
-                                    );
-                                    
-                                    if (!bakedRes.isProblematic) {
-                                        const bakedSave = await electronAPI.saveTempPdf(await bakedRes.blob.arrayBuffer());
-                                        if (bakedSave.success) {
-                                            console.log("[Export-Guard] Emergency baking successful. Path updated:", bakedSave.path);
-                                            sourcePath = bakedSave.path;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } catch (preflightErr) {
-                        console.warn("[Export-Guard] Preflight failed, skipping emergency bake", preflightErr);
-                    }
-                    
-                    try {
-                        const finalSourceBuf = await electronAPI.readFileBuffer(sourcePath);
-                        if (finalSourceBuf.success && finalSourceBuf.buffer) {
-                             const tmpDoc = await PDFDocument.load(finalSourceBuf.buffer, { ignoreEncryption: true });
-                             const metaPage = tmpDoc.getPage(0);
-                             metadataRotation = metaPage.getRotation().angle;
-                             console.log("[Export-Guard] Intercepted raw metadata rotation for final pipeline:", metadataRotation);
-                        }
-                    } catch (e) {
-                         console.warn("[Export-Guard] Failed to parse metadata rotation:", e);
-                    }
-
                     setExportStatus('정규화된 벡터 데이터를 엔진으로 전달 중...');
                     await new Promise(r => setTimeout(r, 300));
                 }
@@ -289,7 +238,8 @@ export const usePdfExport = (
                                 // [RESTORED] 프론트엔드에서 계산된 실제 증폭률(Scale Ratio)을 전달
                                 scaleX: slot.scaleX,
                                 scaleY: slot.scaleY,
-                                keepRatio: true,
+                                keepsRatio: true,
+                                isRotated: slot.isRotated,
                                 isBackDoc: slot.isBackDoc,
                                 IsBackDoc: slot.isBackDoc, // 엔진 호환성용
 
@@ -310,6 +260,17 @@ export const usePdfExport = (
                                 centerMarkX: (slot.cropMarkFlags.top || slot.cropMarkFlags.bottom) ? slot.centerMarkX : null,
                                 CenterMarkX: (slot.cropMarkFlags.top || slot.cropMarkFlags.bottom) ? slot.centerMarkX : null,
                                 
+                                // [RESTORED] TwoPageLayout (2P 모드용 슬라이드 좌표 데이터)
+                                // [UNIFIED] C# Engine & Bridge Standard (PascalCase)
+                                TwoPageLayout: slot.twoPageLayout ? {
+                                    Slides: slot.twoPageLayout.slides.map(slide => ({
+                                        SourcePage: slide.sourcePage,
+                                        Box: slide.box,
+                                        ClipBox: slide.clipBox,
+                                        Rotation: (slide.rotation !== undefined) ? slide.rotation : finalRotation
+                                    }))
+                                } : undefined,
+
                                 stampItems: slot.stampItems
                             };
                         })
@@ -349,9 +310,7 @@ export const usePdfExport = (
 
                 let qualitySuffix = '';
                 if (finalDpi === 'original') {
-                    // [SUFFIX] 하이브리드인 경우 표시
-                    if (rotationStatus === 'partial') qualitySuffix = '_Hybrid';
-                    else qualitySuffix = '_Original';
+                    qualitySuffix = '_Original';
                 }
                 else if (finalDpi === 300) qualitySuffix = '_300dpi';
                 else if (finalDpi === 150) qualitySuffix = '_150mark';
@@ -405,7 +364,7 @@ export const usePdfExport = (
             // const electronAPI = (window as any).electronAPI;
             // if (electronAPI) try { electronAPI.clearTempFiles(); } catch (e) { }
         }
-    }, [originalFile, file, tempPath, state, totalSheets, licenseInfo, rotationStatus, isProblematic]);
+    }, [originalFile, file, tempPath, state, totalSheets, licenseInfo]);
 
     return { isExporting, exportStatus, showSuccessToast, handleExport: startExportProcess, actualExport: handleExport, showExportModal, setShowExportModal };
 };

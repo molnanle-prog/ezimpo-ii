@@ -16,7 +16,6 @@ interface PreviewCanvasProps {
     onSheetJump?: (sheet: number) => void;
     sheetNavMax?: number;
     hasFile?: boolean;
-    isMixedOrientation?: boolean;
     fileName?: string | null;
     isDecrypted?: boolean;
     onNumberingDrag?: (posIdx: number, dx: number, dy: number) => void;
@@ -33,7 +32,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     onSheetJump,
     sheetNavMax = 1,
     hasFile = false,
-    isMixedOrientation = false,
     fileName,
     isDecrypted = false,
     onNumberingDrag
@@ -625,7 +623,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             console.error("CRITICAL: SVG Generation Failed in PreviewCanvas!", e);
             return `<text x="50%" y="50%" text-anchor="middle" fill="red" font-weight="bold">Preview Error</text>`;
         }
-    }, [jobSettings, uiState, pageImageUrls, isTrial, rasterizedPages, hasFile, isMixedOrientation, effectiveWidth, effectiveHeight, fileName]);
+    }, [jobSettings, uiState, pageImageUrls, isTrial, rasterizedPages, hasFile, effectiveWidth, effectiveHeight, fileName]);
 
     // [DRAG-AND-DROP] Listen for custom events from dangerouslySetInnerHTML SVG
     useEffect(() => {

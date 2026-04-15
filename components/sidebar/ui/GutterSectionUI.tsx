@@ -78,57 +78,13 @@ export const GutterSectionUI: React.FC<GutterSectionUIProps> = ({ settings, disp
                 </div>
             </div>
 
-            {/* [SMART UI] 무선제본 1세트(2판 이하) 조판 시에는 불필요한 간격 설정을 숨겨 제본 여백과의 혼선을 방지합니다. */}
             {!(settings.mode === ImpositionMode.PerfectBinding && (displayRows * displayCols) <= 2) && (
                 <>
-                    <div className={`text-[clamp(9px,1.1vh,11px)] font-bold mt-[clamp(2px,0.5vh,6px)] mb-[clamp(1px,0.3vh,4px)] ${isShiftMode ? 'text-orange-400 animate-pulse' : 'text-zinc-300'}`}>
-                        {isShiftMode ? '판형 이동 및 중앙 간격' : '판형 사이 간격 (Gutter/Gap)'}
+                    <div className="text-[clamp(9px,1.1vh,11px)] font-bold mt-[clamp(2px,0.5vh,6px)] mb-[clamp(1px,0.3vh,4px)] text-zinc-300">
+                        판형 사이 간격 (Gutter/Gap)
                     </div>
                     
-                    {isShiftMode ? (
-                        <div className="grid grid-cols-3 gap-1">
-                            <div className="flex items-center bg-zinc-800 border border-orange-600/50 rounded-md h-[clamp(20px,2.8vh,30px)] overflow-hidden shadow-[0_0_10px_rgba(234,147,51,0.1)]">
-                                <label className="w-10 text-[clamp(8px,1vh,9px)] font-bold border-r border-zinc-700 h-full flex items-center justify-center bg-black/10 text-orange-300 whitespace-nowrap">X이동</label>
-                                <div className="relative flex-1 h-full">
-                                    <DebouncedNumberInput
-                                        className="w-full h-full px-1 pr-4 text-[clamp(10px,1.2vh,14px)] font-bold bg-transparent text-white outline-none text-center"
-                                        value={settings.gutterHorizontal}
-                                        onChange={(val) => onSettingChange('gutterHorizontal', val)}
-                                        debounceTimeout={150}
-                                        title="(-):좌측, (+):우측 이동"
-                                    />
-                                    <span className="absolute right-0.5 top-1/2 -translate-y-1/2 text-[10.5px] text-zinc-500 font-bold pointer-events-none">mm</span>
-                                </div>
-                            </div>
-                            <div className="flex items-center bg-zinc-900 border border-emerald-600/50 rounded-md h-[clamp(20px,2.8vh,30px)] overflow-hidden shadow-[0_0_10px_rgba(16,185,129,0.05)]">
-                                <label className="w-10 text-[clamp(8px,1vh,9px)] font-bold border-r border-zinc-700 h-full flex items-center justify-center bg-black/10 text-emerald-400 whitespace-nowrap">간격</label>
-                                <div className="relative flex-1 h-full">
-                                    <DebouncedNumberInput
-                                        className="w-full h-full px-1 pr-4 text-[clamp(10px,1.2vh,14px)] font-bold bg-transparent text-emerald-5 outline-none text-center"
-                                        value={settings.shiftModeGap}
-                                        onChange={(val) => onSettingChange('shiftModeGap', val)}
-                                        debounceTimeout={150}
-                                        title="마주보는 페이지 사이의 간격"
-                                    />
-                                     <span className="absolute right-0.5 top-1/2 -translate-y-1/2 text-[10.5px] text-emerald-700 font-bold pointer-events-none">mm</span>
-                                </div>
-                            </div>
-                            <div className="flex items-center bg-zinc-800 border border-orange-600/50 rounded-md h-[clamp(20px,2.8vh,30px)] overflow-hidden shadow-[0_0_10px_rgba(234,147,51,0.1)]">
-                                <label className="w-10 text-[clamp(8px,1vh,9px)] font-bold border-r border-zinc-700 h-full flex items-center justify-center bg-black/10 text-orange-300 whitespace-nowrap">Y이동</label>
-                                <div className="relative flex-1 h-full">
-                                    <DebouncedNumberInput
-                                        className="w-full h-full px-1 pr-4 text-[clamp(10px,1.2vh,14px)] font-bold bg-transparent text-white outline-none text-center"
-                                        value={settings.gutterVertical}
-                                        onChange={(val) => onSettingChange('gutterVertical', val)}
-                                        debounceTimeout={150}
-                                        title="(+):상단, (-):하단 이동"
-                                    />
-                                    <span className="absolute right-0.5 top-1/2 -translate-y-1/2 text-[10.5px] text-zinc-500 font-bold pointer-events-none">mm</span>
-                                </div>
-                            </div>
-                        </div>
-                    ) : (
-                        <div className="grid grid-cols-2 gap-1.5">
+                    <div className="grid grid-cols-2 gap-1.5">
                             <div
                                 className={`flex items-center bg-zinc-900/50 border rounded-md h-[clamp(20px,2.8vh,30px)] overflow-hidden transition-all ${isGutterDisabled ? 'opacity-40' : 'border-blue-700/50 shadow-[0_0_10px_rgba(59,130,246,0.1)]'}`}
                                 title={gutterDisabledTitle}
@@ -159,7 +115,6 @@ export const GutterSectionUI: React.FC<GutterSectionUIProps> = ({ settings, disp
                                 </div>
                             </div>
                         </div>
-                    )}
                 </>
             )}
         </SectionCard>

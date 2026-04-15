@@ -35,7 +35,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   readFileBuffer: (filePath) => ipcRenderer.invoke('read-file-buffer', filePath),
   saveTempPdf: (buffer) => ipcRenderer.invoke('save-temp-pdf', buffer),
-  normalizePdfWithQpdf: (data) => ipcRenderer.invoke('normalize-pdf-qpdf', data),
+  normalizePdfStandalone: (data) => ipcRenderer.invoke('normalize-pdf-standalone', data),
+  saveDebugPdf: (data) => ipcRenderer.invoke('save-debug-pdf', data),
+  getLastLoadedPath: () => ipcRenderer.invoke('get-last-loaded-path'),
   mergePdfChunks: (chunkPaths, originalFileName, options) => ipcRenderer.invoke('merge-pdf-chunks', chunkPaths, originalFileName, options),
 
   // [NEW] Native PDF Merge offloading to prevent Renderer OOM
@@ -49,10 +51,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Optimize PDF (Rasterize/Downsample) for Export
   createOptimizedPdf: (filePath, dpi, quality) => ipcRenderer.invoke('create-optimized-pdf', { filePath, dpi, quality }),
 
-  // [NEW] Preflight Scan & Native Normalize
   performPreflightScan: (filePath) => ipcRenderer.invoke('perform-preflight-scan', filePath),
-  nativeNormalizePdf: (data) => ipcRenderer.invoke('native-normalize-pdf', data),
-  normalizePdfNative: (data) => ipcRenderer.invoke('normalize-pdf-native', data),
 
   // Native Imposition Processor
   processImpositionChunk: (data) => ipcRenderer.invoke('process-imposition-chunk', data),

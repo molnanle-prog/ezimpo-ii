@@ -249,7 +249,6 @@ const AppContent: React.FC = () => {
 
   const {
     originalFile, file, pdfDoc, rasterizedPages, pageImageUrls,
-    isMixedOrientation, isAllRotated, isPartiallyRotated, // [NEW] Enhanced Rotation Status
     isProblematic, isDecrypted,
     handleFlatten, // Added
     flattenProgress, // Added
@@ -262,8 +261,6 @@ const AppContent: React.FC = () => {
 
   const totalSheets = useMemo(() => calculateTotalSheets(job, pdfDoc ? job.sourcePageCount : 0), [job, pdfDoc, job.sourcePageCount]);
 
-  // [NEW] Calculate rotation status prop for ExportModal
-  const rotationStatus = isAllRotated ? 'all' : (isPartiallyRotated ? 'partial' : 'none');
 
   const {
     isExporting,
@@ -279,7 +276,6 @@ const AppContent: React.FC = () => {
     totalSheets,
     licenseInfo,
     tempPath,
-    rotationStatus, // [CHANGED] Pass new enum
     isProblematic
   );
 
@@ -465,7 +461,6 @@ const AppContent: React.FC = () => {
               onSheetJump={handleSheetJump}
               sheetNavMax={sheetNavMax}
               hasFile={!!file || !!tempPath}
-              isMixedOrientation={isMixedOrientation}
               fileName={originalFile?.name}
               isDecrypted={isDecrypted} // [NEW] Pass Decrypted State
               onNumberingDrag={handleNumberingDrag}
@@ -539,7 +534,6 @@ const AppContent: React.FC = () => {
           isOpen={showExportModal}
           onClose={() => setShowExportModal(false)}
           onConfirm={actualExport}
-          rotationStatus={rotationStatus}
           isProblematic={isProblematic}
           isTwoPageMode={job.twoPageLayoutMode}
         />

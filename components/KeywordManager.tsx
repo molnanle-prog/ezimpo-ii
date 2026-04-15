@@ -31,9 +31,12 @@ export const KeywordManager: React.FC = () => {
 
   return (
     <div className="flex flex-col gap-1.5 p-2 bg-slate-800/50 rounded-lg border border-slate-700/50">
-      <button 
+      <div 
         onClick={() => setIsExpanded(!isExpanded)}
-        className="flex items-center justify-between w-full text-slate-300 hover:text-white transition-colors"
+        onKeyDown={(e) => e.key === 'Enter' && setIsExpanded(!isExpanded)}
+        tabIndex={0}
+        role="button"
+        className="flex items-center justify-between w-full text-slate-300 hover:text-white transition-colors cursor-pointer outline-none"
       >
         <div className="flex items-center gap-2 font-bold text-sm">
           <Settings2 size={16} className="text-blue-400" />
@@ -54,7 +57,7 @@ export const KeywordManager: React.FC = () => {
             {state.userKeywords.length}개
           </div>
         </div>
-      </button>
+      </div>
 
       {isExpanded && (
         <div className="flex flex-col gap-3 mt-2 animate-in fade-in slide-in-from-top-1 duration-200">

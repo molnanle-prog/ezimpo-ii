@@ -149,10 +149,10 @@ export const TrimBleedSectionUI: React.FC<TrimBleedSectionUIProps> = ({ settings
               onClick={() => onSettingChange('fullBleedMode', !settings.fullBleedMode)}
               className={`h-[clamp(20px,2.6vh,28px)] px-2.5 rounded-md border flex items-center space-x-1 transition-all animate-in fade-in zoom-in-95 duration-200 ${settings.fullBleedMode
                 ? 'bg-purple-600 border-purple-500 text-white shadow-[0_0_10px_rgba(147,51,234,0.3)]'
-                : 'bg-zinc-800 border-zinc-700 text-zinc-500 hover:text-zinc-300 hover:border-zinc-500'
+                : 'bg-zinc-800 border-zinc-700 text-zinc-300 hover:text-white hover:border-zinc-500'
                 }`}
             >
-              <Maximize size={12} strokeWidth={2.5} className={settings.fullBleedMode ? "text-white" : "text-zinc-500"} />
+              <Maximize size={12} strokeWidth={2.5} className={settings.fullBleedMode ? "text-white" : "text-zinc-400"} />
               <span className="text-[9px] font-black uppercase whitespace-nowrap">풀블리드</span>
             </button>
           )}

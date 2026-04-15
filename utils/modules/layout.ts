@@ -58,8 +58,10 @@ export const calculateSheetContext = (settings: JobSettings & UIState): SheetCon
 
     const isSpreadMode = mode === ImpositionMode.SaddleStitch || mode === ImpositionMode.PerfectBinding;
 
-    const isShiftMode = (mode === ImpositionMode.PerfectBinding || mode === ImpositionMode.CutAndStack) && !rotatePage1;
-    const effectiveSpineGap = (bindingGutter || 0) + (isShiftMode ? (settings.shiftModeGap ?? 4) : 0);
+    // [REVERT] 회전 여부에 따라 레이아웃이 요동치는 버그 수정을 위해 자동 시프트 모드(isShiftMode)를 비활성화합니다.
+    // 이제 제본 여백은 rotatePage1 설정과 무관하게 bindingGutter 값을 일관되게 유지합니다.
+    const isShiftMode = false; 
+    const effectiveSpineGap = (bindingGutter || 0);
 
     let gridWidth;
     if (isSpreadMode) {
@@ -92,23 +94,8 @@ export const calculateSheetContext = (settings: JobSettings & UIState): SheetCon
 
     const isRotated90or270_manual = contentRotation === 90 || contentRotation === 270;
     
-    // [STRICT GUARD] 자동 회전 3대 조건이 충족될 때만 swap 여부를 판단합니다.
-    let autoRotateSwap = false;
-    const isAQualified = settings.enableAutoRotate && !!settings.isMixedOrientation && !settings.twoPageLayoutMode;
-
-    if (isAQualified && originalSize) {
-        const isBaseLandscape = originalSize.width > originalSize.height;
-        const isSlotLandscape = trimWidth > trimHeight;
-        const manualSwap = (contentRotation === 90 || contentRotation === 270);
-        const effectiveIsLandscape = manualSwap ? !isBaseLandscape : isBaseLandscape;
-        
-        if (effectiveIsLandscape !== isSlotLandscape) {
-            autoRotateSwap = true;
-        }
-    }
-
-    // 수동 회전과 자동 회전의 합계가 90/270도인지 확인 (배타적 논리합 개념)
-    const totalSwap = isRotated90or270_manual !== autoRotateSwap;
+    // [Zero-Metadata] 정규화 이후 수동 회전(90/270)이 있는 경우에만 차원을 교환합니다.
+    const totalSwap = isRotated90or270_manual;
 
     // [REFINED] Calculate target dimensions based on keepRatio setting
     let safeScaleX = (contentScaleX && !isNaN(contentScaleX) && contentScaleX > 0) ? contentScaleX : (trimWidth || 210);
@@ -188,18 +175,16 @@ export const getSlotGeometry = (
 
     const isSpreadMode = mode === ImpositionMode.SaddleStitch || mode === ImpositionMode.PerfectBinding;
     const isEvenCol = c % 2 === 0;
-    const isShiftMode = (mode === ImpositionMode.PerfectBinding || mode === ImpositionMode.CutAndStack) && !settings.rotatePage1;
+    const isShiftMode = false; // [REVERT] 자동 레이아웃 변동 방지
 
     const pageSize = specificPageSize || { width: context.rawSrcW, height: context.rawSrcH };
 
     // [MOD] Shift Mode일 때 그리드 전체 이동값 계산 (상단으로 이동하여 헬퍼 함수에서 사용 가능하도록 함)
     let shiftX = 0;
     let shiftY = 0;
-    if (isShiftMode) {
-        const rawShiftX = gutterHorizontal || 0;
-        const rawShiftY = -(gutterVertical || 0); // (+) 상단 이동
-        shiftX = isBackSide ? -rawShiftX : rawShiftX;
-        shiftY = rawShiftY;
+    const isShiftModeFix = (mode === ImpositionMode.PerfectBinding || mode === ImpositionMode.CutAndStack) && !settings.rotatePage1;
+    if (isShiftModeFix) {
+        // [LEGACY] 이전 버전과의 호환을 위해 값의 존재만 확인 (실제 좌표 시프트는 억제됨)
     }
 
     const calcGridBoxX = (col: number) => {
@@ -207,7 +192,7 @@ export const getSlotGeometry = (
         if (mode === ImpositionMode.PerfectBinding && fullBleedMode) {
             baseX = (col % 2 === 0) ? 0 : (paperWidth - trimWidth);
         } else if (isSpreadMode) {
-            const effectiveSpineGap = (bindingGutter || 0) + (isShiftMode ? (settings.shiftModeGap ?? 4) : 0);
+            const effectiveSpineGap = (bindingGutter || 0);
             const spineOffset = Math.floor((col + 1) / 2) * effectiveSpineGap;
             const outerOffset = Math.floor(col / 2) * (isShiftMode ? 0 : gutterHorizontal);
             baseX = startX + (col * trimWidth) + spineOffset + outerOffset;
@@ -268,22 +253,9 @@ export const getSlotGeometry = (
 
     const bleedClipBox = calculateBleedClipBox(trimBox, bleed, finalNeighbors);
 
-    // 2. Rotation & Scaling (Unified Single Source of Truth)
-    let autoRotateSwap = false;
-    const isAQualified = settings.enableAutoRotate && !!settings.isMixedOrientation && !settings.twoPageLayoutMode;
-
-    if (isAQualified) {
-        const isBaseLandscape = pageSize.width > pageSize.height;
-        const isSlotLandscape = trimWidth > trimHeight;
-        const manualSwap = (contentRotation === 90 || contentRotation === 270);
-        const effectiveIsLandscape = manualSwap ? !isBaseLandscape : isBaseLandscape;
-        
-        if (effectiveIsLandscape !== isSlotLandscape) {
-            autoRotateSwap = true;
-        }
-    }
+    // 2. Rotation & Scaling (Zero-Metadata)
     const isRotated90or270_manual = (contentRotation === 90 || contentRotation === 270);
-    const totalSwap = isRotated90or270_manual !== autoRotateSwap;
+    const totalSwap = isRotated90or270_manual;
 
     const visW = totalSwap ? pageSize.height : pageSize.width;
     const visH = totalSwap ? pageSize.width : pageSize.height;
@@ -427,18 +399,28 @@ export const getSlotGeometry = (
         });
     }
 
+    // 2.5 2P Layout (Double Page Spreads)
+    let twoPageLayout = null;
+    if (settings.twoPageMode) {
+        twoPageLayout = calculate2pLayout(
+            settings, 
+            pNum, 
+            trimBox, 
+            offsetSheet, 
+            c, 
+            isRotated,
+            isMixedOrientation, 
+            pageSizeMap
+        );
+    }
+
     const rotationResult = calculateFinalRotation({
         settings,
         pageNumber: pNum || null,
         currentSheet: offsetSheet,
         colIndex: c,
         isBackSide,
-        pageWidth: pageSize.width,
-        pageHeight: pageSize.height,
-        slotWidth: trimWidth,
-        slotHeight: trimHeight,
         isRotatedByMode: isRotated,
-        isMixedOrientation: !!settings.isMixedOrientation
     });
 
     return { 
@@ -449,6 +431,7 @@ export const getSlotGeometry = (
         layoutRotation: rotationResult.layoutRotation,
         centerMarkX, 
         originalSize: pageSize, scaleX: sX, scaleY: sY, stampItems,
-        isAutoRotated: rotationResult.isAutoRotated
+        isAutoRotated: rotationResult.isAutoRotated,
+        twoPageLayout
     };
 };
