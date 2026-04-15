@@ -628,15 +628,11 @@ function rawReducer(state: AppState, action: Action): AppState {
       localStorage.setItem(USER_KEYWORDS_KEY, JSON.stringify(nk));
       return { ...state, userKeywords: nk };
     }
-<<<<<<< HEAD
     case 'SET_PRIVACY_AGREE': {
       localStorage.setItem(PRIVACY_AGREED_KEY, String(action.payload));
       return { ...state, ui: { ...state.ui, privacyAgreed: action.payload } };
     }
     case 'RESET_STATE': return { ...initialState, ui: { ...initialState.ui, privacyAgreed: state.ui.privacyAgreed } };
-=======
-    case 'RESET_STATE': return initialState;
->>>>>>> parent of d7d9593 (04130554)
     default: return state;
   }
 }

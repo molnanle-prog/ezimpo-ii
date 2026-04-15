@@ -285,7 +285,6 @@ if (!gotTheLock) {
     });
 
     app.whenReady().then(() => {
-<<<<<<< HEAD
 
         // [SECURITY] Register custom protocol to safely load local resources with webSecurity enabled
         protocol.handle('ezimpo-file', (request) => {
@@ -304,8 +303,6 @@ if (!gotTheLock) {
             }
         });
 
-=======
->>>>>>> c24052ab47a3b7c2f408c4bcfd14fca7700d03d6
         initDirs();
         cleanupTempDir(); // Clean up on startup
         createWindows();

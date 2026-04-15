@@ -182,8 +182,6 @@ export const usePdfExport = (
                 }
                 // 3. 'original' 선택 시 -> 이미 로딩 단계에서 정규화(QPDF)가 완료된 경로를 그대로 사용
                 else {
-<<<<<<< HEAD
-=======
                     setExportStatus('벡터 데이터 최종 무결성 검사 중...');
                     try {
                         const preflight = await electronAPI.performPreflightScan(sourcePath);
@@ -235,7 +233,6 @@ export const usePdfExport = (
                          console.warn("[Export-Guard] Failed to parse metadata rotation:", e);
                     }
 
->>>>>>> c24052ab47a3b7c2f408c4bcfd14fca7700d03d6
                     setExportStatus('정규화된 벡터 데이터를 엔진으로 전달 중...');
                     await new Promise(r => setTimeout(r, 300));
                 }
@@ -273,32 +270,7 @@ export const usePdfExport = (
                             // All geometric calculations (scale, bbox, center-alignment) are now 
                             // unified in layout.ts. We simply pass those pre-calculated values 
                             // to the engine to guarantee 100% parity with the preview.
-<<<<<<< HEAD
                             const finalRotation = (slot.rotation || 0) % 360;
-=======
-                            let finalRotation = (slot.rotation || 0) % 360;
-                            let needsSwap = finalRotation === 90 || finalRotation === 270;
-
-                            // [ULTIMATE ZERO-METADATA PARITY GUARD]
-                            // 만약 물리적 세탁(Baking)이 실패하여 파이프라인에 메타데이터 회전이 남아있다면,
-                            // C# 엔진(Zero-Metadata 원칙)이 대지를 스퀴즈(Squash)하지 않도록 반드시 치환 연산을 강제해야 합니다.
-                            if (metadataRotation === 90 || metadataRotation === 270) {
-                                if (!needsSwap) {
-                                    needsSwap = true;
-                                    finalRotation = (finalRotation + metadataRotation) % 360;
-                                }
-                            }
-
-                            // [FIX] Aspect Ratio Mismatch Prevention:
-                            // If rotated 90/270 deg, the engine expects the target box to match the visual footprint.
-                            // Otherwise, internal "Fit-to-Box" logic causes unexpected shrinkage.
-                            const visualW = needsSwap ? slot.contentBox.height : slot.contentBox.width;
-                            const visualH = needsSwap ? slot.contentBox.width : slot.contentBox.height;
-
-                            // [REFINED] Recalculate centering for the visual box within the trimBox
-                            const visualX = slot.trimBox.x + (slot.trimBox.width - visualW) / 2;
-                            const visualY = slot.trimBox.y + (slot.trimBox.height - visualH) / 2;
->>>>>>> c24052ab47a3b7c2f408c4bcfd14fca7700d03d6
 
                             // [FIX] Double-Swap Prevention:
                             // We now pass the pre-calculated geometry as is, without manual swapping for 90/270 deg.

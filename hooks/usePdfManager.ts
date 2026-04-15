@@ -201,7 +201,7 @@ export const usePdfManager = () => {
             for (let i = 1; i <= pageCount; i++) {
                 setFlattenProgress(prev => ({ ...prev, current: i, total: pageCount }));
                 const page = await pdfDoc!.getPage(i);
-                const scale = 3.0; // 216 DPI (High Quality)
+                const scale = 4.166666666666667; // 300 DPI (Standard High Quality Rendering)
                 const viewport = page.getViewport({ scale });
                 
                 const canvas = document.createElement('canvas');
@@ -438,24 +438,28 @@ export const usePdfManager = () => {
                     if (!initialBuffer) throw new Error("데이터 읽기 실패");
 
                     // [UPGRADED] 메인 프로세스(QPDF)의 정밀 분석 결과 사용
-                    const hasRotationMetadata = checkResult.hasRotation;
+                    let hasRotationMetadata = checkResult.hasRotation;
                     const needsBaking = checkResult.isLargePage;
                     
-                    // [RULE] 단순 회전은 '결함(Problem)'으로 간주하지 않습니다. 정규화 대상일 뿐입니다.
-                    // 실제 qpdf 복구가 필요하거나 극단적 대형 페이지(스프레드 의심)만 결함으로 표시합니다.
-                    problemFlag = detectedCorruption || needsBaking;
+                    // [MOD] 회전 메타데이터가 포함된 경우에도 '결함'으로 간주하여 내보내기 시 안전 모드(300dpi)가 작동하도록 합니다.
+                    problemFlag = detectedCorruption || needsBaking || hasRotationMetadata;
 
                     if (hasRotationMetadata || needsBaking) {
-                        // 스프레드 문서의 유효 범위 초과인 경우에만 이미지 전환(Rescue) 여부를 묻습니다.
-                        if (needsBaking && !hasRotationMetadata) {
+                        // [MOD] 회전 메타데이터가 있거나 굽기가 필요한 경우 모두 Rescue(Flattening) 여부를 묻습니다.
+                        let rescueMessage = "";
+                        if (needsBaking) {
+                            rescueMessage = "문서 본문의 논리적 크기가 출력 가능 범위를 초과(스프레드 등)하는 것으로 감지되었습니다.\n\n가장 안전한 처리를 위해 300dpi 이미지 방식으로 강제로 파일을 세탁(Flattening) 하시겠습니까?\n\n※ '아니오'를 누르면 원본 품질(벡터)을 최대한 유지하며 물리적 구조만 정규화합니다.";
+                        } else if (hasRotationMetadata) {
+                            rescueMessage = "문서에 회전 메타데이터가 포함되어 있습니다.\n\n일부 환경에서 회전이 어긋나는 것을 방지하기 위해, 가장 안전한 300dpi 이미지 방식으로 강제로 파일을 세탁(Flattening) 하시겠습니까?\n\n※ '아니오'를 누르면 원본 품질(벡터)을 최대한 유지하며 물리적 구조만 정규화합니다.";
+                        }
+
+                        if (rescueMessage) {
                             setIsProcessing(false);
-                            const doRescue = await askRescue(
-                                "문서 본문의 논리적 크기가 출력 가능 범위를 초과(스프레드 등)하는 것으로 감지되었습니다.\n\n가장 안전한 처리를 위해 300dpi 이미지 방식으로 강제로 파일을 세탁(Flattening) 하시겠습니까?\n\n※ '아니오'를 누르면 원본 품질(벡터)을 최대한 유지하며 물리적 구조만 정규화합니다.",
-                                uploadedFile.name
-                            );
+                            const doRescue = await askRescue(rescueMessage, uploadedFile.name);
                             if (doRescue) { handleFlatten(); return; }
                             setIsProcessing(true);
                         }
+                    }
 
                         // QPDF 무손실 정규화 시도 (회전 물리적 고정)
                         if (hasRotationMetadata) {
@@ -496,7 +500,6 @@ export const usePdfManager = () => {
                                 }
                             }
                         }
-                    }
 
                     if (!finalBlob && initialBuffer) {
                         finalBlob = new Blob([initialBuffer!], { type: 'application/pdf' });
