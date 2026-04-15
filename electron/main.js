@@ -286,6 +286,7 @@ if (!gotTheLock) {
     });
 
     app.whenReady().then(() => {
+
         // [SECURITY] Register custom protocol to safely load local resources with webSecurity enabled
         protocol.handle('ezimpo-file', (request) => {
             const url = request.url.replace('ezimpo-file://', '');
@@ -516,7 +517,44 @@ ipcMain.handle('save-identity', async (event, { company, userName }) => { return
 ipcMain.handle('license-request-purchase', async (event, { company, depositor, contact }) => { return await licenseFactory.requestPurchase(company, depositor, contact); });
 
 // [NATIVE ENGINE NORMALIZATION]
-// [NEW] 원본 PDF의 CMYK 및 벡터 데이터를 보존하며 정규화(0,0 좌표계)를 수행하도록 엔진을 호출합니다.
+// [NEW] QPDF를 사용하여 PDF의 회전 메타데이터를 물리적으로 박제(Flatten)합니다.
+// 이 과정을 거치면 모든 페이지의 Rotate 태그가 0이 되어 엔진에서 이중 회전 오류가 발생하지 않습니다.
+ipcMain.handle('normalize-pdf-qpdf', async (event, { filePath }) => {
+    try {
+        const qpdfPath = resolveBinaryPath('qpdf.exe');
+        if (!qpdfPath) throw new Error("QPDF executable not found");
+
+        const outputPath = path.join(TEMP_DIR, `qnorm_${Date.now()}_${path.basename(filePath)}`);
+        const safeInputPath = await ensureSafePath(filePath);
+        const cwd = path.dirname(qpdfPath);
+
+        return new Promise((resolve, reject) => {
+            // --flatten-rotation: 회전 메타데이터를 Content Stream의 CTM으로 변환
+            // --normalize-content=y: 컨텐츠 스트림 정규화
+            const args = ['--flatten-rotation', '--normalize-content=y', safeInputPath, outputPath];
+            
+            execFile(qpdfPath, args, { cwd }, (err, stdout, stderr) => {
+                if (err) {
+                    console.error("[QpdfNormalize] Error:", stderr || stdout || err.message);
+                    // 특정 오류 발생 시에도 결과 파일이 생성되었다면 성공으로 간주 (Warning 무시)
+                    if (fs.existsSync(outputPath)) {
+                        resolve({ success: true, outputPath });
+                    } else {
+                        reject(err);
+                    }
+                } else {
+                    console.log(`[QpdfNormalize] Success: ${outputPath}`);
+                    resolve({ success: true, outputPath });
+                }
+            });
+        });
+    } catch (e) {
+        console.error("[QpdfNormalize] Failed:", e);
+        return { success: false, error: e.message };
+    }
+});
+
+// [NATIVE ENGINE NORMALIZATION - LEGACY/ENGINE]
 ipcMain.handle('normalize-pdf-native', async (event, { filePath, options }) => {
     try {
         const exeName = 'EzImpoEngine.exe';
@@ -1380,12 +1418,50 @@ ipcMain.handle('open-file', async (event, filePath) => {
 });
 ipcMain.handle('check-pdf', async (event, filePath) => {
     const qpdfPath = resolveBinaryPath('qpdf.exe');
-    if (!qpdfPath) return { success: true, needsRepair: false };
+    if (!qpdfPath) return { success: true, needsRepair: false, hasRotation: false, isLargePage: false };
+    
     const safePath = await ensureSafePath(filePath);
+    const cwd = path.dirname(qpdfPath);
+
     return new Promise(resolve => {
-        execFile(qpdfPath, ['--check', safePath], (error) => {
+        // [UPGRADED] JSON 기반 정밀 분석: 회전, 박스 크기, 구조적 무결성을 한 번에 확인
+        execFile(qpdfPath, ['--json', '--json-key=pages', safePath], { cwd }, (error, stdout, stderr) => {
             if (safePath !== filePath) { try { fs.unlinkSync(safePath); } catch (e) { } }
-            resolve({ success: true, needsRepair: !!error });
+            
+            let hasRotation = false;
+            let isLargePage = false;
+            let needsRepair = !!error;
+
+            if (!error && stdout) {
+                try {
+                    const pages = JSON.parse(stdout);
+                    const LARGE_THRESHOLD = 5000; // 약 1.7m (현수막/도면 허용)
+
+                    if (Array.isArray(pages)) {
+                        pages.forEach(pg => {
+                            if (pg.rotate && pg.rotate !== 0) hasRotation = true;
+                            
+                            const box = pg.cropbox || pg.mediabox || [];
+                            if (box.length >= 4) {
+                                const w = Math.abs(box[2] - box[0]);
+                                const h = Math.abs(box[3] - box[1]);
+                                if (w > LARGE_THRESHOLD || h > LARGE_THRESHOLD) isLargePage = true;
+                            }
+                        });
+                    }
+                } catch (e) {
+                    console.error("[CheckPDF] JSON Parse Error:", e);
+                    needsRepair = true;
+                }
+            }
+
+            resolve({ 
+                success: true, 
+                needsRepair, 
+                hasRotation, 
+                isLargePage,
+                detail: error ? (stderr || stdout).substring(0, 200) : null
+            });
         });
     });
 });
@@ -1496,6 +1572,13 @@ ipcMain.handle('merge-pdfs-native', async (event, options) => {
                 if (!documentCache.has(item.path)) {
                     const fileBuffer = await fs.promises.readFile(item.path);
                     const pdf = await PDFDocument.load(fileBuffer, { ignoreEncryption: true });
+                    
+                    pdf.getPages().forEach((p, idx) => {
+                        // 원본 각도를 읽고 0으로 리셋은 하되, 규격(Size)은 건드리지 않습니다.
+                        // 나중에 drawPage 시 intrinsicRot를 다시 고려합니다.
+                        p.setRotation(degrees(0));
+                    });
+
                     const copied = await mergedPdf.copyPages(pdf, pdf.getPageIndices());
                     const embedded = await mergedPdf.embedPages(pdf.getPages());
                     documentCache.set(item.path, { copied, embedded });
@@ -1505,25 +1588,25 @@ ipcMain.handle('merge-pdfs-native', async (event, options) => {
                 if (item.pageIndex >= 0 && item.pageIndex < cached.copied.length) {
                     const sourcePage = cached.copied[item.pageIndex];
                     const emb = cached.embedded[item.pageIndex];
-                    const mmToUnits = 2.8346;
                     
-                    const tW = Number(options.targetWidth || 0) * mmToUnits;
-                    const tH = Number(options.targetHeight || 0) * mmToUnits;
-                    const mTop = Number(options.marginTop || 0) * mmToUnits;
-                    const mBottom = Number(options.marginBottom || 0) * mmToUnits;
-                    const mLeft = Number(options.marginLeft || 0) * mmToUnits;
-                    const mRight = Number(options.marginRight || 0) * mmToUnits;
-                    const isAutoScale = options.isAutoScale !== false;
+                    // [CRITICAL] 원본의 태생적 회전 각도를 읽습니다.
+                    // pdf-lib은 0도로 리셋해도 내부 비트맵은 원본 각도를 기억하므로 이를 명시적으로 합산해야 합니다.
+                    const intrinsicRot = sourcePage.getRotation().angle;
+                    const userRot = (item.rotation || 0) % 360;
+                    const totalRot = (intrinsicRot + userRot) % 360;
 
-                    console.log(`[MergeNative] Page ${i}: tW=${tW}, tH=${tH}, mTop=${mTop}, mBottom=${mBottom}, mLeft=${mLeft}, mRight=${mRight}, autoScale=${isAutoScale}, rot=${item.rotation || 0}`);
+                    const isIntrinsicRotated90 = intrinsicRot === 90 || intrinsicRot === 270;
+                    const isTotalRotated90 = totalRot === 90 || totalRot === 270;
 
-                    if (item.rotation) {
-                        const current = sourcePage.getRotation().angle;
-                        sourcePage.setRotation(degrees((current + item.rotation) % 360));
-                    }
-
-                    // Get final rotated dimensions of the source content
-                    const { width: sW, height: sH } = sourcePage.getSize();
+                    // 시각적 크기는 '원본 고유 각도'가 반영된 상태로 계산합니다.
+                    const mediaBox = sourcePage.getMediaBox();
+                    const originX = mediaBox.x || 0;
+                    const originY = mediaBox.y || 0;
+                    const sW = mediaBox.width;  // 물리적 너비
+                    const sH = mediaBox.height; // 물리적 높이
+                    
+                    const visualSW = isIntrinsicRotated90 ? sH : sW;
+                    const visualSH = isIntrinsicRotated90 ? sW : sH;
 
                     if (item.split && item.split !== 'none') {
                         const bleed = (options.centerBleed || 0) * mmToUnits;
@@ -1533,79 +1616,83 @@ ipcMain.handle('merge-pdfs-native', async (event, options) => {
                             let fH = tH > 0 ? tH : sh + mTop + mBottom;
                             const newPage = mergedPdf.addPage([fW, fH]);
                             
-                            const rotAngle = sourcePage.getRotation().angle;
                             let scale = 1.0;
+                            // [CRITICAL] 최종 합산 각도(totalRot)에 따라 슬롯에 들어갈 내용물의 '보여지는 크기'를 결정합니다.
+                            const finalVisibleSW = isTotalRotated90 ? sh : sw;
+                            const finalVisibleSH = isTotalRotated90 ? sw : sh;
+
                             if (tW > 0 && tH > 0 && isAutoScale) {
-                                scale = Math.min(tW / sw, tH / sh);
+                                scale = Math.min(tW / finalVisibleSW, tH / finalVisibleSH); 
                             }
 
-                            const scaledWidth = emb.width * scale;
-                            const scaledHeight = emb.height * scale;
-                            const scaledSW = sw * scale;
-                            const scaledSH = sh * scale;
+                            const scaledContentW = finalVisibleSW * scale;
+                            const scaledContentH = finalVisibleSH * scale;
 
-                            const offsetX = tW > 0 ? (tW - scaledSW) / 2 : mLeft;
-                            const offsetY = tH > 0 ? (tH - scaledSH) / 2 : mBottom;
+                            const offsetX = tW > 0 ? (tW - scaledContentW) / 2 : mLeft;
+                            const offsetY = tH > 0 ? (tH - scaledContentH) / 2 : mBottom;
 
-                            let dx = offsetX - (sx * scale);
-                            let dy = offsetY - (sy * scale);
+                            // [FIX] 모든 좌표는 '합산된 최종 각도(totalRot)'를 원점으로 계산합니다.
+                            let dx = offsetX - (sx * scale) - (originX * scale);
+                            let dy = offsetY - (sy * scale) - (originY * scale);
 
-                            // Rotation correction for origin (pdf-lib draws from bottom-left before rotation)
-                            if (rotAngle === 90) dx += scaledSH;
-                            else if (rotAngle === 180) { dx += scaledSW; dy += scaledSH; }
-                            else if (rotAngle === 270) dy += scaledSW;
+                            // 최종 합산 각도에 따른 pdf-lib 원점 보정 (내용물 방향 결정)
+                            if (totalRot === 90) dx += (sH * scale);
+                            else if (totalRot === 180) { dx += (sW * scale); dy += (sH * scale); }
+                            else if (totalRot === 270) dy += (sW * scale);
 
                             newPage.drawPage(emb, { 
                                 x: dx, y: dy, 
-                                width: scaledWidth, height: scaledHeight, 
-                                rotate: degrees(rotAngle) 
+                                width: sW * scale, height: sH * scale, 
+                                rotate: degrees(totalRot) 
                             });
                         };
 
                         if (item.split === 'horizontal') {
-                            const halfH = sH / 2;
-                            drawSplit(0, halfH - bleed, sW, halfH + bleed); // Top
-                            drawSplit(0, 0, sW, halfH + bleed);           // Bottom
+                            const halfH = visualSH / 2;
+                            drawSplit(0, halfH - bleed, visualSW, halfH + bleed); // Top
+                            drawSplit(0, 0, visualSW, halfH + bleed);             // Bottom
                         } else if (item.split === 'vertical') {
-                            const halfW = sW / 2;
-                            drawSplit(0, 0, halfW + bleed, sH);           // Left
-                            drawSplit(halfW - bleed, 0, halfW + bleed, sH); // Right
+                            const halfW = visualSW / 2;
+                            drawSplit(0, 0, halfW + bleed, visualSH);             // Left
+                            drawSplit(halfW - bleed, 0, halfW + bleed, visualSH); // Right
                         } else if (item.split === 'saddle') {
-                            const halfW = sW / 2;
-                            drawSplit(halfW - bleed, 0, halfW + bleed, sH); // Right
-                            drawSplit(0, 0, halfW + bleed, sH);           // Left
+                            const halfW = visualSW / 2;
+                            drawSplit(halfW - bleed, 0, halfW + bleed, visualSH); // Right
+                            drawSplit(0, 0, halfW + bleed, visualSH);             // Left
                         }
                     } else {
                         // NORMAL PAGE (NO SPLIT)
-                        let fW = tW > 0 ? tW : sW + mLeft + mRight;
-                        let fH = tH > 0 ? tH : sH + mTop + mBottom;
+                        let fW = tW > 0 ? tW : visualSW + mLeft + mRight;
+                        let fH = tH > 0 ? tH : visualSH + mTop + mBottom;
                         const newPage = mergedPdf.addPage([fW, fH]);
 
-                        const rotAngle = sourcePage.getRotation().angle;
+                        // [CRITICAL] 일반 페이지도 최종 합산 각도에 따른 시각적 크기(V-W, V-H)를 계산하여 배율 결정
+                        const finalVisibleSW = isTotalRotated90 ? visualSH : visualSW;
+                        const finalVisibleSH = isTotalRotated90 ? visualSW : visualSH;
+
                         let scale = 1.0;
                         if (tW > 0 && tH > 0 && isAutoScale) {
-                            scale = Math.min(tW / sW, tH / sH);
+                            scale = Math.min(tW / finalVisibleSW, tH / finalVisibleSH);
                         }
 
-                        const scaledWidth = emb.width * scale;
-                        const scaledHeight = emb.height * scale;
-                        const scaledSW = sW * scale;
-                        const scaledSH = sH * scale;
+                        const scaledContentW = finalVisibleSW * scale;
+                        const scaledContentH = finalVisibleSH * scale;
 
-                        const offsetX = tW > 0 ? (tW - scaledSW) / 2 : mLeft;
-                        const offsetY = tH > 0 ? (tH - scaledSH) / 2 : mBottom;
+                        const offsetX = tW > 0 ? (tW - scaledContentW) / 2 : mLeft;
+                        const offsetY = tH > 0 ? (tH - scaledContentH) / 2 : mBottom;
 
-                        let dx = offsetX;
-                        let dy = offsetY;
+                        // [FIX] 최종 합산 각도를 기준으로 모든 좌표 오프셋 결정
+                        let dx = offsetX - (originX * scale);
+                        let dy = offsetY - (originY * scale);
 
-                        if (rotAngle === 90) dx += scaledSH;
-                        else if (rotAngle === 180) { dx += scaledSW; dy += scaledSH; }
-                        else if (rotAngle === 270) dy += scaledSW;
+                        if (totalRot === 90) dx += (sH * scale);
+                        else if (totalRot === 180) { dx += (sW * scale); dy += (sH * scale); }
+                        else if (totalRot === 270) dy += (sW * scale);
 
                         newPage.drawPage(emb, { 
                             x: dx, y: dy, 
-                            width: scaledWidth, height: scaledHeight, 
-                            rotate: degrees(rotAngle) 
+                            width: sW * scale, height: sH * scale, 
+                            rotate: degrees(totalRot) 
                         });
                     }
                 }

@@ -180,47 +180,8 @@ export const usePdfExport = (
                         throw new Error(`이미지 최적화 실패: ${optimizeRes.error}`);
                     }
                 }
-                // 3. 'original' 선택 시 -> 원본 유지 및 최종 무결성 검사
+                // 3. 'original' 선택 시 -> 이미 로딩 단계에서 정규화(QPDF)가 완료된 경로를 그대로 사용
                 else {
-                    setExportStatus('벡터 데이터 최종 무결성 검사 중...');
-                    try {
-                        const preflight = await electronAPI.performPreflightScan(sourcePath);
-                        if (preflight.success && preflight.results?.pages) {
-                            const needsBaking = preflight.results.pages.some((p: any) => {
-                                if (p.rotate !== 0) return true;
-                                if (!p.mediaBox || !p.cropBox) return false;
-                                const m = p.mediaBox, c = p.cropBox;
-                                return Math.abs(m[0] - c[0]) > 20 || Math.abs(m[1] - c[1]) > 20 || 
-                                       Math.abs(m[2] - c[2]) > 20 || Math.abs(m[3] - c[3]) > 20;
-                            });
-
-                            if (needsBaking) {
-                                setExportStatus('스프레드 메타데이터 잔존 감지: 물리적 세탁 강제 실행 중...');
-                                const latestBuf = await electronAPI.readFileBuffer(sourcePath);
-                                if (latestBuf.success) {
-                                    // pdfjs 는 App 에서 제공하거 일종의 전역 변수로 접근 필요 (또는 props)
-                                    // 여기서는 이미 handleExport 상위에서 pdfjsLib 를 사용 중임
-                                    const bakedRes = await sanitizePdf(
-                                        latestBuf.buffer, 
-                                        (window as any).pdfjsLib || pdfjsLib, 
-                                        (msg) => setExportStatus(msg), 
-                                        await initPdfEngine()
-                                    );
-                                    
-                                    if (!bakedRes.isProblematic) {
-                                        const bakedSave = await electronAPI.saveTempPdf(await bakedRes.blob.arrayBuffer());
-                                        if (bakedSave.success) {
-                                            console.log("[Export-Guard] Emergency baking successful. Path updated:", bakedSave.path);
-                                            sourcePath = bakedSave.path;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } catch (preflightErr) {
-                        console.warn("[Export-Guard] Preflight failed, skipping emergency bake", preflightErr);
-                    }
-                    
                     setExportStatus('정규화된 벡터 데이터를 엔진으로 전달 중...');
                     await new Promise(r => setTimeout(r, 300));
                 }
@@ -259,32 +220,21 @@ export const usePdfExport = (
                             // unified in layout.ts. We simply pass those pre-calculated values 
                             // to the engine to guarantee 100% parity with the preview.
                             const finalRotation = (slot.rotation || 0) % 360;
-                            const needsSwap = finalRotation === 90 || finalRotation === 270;
 
-                            // [FIX] Aspect Ratio Mismatch Prevention:
-                            // If rotated 90/270 deg, the engine expects the target box to match the visual footprint.
-                            // Otherwise, internal "Fit-to-Box" logic causes unexpected shrinkage.
-                            const visualW = needsSwap ? slot.contentBox.height : slot.contentBox.width;
-                            const visualH = needsSwap ? slot.contentBox.width : slot.contentBox.height;
-
-                            // [REFINED] Recalculate centering for the visual box within the trimBox
-                            const visualX = slot.trimBox.x + (slot.trimBox.width - visualW) / 2;
-                            const visualY = slot.trimBox.y + (slot.trimBox.height - visualH) / 2;
-
+                            // [FIX] Double-Swap Prevention:
+                            // We now pass the pre-calculated geometry as is, without manual swapping for 90/270 deg.
+                            // The engine's centering and scaling logic will handle the orientation relative to the slot.
+                            
                             return {
                                 ...slot,
                                 rotation: finalRotation,
                                 Rotation: finalRotation, // Duplicate for engine compatibility
                                 originalSize: slot.originalSize,
                                 trimBox: slot.trimBox,
-                                contentBox: {
-                                    x: visualX,
-                                    y: visualY,
-                                    width: visualW,
-                                    height: visualH
-                                },
-                                width: visualW,
-                                height: visualH,
+                                contentBox: slot.contentBox,
+                                width: slot.contentBox.width,
+                                height: slot.contentBox.height,
+                                
                                 // [RESTORED] 프론트엔드에서 계산된 실제 증폭률(Scale Ratio)을 전달
                                 scaleX: slot.scaleX,
                                 scaleY: slot.scaleY,

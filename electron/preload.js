@@ -35,7 +35,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   readFileBuffer: (filePath) => ipcRenderer.invoke('read-file-buffer', filePath),
   saveTempPdf: (buffer) => ipcRenderer.invoke('save-temp-pdf', buffer),
-  normalizePdfRotation: (filePath) => ipcRenderer.invoke('normalize-pdf-rotation', filePath),
+  normalizePdfWithQpdf: (data) => ipcRenderer.invoke('normalize-pdf-qpdf', data),
   mergePdfChunks: (chunkPaths, originalFileName, options) => ipcRenderer.invoke('merge-pdf-chunks', chunkPaths, originalFileName, options),
 
   // [NEW] Native PDF Merge offloading to prevent Renderer OOM

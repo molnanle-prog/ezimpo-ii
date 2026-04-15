@@ -437,50 +437,61 @@ export const usePdfManager = () => {
 
                     if (!initialBuffer) throw new Error("데이터 읽기 실패");
 
-                    // [Preflight & Advanced Baking]
-                    const preflight = await electronAPI.performPreflightScan(pathForSanitization);
-                    let finalRotateMap: Record<string, number[]> = {};
-                    let hasRotationMetadata = false;
+                    // [UPGRADED] 메인 프로세스(QPDF)의 정밀 분석 결과 사용
+                    const hasRotationMetadata = checkResult.hasRotation;
+                    const needsBaking = checkResult.isLargePage;
+                    
+                    // [RULE] 단순 회전은 '결함(Problem)'으로 간주하지 않습니다. 정규화 대상일 뿐입니다.
+                    // 실제 qpdf 복구가 필요하거나 극단적 대형 페이지(스프레드 의심)만 결함으로 표시합니다.
+                    problemFlag = detectedCorruption || needsBaking;
 
-                    if (preflight.success && preflight.results?.pages) {
-                        hasRotationMetadata = preflight.results.pages.some((p: any) => p.rotate !== 0);
-                        const needsBaking = preflight.results.pages.some((p: any) => {
-                            if (!p.mediaBox || !p.cropBox) return false;
-                            const m = p.mediaBox, c = p.cropBox;
-                            return Math.abs(m[0] - c[0]) > 20 || Math.abs(m[1] - c[1]) > 20 || Math.abs(m[2] - c[2]) > 20 || Math.abs(m[3] - c[3]) > 20;
-                        });
+                    if (hasRotationMetadata || needsBaking) {
+                        // 스프레드 문서의 유효 범위 초과인 경우에만 이미지 전환(Rescue) 여부를 묻습니다.
+                        if (needsBaking && !hasRotationMetadata) {
+                            setIsProcessing(false);
+                            const doRescue = await askRescue(
+                                "문서 본문의 논리적 크기가 출력 가능 범위를 초과(스프레드 등)하는 것으로 감지되었습니다.\n\n가장 안전한 처리를 위해 300dpi 이미지 방식으로 강제로 파일을 세탁(Flattening) 하시겠습니까?\n\n※ '아니오'를 누르면 원본 품질(벡터)을 최대한 유지하며 물리적 구조만 정규화합니다.",
+                                uploadedFile.name
+                            );
+                            if (doRescue) { handleFlatten(); return; }
+                            setIsProcessing(true);
+                        }
 
-                        // [MANDATORY BAKING FOR WYSIWYG]
-                        // 회전 태그(Rotate)가 있거나 스프레드 오차가 발견되면 즉시 물리적 세탁(Baking)을 수행합니다.
-                        // 이는 모든 내보내기 엔진(C#, QPDF 등)에서 "보이는 그대로" 출력되기 위한 최소한의 물리적 보장입니다.
-                        if (needsBaking || hasRotationMetadata) {
-                            problemFlag = true;
-                            
-                            // 스프레드 문서의 경우에만 이미지 전환(Rescue) 여부를 묻고, 나머지는 고화질 벡터 박제를 진행합니다.
-                            if (needsBaking) {
-                                setIsProcessing(false);
-                                const doRescue = await askRescue(
-                                    "문서 메타데이터 구조에 중대한 오차(스프레드 등)가 발견되었습니다.\n\n가장 안전한 처리를 위해 300dpi 이미지 방식으로 강제로 파일을 세탁(Flattening) 하시겠습니까?\n\n※ '아니오'를 누르면 원본 품질(벡터)을 최대한 유지하며 물리적 구조만 정규화합니다.",
-                                    uploadedFile.name
-                                );
-                                if (doRescue) { handleFlatten(); return; }
-                                setIsProcessing(true);
-                            }
-
-                            setStatusMessage('고급 벡터 물리 박제 중... (WYSIWYG 100% 보장)');
-                            const result = await sanitizePdf(initialBuffer!, pdfjs, (msg) => setStatusMessage(msg), pdfjsPaths, pathForSanitization);
-                            
-                            if (!result.isProblematic) {
-                                const saveRes = await electronAPI.saveTempPdf(await result.blob.arrayBuffer());
-                                if (saveRes.success) {
-                                    pathForSanitization = saveRes.path;
-                                    setTempPath(saveRes.path);
+                        // QPDF 무손실 정규화 시도 (회전 물리적 고정)
+                        if (hasRotationMetadata) {
+                            setStatusMessage('고화질 무손실 회전 정규화 중... (QPDF)');
+                            const qRes = await electronAPI.normalizePdfWithQpdf({ filePath: pathForSanitization });
+                                if (qRes.success && qRes.outputPath) {
+                                    pathForSanitization = qRes.outputPath;
+                                    setTempPath(qRes.outputPath);
                                     wasNormalized = true;
-                                    const readAgain = await electronAPI.readFileBuffer(saveRes.path);
+                                    const readAgain = await electronAPI.readFileBuffer(qRes.outputPath);
                                     if (readAgain.success && readAgain.buffer) {
                                         initialBuffer = readAgain.buffer;
                                         finalBlob = new Blob([initialBuffer!], { type: 'application/pdf' });
-                                        workingPdfPath = saveRes.path;
+                                        workingPdfPath = qRes.outputPath;
+                                        // 정규화 후에는 Rotate가 0이 되었으므로 추가 sanitize 불필요
+                                        hasRotationMetadata = false; 
+                                    }
+                                }
+                            }
+
+                            // QPDF 처리 후에도 Box 오차(spread)가 남았거나 QPDF가 실패한 경우 기존 sanitizePdfFallback 수행
+                            if (needsBaking && !wasNormalized) {
+                                setStatusMessage('고급 벡터 물리 박제 중... (JS Baking)');
+                                const result = await sanitizePdf(initialBuffer!, pdfjs, (msg) => setStatusMessage(msg), pdfjsPaths, pathForSanitization);
+                                if (!result.isProblematic) {
+                                    const saveRes = await electronAPI.saveTempPdf(await result.blob.arrayBuffer());
+                                    if (saveRes.success) {
+                                        pathForSanitization = saveRes.path;
+                                        setTempPath(saveRes.path);
+                                        wasNormalized = true;
+                                        const readAgain = await electronAPI.readFileBuffer(saveRes.path);
+                                        if (readAgain.success && readAgain.buffer) {
+                                            initialBuffer = readAgain.buffer;
+                                            finalBlob = new Blob([initialBuffer!], { type: 'application/pdf' });
+                                            workingPdfPath = saveRes.path;
+                                        }
                                     }
                                 }
                             }
@@ -491,8 +502,7 @@ export const usePdfManager = () => {
                         finalBlob = new Blob([initialBuffer!], { type: 'application/pdf' });
                         workingPdfPath = pathForSanitization;
                     }
-                }
-            } else {
+                } else {
                 initialBuffer = await uploadedFile.arrayBuffer();
                 finalBlob = new Blob([initialBuffer!], { type: 'application/pdf' });
                 workingPdfPath = uploadedFile.name;
