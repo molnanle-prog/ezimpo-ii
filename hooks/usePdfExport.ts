@@ -10,7 +10,6 @@ import { calculateTotalSheets } from '../utils/sheetCalc';
 import { sanitizePdf } from '../utils/pdfHelpers';
 import { initPdfEngine } from '../App';
 import { SMART_KEYWORDS } from '../constants';
-import { toSecurePath } from '../utils/pathUtils';
 
 export const usePdfExport = (
     originalFile: File | null,
@@ -76,7 +75,7 @@ export const usePdfExport = (
 
             let pdfDataSource: any;
             if (isElectron && workingSourcePath) {
-                pdfDataSource = { url: toSecurePath(workingSourcePath) };
+                pdfDataSource = { url: `file:///${workingSourcePath.replace(/\\/g, '/')}` };
             } else {
                 pdfDataSource = { data: await originalFile.arrayBuffer() };
             }
@@ -98,7 +97,7 @@ export const usePdfExport = (
             const backPageDimensions = new Map<number, { width: number; height: number }>();
             if (isElectron && job.backFilePath) {
                 try {
-                    const backPdfDataSource = { url: toSecurePath(job.backFilePath) };
+                    const backPdfDataSource = { url: `file:///${job.backFilePath.replace(/\\/g, '/')}` };
                     const backPdfDocjs = await pdfjsLib.getDocument(backPdfDataSource).promise;
                     for (let i = 1; i <= backPdfDocjs.numPages; i++) {
                         const page = await backPdfDocjs.getPage(i);
@@ -160,6 +159,7 @@ export const usePdfExport = (
                 if (!sourcePath) throw new Error("입력 파일 경로를 찾을 수 없습니다.");
 
                 let finalDpi = exportSettings.targetDpi;
+                let metadataRotation = 0;
 
                 // 1. [SAFETY-GUARD] 파일에 메타데이터 오차(isProblematic)가 남아있는 경우:
                 // 원본 내보내기 시 반드시 300DPI 이미지 방식으로 강제 전환하여 인쇄 사고를 방지합니다.
@@ -182,6 +182,60 @@ export const usePdfExport = (
                 }
                 // 3. 'original' 선택 시 -> 이미 로딩 단계에서 정규화(QPDF)가 완료된 경로를 그대로 사용
                 else {
+<<<<<<< HEAD
+=======
+                    setExportStatus('벡터 데이터 최종 무결성 검사 중...');
+                    try {
+                        const preflight = await electronAPI.performPreflightScan(sourcePath);
+                        if (preflight.success && preflight.results?.pages) {
+                            const needsBaking = preflight.results.pages.some((p: any) => {
+                                if (p.rotate !== 0) return true;
+                                if (!p.mediaBox || !p.cropBox) return false;
+                                const m = p.mediaBox, c = p.cropBox;
+                                return Math.abs(m[0] - c[0]) > 20 || Math.abs(m[1] - c[1]) > 20 || 
+                                       Math.abs(m[2] - c[2]) > 20 || Math.abs(m[3] - c[3]) > 20;
+                            });
+
+                            if (needsBaking) {
+                                setExportStatus('스프레드 메타데이터 잔존 감지: 물리적 세탁 강제 실행 중...');
+                                const latestBuf = await electronAPI.readFileBuffer(sourcePath);
+                                if (latestBuf.success) {
+                                    // pdfjs 는 App 에서 제공하거 일종의 전역 변수로 접근 필요 (또는 props)
+                                    // 여기서는 이미 handleExport 상위에서 pdfjsLib 를 사용 중임
+                                    const bakedRes = await sanitizePdf(
+                                        latestBuf.buffer, 
+                                        (window as any).pdfjsLib || pdfjsLib, 
+                                        (msg) => setExportStatus(msg), 
+                                        await initPdfEngine()
+                                    );
+                                    
+                                    if (!bakedRes.isProblematic) {
+                                        const bakedSave = await electronAPI.saveTempPdf(await bakedRes.blob.arrayBuffer());
+                                        if (bakedSave.success) {
+                                            console.log("[Export-Guard] Emergency baking successful. Path updated:", bakedSave.path);
+                                            sourcePath = bakedSave.path;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } catch (preflightErr) {
+                        console.warn("[Export-Guard] Preflight failed, skipping emergency bake", preflightErr);
+                    }
+                    
+                    try {
+                        const finalSourceBuf = await electronAPI.readFileBuffer(sourcePath);
+                        if (finalSourceBuf.success && finalSourceBuf.buffer) {
+                             const tmpDoc = await PDFDocument.load(finalSourceBuf.buffer, { ignoreEncryption: true });
+                             const metaPage = tmpDoc.getPage(0);
+                             metadataRotation = metaPage.getRotation().angle;
+                             console.log("[Export-Guard] Intercepted raw metadata rotation for final pipeline:", metadataRotation);
+                        }
+                    } catch (e) {
+                         console.warn("[Export-Guard] Failed to parse metadata rotation:", e);
+                    }
+
+>>>>>>> c24052ab47a3b7c2f408c4bcfd14fca7700d03d6
                     setExportStatus('정규화된 벡터 데이터를 엔진으로 전달 중...');
                     await new Promise(r => setTimeout(r, 300));
                 }
@@ -219,7 +273,32 @@ export const usePdfExport = (
                             // All geometric calculations (scale, bbox, center-alignment) are now 
                             // unified in layout.ts. We simply pass those pre-calculated values 
                             // to the engine to guarantee 100% parity with the preview.
+<<<<<<< HEAD
                             const finalRotation = (slot.rotation || 0) % 360;
+=======
+                            let finalRotation = (slot.rotation || 0) % 360;
+                            let needsSwap = finalRotation === 90 || finalRotation === 270;
+
+                            // [ULTIMATE ZERO-METADATA PARITY GUARD]
+                            // 만약 물리적 세탁(Baking)이 실패하여 파이프라인에 메타데이터 회전이 남아있다면,
+                            // C# 엔진(Zero-Metadata 원칙)이 대지를 스퀴즈(Squash)하지 않도록 반드시 치환 연산을 강제해야 합니다.
+                            if (metadataRotation === 90 || metadataRotation === 270) {
+                                if (!needsSwap) {
+                                    needsSwap = true;
+                                    finalRotation = (finalRotation + metadataRotation) % 360;
+                                }
+                            }
+
+                            // [FIX] Aspect Ratio Mismatch Prevention:
+                            // If rotated 90/270 deg, the engine expects the target box to match the visual footprint.
+                            // Otherwise, internal "Fit-to-Box" logic causes unexpected shrinkage.
+                            const visualW = needsSwap ? slot.contentBox.height : slot.contentBox.width;
+                            const visualH = needsSwap ? slot.contentBox.width : slot.contentBox.height;
+
+                            // [REFINED] Recalculate centering for the visual box within the trimBox
+                            const visualX = slot.trimBox.x + (slot.trimBox.width - visualW) / 2;
+                            const visualY = slot.trimBox.y + (slot.trimBox.height - visualH) / 2;
+>>>>>>> c24052ab47a3b7c2f408c4bcfd14fca7700d03d6
 
                             // [FIX] Double-Swap Prevention:
                             // We now pass the pre-calculated geometry as is, without manual swapping for 90/270 deg.

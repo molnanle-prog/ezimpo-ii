@@ -164,8 +164,7 @@ function createWindows() {
             contextIsolation: true,
             preload: path.join(app.getAppPath(), 'electron', 'preload.js'),
             sandbox: true, // [SECURITY] 렌더러 샌드박스 활성화
-            webSecurity: true,
-            allowRunningInsecureContent: false,
+            webSecurity: false,
             spellcheck: false, // [SECURITY] 오타 교정 기능 비활성화 (보안 위험 감소)
         }
     });
@@ -286,6 +285,7 @@ if (!gotTheLock) {
     });
 
     app.whenReady().then(() => {
+<<<<<<< HEAD
 
         // [SECURITY] Register custom protocol to safely load local resources with webSecurity enabled
         protocol.handle('ezimpo-file', (request) => {
@@ -304,6 +304,8 @@ if (!gotTheLock) {
             }
         });
 
+=======
+>>>>>>> c24052ab47a3b7c2f408c4bcfd14fca7700d03d6
         initDirs();
         cleanupTempDir(); // Clean up on startup
         createWindows();
@@ -1161,7 +1163,7 @@ async function renderSinglePageToPdf(inputPath, pageIndex, outputPath) {
             });
             
             // 2. 단독 추출된 1페이지짜리 파일을 로드
-            const url = `ezimpo-file:///${tempExtractPath.replace(/\\/g, '/')}#toolbar=0&navpanes=0&scrollbar=0&view=FitH`;
+            const url = `file://${tempExtractPath.replace(/\\/g, '/')}#toolbar=0&navpanes=0&scrollbar=0&view=FitH`;
             
             // [Fix] PDF 뷰어의 배경색이 어두울 경우 캡처 시 검은색으로 나올 수 있으므로 
             // 강제로 흰색 배경을 주입합니다 (크롬 내부 PDF 뷰어용)
@@ -1230,7 +1232,7 @@ ipcMain.handle('rescue-pdf-page', async (event, filePath, pageIndex) => {
             win.webContents.insertCSS('body { background-color: white !important; }');
         });
 
-        await win.loadURL(`ezimpo-file:///${TEMP_EXTRACT.replace(/\\/g, '/')}#toolbar=0&navpanes=0&scrollbar=0`);
+        await win.loadURL(`file://${TEMP_EXTRACT.replace(/\\/g, '/')}#toolbar=0&navpanes=0&scrollbar=0`);
         
         const result = await new Promise((resolve) => {
             setTimeout(async () => {
@@ -1729,13 +1731,11 @@ ipcMain.handle('merge-pdfs-native', async (event, options) => {
 ipcMain.handle('get-pdfjs-paths', async () => {
     try {
         const pdfjsPath = path.join(__dirname, '../node_modules/pdfjs-dist');
-        const toSecureUrl = (p) => `ezimpo-file:///${p.replace(/\\/g, '/')}`;
-        
         return {
             success: true,
-            workerSrc: toSecureUrl(path.join(pdfjsPath, 'build/pdf.worker.min.js')),
-            cMapUrl: toSecureUrl(path.join(pdfjsPath, 'cmaps/')),
-            standardFontDataUrl: toSecureUrl(path.join(pdfjsPath, 'standard_fonts/'))
+            workerSrc: pathToFileURL(path.join(pdfjsPath, 'build/pdf.worker.min.js')).href,
+            cMapUrl: pathToFileURL(path.join(pdfjsPath, 'cmaps/')).href,
+            standardFontDataUrl: pathToFileURL(path.join(pdfjsPath, 'standard_fonts/')).href
         };
     } catch (e) {
         return { success: false, error: e.message };
