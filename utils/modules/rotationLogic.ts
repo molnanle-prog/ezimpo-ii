@@ -25,7 +25,7 @@ export const calculateFinalRotation = (params: RotationParams): { angle: number;
   // 1. Layout Rotation (ONLY Binding Flip 180 for spreads/stacks)
   const isPBorCS = (settings.mode === ImpositionMode.PerfectBinding || settings.mode === ImpositionMode.CutAndStack);
   
-  const layoutRotation = (isRotatedByMode && (!isPBorCS || settings.rotatePage1)) ? 180 : 0;
+  const layoutRotation = isRotatedByMode ? 180 : 0;
 
   // 2. Multiplier for Manual Rotation Mirroring on Backside
   const multiplier = isBackSide && settings.doubleSided ? -1 : 1;

@@ -56,64 +56,48 @@ export const calculate2pLayout = (
     const isEvenSheet = currentSheet % 2 === 0;
     const gapVal = twoPageGap || 0; 
 
-    // [LOGIC] 상하 이동 (Y축)
-    const totalGroupH = (targetH * 2) + gapVal;
-    const centerY = trimBox.y + (trimBox.height / 2);
-    const groupY = centerY - (totalGroupH / 2) - vOffset;
-
+    // [LOGIC] 좌우 이동 (X축)
     let effectiveXOffset = 0;
-
     if (mode === ImpositionMode.SaddleStitch) {
         const isLeftColumn = columnIndex % 2 === 0;
         effectiveXOffset = isLeftColumn ? hOffset : -hOffset;
     } else {
-        // 무선제본, 한권재단 등
         effectiveXOffset = isEvenSheet ? -hOffset : hOffset;
     }
 
-    const slide1X = centerX + effectiveXOffset;
-    const slide2X = centerX + effectiveXOffset; // [FIX] 상하 슬라이드 동일하게 이동하여 수평 정렬 유지
+    // [ENTITY-MODEL] 180도 회전(마주보기) 시 슬라이드 위치를 물리적으로 Swap
+    // 사용자님의 지침에 따라 2P를 단일 블록으로 취급하여, 위아래 자리를 교체합니다.
+    const isRotated = isRotatedByMode; 
+    const effectiveVOffset = isRotated ? -vOffset : vOffset;
 
-    let clipAmount = 0;
-    if (gapVal < 0) clipAmount = Math.abs(gapVal) / 2;
-    
+    const totalGroupH = (targetH * 2) + gapVal;
+    const centerY = trimBox.y + (trimBox.height / 2);
+    const groupY = centerY - (totalGroupH / 2) - effectiveVOffset;
+
     const twoPageLayout: SlotLayout['twoPageLayout'] = { slides: [] };
 
-    const isPBorCS = (mode === ImpositionMode.PerfectBinding || mode === ImpositionMode.CutAndStack);
-    
+    // [FIX] centerX 변수를 활용하여 수평 정렬 일원화
+    const sX = centerX + effectiveXOffset;
+    const s1Y = isRotated ? (groupY + targetH + gapVal) : groupY;
+    const s2Y = isRotated ? groupY : (groupY + targetH + gapVal);
+
     const srcIdx1 = (pageNumber - 1) * 2 + 1;
     if (srcIdx1 <= sourcePageCount) {
-        let slideClipBox;
-        if (clipAmount > 0) {
-            slideClipBox = { x: slide1X, y: groupY, width: targetW, height: targetH - clipAmount };
-        }
-        
-        const rotationVal = isRotatedByMode ? 180 : 0;
-
         twoPageLayout.slides.push({
             sourcePage: srcIdx1,
-            box: { x: slide1X, y: groupY, width: targetW, height: targetH },
-            clipBox: slideClipBox,
-            isAutoRotated: isRotatedByMode,
-            rotation: rotationVal
+            box: { x: sX, y: s1Y, width: targetW, height: targetH },
+            isAutoRotated: false,
+            rotation: undefined // Inherit from system
         });
     }
 
     const srcIdx2 = (pageNumber - 1) * 2 + 2;
     if (srcIdx2 <= sourcePageCount) {
-        let slideClipBox;
-        if (clipAmount > 0) {
-            slideClipBox = { x: slide2X, y: groupY + targetH + gapVal + clipAmount, width: targetW, height: targetH - clipAmount };
-        }
-
-        const rotationVal = isRotatedByMode ? 180 : 0;
-
         twoPageLayout.slides.push({
             sourcePage: srcIdx2,
-            box: { x: slide2X, y: groupY + targetH + gapVal, width: targetW, height: targetH },
-            clipBox: slideClipBox,
-            isAutoRotated: isRotatedByMode,
-            rotation: rotationVal
+            box: { x: sX, y: s2Y, width: targetW, height: targetH },
+            isAutoRotated: false,
+            rotation: undefined
         });
     }
 

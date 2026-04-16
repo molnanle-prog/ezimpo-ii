@@ -18,7 +18,10 @@ class PdfInspector {
      */
     async scan(filePath) {
         if (!this.qpdfPath) {
-            return { success: false, error: "PDF 분석 엔진(qpdf.exe)이 설정되지 않았습니다." };
+            return { 
+                success: false, 
+                error: "PDF 분석 엔진(qpdf.exe)을 찾을 수 없거나 설정되지 않았습니다.\n\n[해결 방법]\n1. 백신 프로그램(알약, V3, Windows Defender 등)에서 qpdf.exe를 차단했는지 확인\n2. 프로그램을 관리자 권한으로 다시 실행\n3. 프로그램 재설치" 
+            };
         }
         try {
             const jsonOutput = await this.getQpdfJson(filePath);

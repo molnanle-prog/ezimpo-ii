@@ -535,7 +535,7 @@ const AppContent: React.FC = () => {
           onClose={() => setShowExportModal(false)}
           onConfirm={actualExport}
           isProblematic={isProblematic}
-          isTwoPageMode={job.twoPageLayoutMode}
+          twoPageLayoutMode={job.twoPageLayoutMode}
         />
         <DownloadModal
           isOpen={!!downloadProgress}

@@ -120,6 +120,15 @@ pdfInspector = new PdfInspector(resolveBinaryPath('qpdf.exe'));
  * [NEW] 비-ASCII(한글 등) 경로가 외부 실행파일에서 문제를 일으키지 않도록
  * 안전한 임시 경로(ASCII)로 복사하고 해당 경로를 반환합니다.
  */
+/**
+ * [SECURITY] 파일명에서 경로 탐색 문자 및 위험한 문자를 제거합니다.
+ */
+const sanitizeFileName = (name) => {
+    if (typeof name !== 'string') return '';
+    // 경로 구분자(\, /), 널 문자(\0), 맨 앞의 점(.) 등을 제거하여 상위 디렉토리 접근 차단
+    return name.replace(/[\\\/]/g, '').replace(/\0/g, '').replace(/^\.+/g, '');
+};
+
 const ensureSafePath = async (filePath) => {
     if (!filePath) return filePath;
     const isOnlyAscii = /^[\x00-\x7F]*$/.test(filePath);
@@ -599,7 +608,7 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                 contentRotation: settings ? (settings.contentRotation || 0) : 0, 
                 rotatePage1: settings ? (settings.rotatePage1 === true) : false, 
                 autoRotate: isAutoRotateEnabled, 
-                impositionMode: (settings && settings.twoPageLayoutMode) ? 'STEP_AND_REPEAT' : (settings ? settings.mode : 'STEP_AND_REPEAT'),
+                impositionMode: settings ? settings.mode : 'STEP_AND_REPEAT', // [FIX] 2P 모드라고 해서 강제로 S&R로 바꾸지 않고 원본 모드 유지
                 showCropMarks: false, // [FIX] 엔진의 자동 재단선을 끄고 JS에서 직접 그린 Marks만 사용
                 ShowCropMarks: false, // [FIX] 대문자 버전 지원 (엔진 케이스 대응)
                 DrawMarks: false,     // [FIX] 추가적인 재단선 방지 플래그
@@ -1352,14 +1361,24 @@ ipcMain.handle('delete-user-fonts', async (event, fileNames) => {
         if (!Array.isArray(fileNames)) return { success: false, error: 'Invalid input' };
         let deletedCount = 0;
         for (const fileName of fileNames) {
-            const fullPath = path.join(USER_FONTS_DIR, fileName);
-            if (fs.existsSync(fullPath)) { await fs.promises.unlink(fullPath); deletedCount++; }
+            // [SECURITY] 파일명 세정화 적용
+            const cleanName = sanitizeFileName(fileName);
+            if (!cleanName) continue;
+
+            const fullPath = path.join(USER_FONTS_DIR, cleanName);
+            if (fs.existsSync(fullPath)) { 
+                await fs.promises.unlink(fullPath); 
+                deletedCount++; 
+            }
         }
         return { success: true, deletedCount };
     } catch (e) { return { success: false, error: e.message }; }
 });
 
 ipcMain.handle('load-dev-asset', async (event, { type, fileName }) => {
+    const cleanName = sanitizeFileName(fileName);
+    if (!cleanName) return { success: false, error: 'Invalid file name' };
+
     if (type === 'bin') {
         const sourcePath = foundFilesMap.get(fileName.toLowerCase());
         if (sourcePath) {
@@ -1410,6 +1429,14 @@ ipcMain.handle('test-native-engine', async (event, exeName) => {
 
 ipcMain.handle('open-path', async (event, filePath) => {
     try {
+        if (!filePath || typeof filePath !== 'string') return { success: false, error: 'Invalid path' };
+        // [SECURITY] 공용 문서, 바탕화면, 앱 데이터 등 허용된 범위 내인지 체크 (최소한의 기본 경로 확인)
+        const isSafe = filePath.includes(app.getPath('userData')) || filePath.includes(os.homedir());
+        if (!isSafe) {
+            console.warn("[Security] open-path blocked for untrusted location:", filePath);
+            return { success: false, error: '허용되지 않은 경로입니다.' };
+        }
+
         if (fs.existsSync(filePath)) { shell.showItemInFolder(filePath); return { success: true }; }
         return { success: false, error: 'File not found' };
     } catch (e) { return { success: false, error: e.message }; }
@@ -1417,6 +1444,13 @@ ipcMain.handle('open-path', async (event, filePath) => {
 
 ipcMain.handle('open-file', async (event, filePath) => {
     try {
+        if (!filePath || typeof filePath !== 'string') return { success: false, error: 'Invalid path' };
+        const isSafe = filePath.includes(app.getPath('userData')) || filePath.includes(os.homedir());
+        if (!isSafe) {
+            console.warn("[Security] open-file blocked for untrusted location:", filePath);
+            return { success: false, error: '허용되지 않은 경로입니다.' };
+        }
+
         if (fs.existsSync(filePath)) { await shell.openPath(filePath); return { success: true }; }
         return { success: false, error: 'File not found' };
     } catch (e) { return { success: false, error: e.message }; }
@@ -1845,6 +1879,13 @@ ipcMain.handle('create-optimized-pdf', async (event, { filePath, dpi, quality, p
 });
 
 ipcMain.handle('perform-preflight-scan', async (event, filePath) => {
+    // [STABILITY] 초기화 시점에 못 찾았더라도, 실행 시점에 한 번 더 검색 시도 (안정성 강화)
+    if (!pdfInspector || !pdfInspector.qpdfPath) {
+        const qpath = resolveBinaryPath('qpdf.exe');
+        if (qpath) {
+            pdfInspector = new PdfInspector(qpath);
+        }
+    }
     return await pdfInspector.scan(filePath);
 });
 

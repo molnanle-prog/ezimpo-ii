@@ -110,7 +110,7 @@ export function generateSheetLayout(
 
         let twoPageLayout: SlotLayout['twoPageLayout'];
         if (settings.twoPageLayoutMode && pageNumber) {
-            twoPageLayout = calculate2pLayout(effectiveSettings, pageNumber, trimBox, currentSheet, c, isMixedOrientation, pageDimensions);
+            twoPageLayout = calculate2pLayout(effectiveSettings, pageNumber, trimBox, currentSheet, c, isRotated, isMixedOrientation, pageDimensions);
             if (!twoPageLayout || !twoPageLayout.slides || twoPageLayout.slides.length === 0) {
                 pageNumber = null;
                 virtualPageNumber = rawPageNumber;

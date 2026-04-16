@@ -55,7 +55,21 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         layoutRotation: number
     } | null>(null);
 
-    const wheelTimeoutRef = useRef<number | null>(null);
+const wheelTimeoutRef = useRef<number | null>(null);
+
+    // [SECURITY] SVG 내부에 안전하게 텍스트를 삽입하기 위한 이스케이프 유틸리티
+    const escapeXml = (unsafe: string) => {
+        return unsafe.replace(/[<>&'"]/g, (c) => {
+            switch (c) {
+                case '<': return '&lt;';
+                case '>': return '&gt;';
+                case '&': return '&amp;';
+                case '\'': return '&apos;';
+                case '"': return '&quot;';
+                default: return c;
+            }
+        });
+    };
 
     const rawW = jobSettings.rotatePaper ? jobSettings.paperHeight : jobSettings.paperWidth;
     const rawH = jobSettings.rotatePaper ? jobSettings.paperWidth : jobSettings.paperHeight;
@@ -311,7 +325,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                 const finalRotation = (slot.rotation || 0) % 360;
                 const slotCenterX = trimBox.x + trimBox.width / 2;
                 const slotCenterY = trimBox.y + trimBox.height / 2;
-                const groupTransform = finalRotation !== 0 ? `transform="rotate(${finalRotation}, ${slotCenterX}, ${slotCenterY})"` : '';
+                
+                // [ENTITY-MODEL] 2P 블록은 JS(2pLayout.ts)에서 이미 물리적 좌표 스왑이 완료됨
+                // 따라서 그룹 전체를 돌리면 다시 원래자리로 돌아가버리므로, 2P일 때는 그룹 회전을 0으로 처리하거나 조정 필요
+                const groupTransform = (finalRotation !== 0 && !twoPageLayout) ? `transform="rotate(${finalRotation}, ${slotCenterX}, ${slotCenterY})"` : '';
 
                 s += `<g clip-path="url(#${clipId})">`;
                 s += `<g ${groupTransform}>`;
@@ -326,9 +343,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                             const slideClipId = `2p-${idx}-${sIdx}`;
                             s += `<clipPath id="${slideClipId}"><rect x="${clipBox?.x || box.x}" y="${clipBox?.y || box.y}" width="${clipBox?.width || box.width}" height="${clipBox?.height || box.height}" /></clipPath>`;
                             s += `<g clip-path="url(#${slideClipId})">`;
-                            if (imgUrl) s += `<image class="preview-img" preserveAspectRatio="none" href="${imgUrl}" x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" />`;
+                            const slideRot = (finalRotation !== 0 && twoPageLayout) ? `transform="rotate(${finalRotation}, ${box.x + box.width / 2}, ${box.y + box.height / 2})"` : '';
+                            if (imgUrl) s += `<image class="preview-img" preserveAspectRatio="none" href="${imgUrl}" x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" ${slideRot} />`;
                             else {
-                                s += `<rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" fill="#18181b" opacity="0.6" />`;
+                                s += `<rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" fill="#18181b" opacity="0.6" ${slideRot} />`;
                                 if (hasFile) s += `<circle cx="${box.x + box.width / 2}" cy="${box.y + box.height / 2}" r="3" fill="#3b82f6" class="animate-pulse"/>`;
                             }
 
@@ -494,27 +512,9 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                     });
                 }
                 if (uiState.currentSheet === 1 && idx === 0 && twoPageLayout) {
-                    // [REFINED] 치수선이 '정방향'으로 유지되면서 이미지를 따라가도록 수정
-                    // SlotRotation이 적용된 시각적 좌표(Visual Boxes)를 계산하여 전달합니다.
-                    const corners = [
-                        { x: trimBox.x, y: trimBox.y }, { x: trimBox.x + trimBox.width, y: trimBox.y },
-                        { x: trimBox.x, y: trimBox.y + trimBox.height }, { x: trimBox.x + trimBox.width, y: trimBox.y + trimBox.height }
-                    ].map(p => getVisualPoint(p.x, p.y));
-                    const vMinX = Math.min(...corners.map(c => c.x)), vMaxX = Math.max(...corners.map(c => c.x));
-                    const vMinY = Math.min(...corners.map(c => c.y)), vMaxY = Math.max(...corners.map(c => c.y));
-                    
-                    const visualTrimBox = { x: vMinX, y: vMinY, width: vMaxX - vMinX, height: vMaxY - vMinY };
-                    const visualSlides = twoPageLayout.slides.map(s => {
-                        const sCorners = [
-                            { x: s.box.x, y: s.box.y }, { x: s.box.x + s.box.width, y: s.box.y },
-                            { x: s.box.x, y: s.box.y + s.box.height }, { x: s.box.x + s.box.width, y: s.box.y + s.box.height }
-                        ].map(p => getVisualPoint(p.x, p.y));
-                        const svMinX = Math.min(...sCorners.map(c => c.x)), svMaxX = Math.max(...sCorners.map(c => c.x));
-                        const svMinY = Math.min(...sCorners.map(c => c.y)), svMaxY = Math.max(...sCorners.map(c => c.y));
-                        return { box: { x: svMinX, y: svMinY, width: svMaxX - svMinX, height: svMaxY - svMinY } };
-                    });
-
-                    s += getTwoPageDimensionGuideSvg(visualTrimBox, visualSlides);
+                    // [FIXED] 치수선은 내용물의 회전과 무관하게 항상 '정방향'으로 고정하여 표시합니다.
+                    // 더 이상 visualTrimBox를 계산하지 않고 원본 trimBox와 slides 데이터를 그대로 전달합니다.
+                    s += getTwoPageDimensionGuideSvg(trimBox, twoPageLayout.slides);
                 }
             });
 
@@ -522,7 +522,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             s += badgeLayer;
             if (isTrial) {
                 const cx = paperWidth / 2, cy = paperHeight / 2, fs = 20;
-                s += `<g opacity="0.25" pointer-events="none"><text x="${cx}" y="${cy - 24}" font-size="${fs}" font-weight="900" fill="#ef4444" text-anchor="middle">TRIAL VERSION</text><text x="${cx}" y="${cy}" font-size="${fs}" font-weight="900" fill="#ef4444" text-anchor="middle">TRIAL VERSION</text><text x="${cx}" y="${cy + 24}" font-size="${fs}" font-weight="900" fill="#ef4444" text-anchor="middle">TRIAL VERSION</text></g>`;
+                const text = escapeXml("TRIAL VERSION");
+                s += `<g opacity="0.25" pointer-events="none"><text x="${cx}" y="${cy - 24}" font-size="${fs}" font-weight="900" fill="#ef4444" text-anchor="middle">${text}</text><text x="${cx}" y="${cy}" font-size="${fs}" font-weight="900" fill="#ef4444" text-anchor="middle">${text}</text><text x="${cx}" y="${cy + 24}" font-size="${fs}" font-weight="900" fill="#ef4444" text-anchor="middle">${text}</text></g>`;
             }
 
             if (showBleedMarks && bleed > 0) {

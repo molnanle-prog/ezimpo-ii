@@ -303,7 +303,7 @@ export const getSlotGeometry = (
     // 3. Imposition Rotation Logic (Professional Mirroring - Sequential)
     // Rule: Mirroring only applies to Perfect Binding and Cut & Stack.
     // Front(Odd): Left(#1) flips 180. Back(Even): Right(#2) flips 180.
-    const isStrictMirror = (mode === ImpositionMode.PerfectBinding || mode === ImpositionMode.CutAndStack);
+    const isStrictMirror = (mode === ImpositionMode.PerfectBinding || mode === ImpositionMode.CutAndStack || mode === ImpositionMode.SaddleStitch);
     
     // c % 2 === 0: Column #1, c % 2 !== 0: Column #2
     let targetRotCol = isBackSide ? (c % 2 !== 0) : (c % 2 === 0);
@@ -399,20 +399,10 @@ export const getSlotGeometry = (
         });
     }
 
-    // 2.5 2P Layout (Double Page Spreads)
-    let twoPageLayout = null;
-    if (settings.twoPageMode) {
-        twoPageLayout = calculate2pLayout(
-            settings, 
-            pNum, 
-            trimBox, 
-            offsetSheet, 
-            c, 
-            isRotated,
-            isMixedOrientation, 
-            pageSizeMap
-        );
-    }
+    // 2.5 2P Layout (Double Page Spreads) - [REMOVED REDUNDANCY]
+    // 2P Layout calculation is now handled exclusively in generateSheetLayout (impositionCalc.ts)
+    // to ensure access to the full pageDimensions map.
+    let twoPageLayout = undefined;
 
     const rotationResult = calculateFinalRotation({
         settings,

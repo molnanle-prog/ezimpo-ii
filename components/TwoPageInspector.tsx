@@ -190,8 +190,15 @@ export const TwoPageInspector: React.FC = () => {
                             }
 
                             const slideH = slideW * ratio;
-                            const contentW = slideW;
-                            const contentH = (slideH * 2) + settings.twoPageGap;
+                            
+                            // [FIX] 여백 계산 시 실제 적용되는 스케일(Scale)을 고려해야 함 (2pLayout.ts 로직과 동기화)
+                            const availH = trimH / 2;
+                            const scaleH = availH / slideH;
+                            const scaleW = trimW / slideW;
+                            const finalScale = Math.min(1.0, scaleH, scaleW); // 1.0보다 크지 않게
+
+                            const contentW = slideW * finalScale;
+                            const contentH = (slideH * finalScale * 2) + settings.twoPageGap;
 
                             // 오프셋 0일 때의 기본 여백 (재단선 중앙 정렬 기준)
                             const defaultTop = (trimH - contentH) / 2;

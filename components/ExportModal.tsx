@@ -8,7 +8,7 @@ interface ExportModalProps {
   onClose: () => void;
   onConfirm: (settings: ExportSettings) => void;
   isProblematic?: boolean;      
-  isTwoPageMode?: boolean; // [NEW] 2nd-level imposition active
+  twoPageLayoutMode?: boolean; // [UNIFIED] Name unified to match job settings
 }
 
 export const ExportModal: React.FC<ExportModalProps> = ({ 
@@ -16,7 +16,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     onClose, 
     onConfirm,
     isProblematic = false,
-    isTwoPageMode = false
+    twoPageLayoutMode = false
 }) => {
   const [selectedDpi, setSelectedDpi] = useState<'original' | 300 | 150>('original');
 
@@ -77,7 +77,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
   const getStatusMessage = () => {
       // [FIX] 2nd-level imposition(2P) 모드일 때는 경고를 완화함
-      if (isProblematic && !isTwoPageMode) {
+      if (isProblematic && !twoPageLayoutMode) {
           return (
              <div className="bg-red-500/10 border border-red-500/20 p-4 rounded-2xl flex items-start space-x-3 animate-pulse">
                 <AlertTriangle className="text-red-500 shrink-0 mt-0.5" size={18} />
@@ -88,7 +88,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
              </div>
           );
       }
-      if (isTwoPageMode) {
+      if (twoPageLayoutMode) {
           return (
              <div className="bg-emerald-500/10 border border-emerald-500/20 p-4 rounded-2xl flex items-start space-x-3">
                 <ShieldCheck className="text-emerald-400 shrink-0 mt-0.5" size={18} />

@@ -43,10 +43,16 @@ export const calculateContentScale = (params: ScalingParams): number => {
     const shouldTriggerAutoShrink = isMixedOrientation && isAutoRotateOff && isPerfectBinding && isTwoPage;
 
     if (shouldTriggerAutoShrink) {
+        // [SAFETY] 분모가 0이 되는 것을 방지
+        const safePW = Math.max(0.1, pageWidth);
+        const safePH = Math.max(0.1, pageHeight);
+
         // [Behavior] 가로 문서를 세로 문서 폭에 맞춰 축소
-        const scaleW = slotWidth / pageWidth;
-        const scaleH = slotHeight / pageHeight;
-        return Math.min(scaleW, scaleH, 1.0);
+        const scaleW = slotWidth / safePW;
+        const scaleH = slotHeight / safePH;
+        
+        const finalScale = Math.min(scaleW, scaleH, 1.0);
+        return Number.isFinite(finalScale) ? finalScale : 1.0;
     }
 
     // 3. 조건이 맞지 않으면 100% 크기(1.0) 유지 (넘치면 잘림)
