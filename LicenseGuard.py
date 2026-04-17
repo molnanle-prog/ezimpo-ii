@@ -48,17 +48,25 @@ def get_machine_id():
     # 2. CPU ID
     cpu_id = _run_cmd('wmic cpu get processorid')
     
-    # 3. 디스크 시리얼 (C 드라이브 기반 모델명 등 조합 가능하나 단순 시리얼 사용)
+    # 3. 디스크 시리얼
     disk_id = _run_cmd('wmic diskdrive where "index=0" get serialnumber')
     
     # 4. MAC 주소
     mac_id = str(uuid.getnode())
 
-    # 모든 정보를 조합하여 하나라도 유니크한 값이 섞이게 함
+    # 모든 정보를 조합
     raw_id = f"MB:{mb_uuid}|CPU:{cpu_id}|DISK:{disk_id}|MAC:{mac_id}"
-    
-    # 보안을 위해 SHA-256 해싱 후 16자리만 사용
     return hashlib.sha256(raw_id.encode()).hexdigest()[:16]
+
+def get_legacy_machine_id():
+    """[v3.6.5 이전] 단순 UUID 방식 식별자 (마이그레이션용)"""
+    try:
+        cmd = 'wmic csproduct get uuid'
+        uuid_val = subprocess.check_output(cmd, shell=True).decode().split('\n')[1].strip()
+        if uuid_val and len(uuid_val) > 5: return uuid_val
+        return str(uuid.getnode())
+    except:
+        return str(uuid.getnode())
 
 def is_debugger_present():
     try:
@@ -66,8 +74,9 @@ def is_debugger_present():
     except:
         return False
 
-def get_cipher():
-    raw_key = (SECRET_SALT + get_machine_id()).encode()
+def get_cipher(machine_id=None):
+    if machine_id is None: machine_id = get_machine_id()
+    raw_key = (SECRET_SALT + machine_id).encode()
     key = base64.urlsafe_b64encode(hashlib.sha256(raw_key).digest())
     return Fernet(key)
 
@@ -76,9 +85,9 @@ def encrypt_data(data_dict):
     json_str = json.dumps(data_dict)
     return cipher.encrypt(json_str.encode()).decode()
 
-def decrypt_data(encrypted_str):
+def decrypt_data(encrypted_str, machine_id=None):
     try:
-        cipher = get_cipher()
+        cipher = get_cipher(machine_id)
         decrypted_bytes = cipher.decrypt(encrypted_str.encode())
         return json.loads(decrypted_bytes.decode())
     except:
@@ -130,14 +139,27 @@ def validate_online(key, pin, user_info, gas_url):
     except Exception as e:
         return False, f"서버 연결 실패: {str(e)}"
 
+MIGRATION_PENDING = False
 def check_local_license():
+    global MIGRATION_PENDING
     if not os.path.exists(LICENSE_FILE): return False
     try:
         with open(LICENSE_FILE, 'r') as f:
-            data = decrypt_data(f.read().strip())
-            if not data or data.get('machineId') != get_machine_id(): return False
-            if data.get('key') == 'TEST': return False
-            return data.get('valid', False)
+            encrypted_content = f.read().strip()
+            
+            # 1. 신규 방식 시도
+            data = decrypt_data(encrypted_content, get_machine_id())
+            if data and data.get('machineId') == get_machine_id():
+                return data.get('valid', False)
+                
+            # 2. 레거시 방식 시도 (Silent Migration 로직)
+            legacy_id = get_legacy_machine_id()
+            data = decrypt_data(encrypted_content, legacy_id)
+            if data and (data.get('machineId') == legacy_id or 'machineId' not in data):
+                MIGRATION_PENDING = True # 성공 시 마이그레이션 대상 등록
+                return data.get('valid', False)
+                
+            return False
     except: return False
 
 def save_local_license(key, contact, pin):
@@ -156,6 +178,14 @@ if is_debugger_present():
     sys.exit(1)
 
 if check_local_license():
+    if MIGRATION_PENDING:
+        # 조용히 신규 보안 방식으로 갱신 (Silent Upgrade)
+        try:
+            with open(LICENSE_FILE, 'r') as f:
+                old_data = decrypt_data(f.read().strip(), get_legacy_machine_id())
+                if old_data:
+                    save_local_license(old_data.get('key'), old_data.get('contact', ''), old_data.get('pin', ''))
+        except: pass
     run_target_program(TARGET_EXE)
 
 root = tk.Tk()
