@@ -18,7 +18,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     isProblematic = false,
     twoPageLayoutMode = false
 }) => {
-  const [selectedDpi, setSelectedDpi] = useState<'original' | 300 | 150>('original');
+  const [selectedDpi, setSelectedDpi] = useState<'original' | 300 | 150>(isProblematic && !twoPageLayoutMode ? 300 : 'original');
 
   // [UI LOGIC] 파일 상태에 따라 프리셋 옵션 및 경고 메시지를 동적으로 변경
   const presets = useMemo(() => {

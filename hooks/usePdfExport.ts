@@ -16,7 +16,8 @@ export const usePdfExport = (
     file: Blob | null,
     totalSheets: number,
     licenseInfo: LicenseInfo,
-    tempPath: string | null
+    tempPath: string | null,
+    isProblematic?: boolean
 ) => {
     const { state, dispatch } = useSettings();
     const [isExporting, setIsExporting] = useState(false);
@@ -168,7 +169,10 @@ export const usePdfExport = (
 
                 if (!sourcePath) throw new Error("입력 파일 경로를 찾을 수 없습니다.");
 
-                let finalDpi = exportSettings.targetDpi;
+                // [SECURITY] 결함이 감지된 파일(isProblematic)의 경우, 
+                // 사용자가 명시적으로 'original'을 선택했더라도 안전한 출력을 위해 300 DPI로 강제 전환합니다.
+                // 단, 2P 모드이거나 이미 정규화 작업이 완료되어 위험 요소가 제거된 경우는 예외입니다.
+                let finalDpi = (isProblematic && exportSettings.targetDpi === 'original') ? 300 : exportSettings.targetDpi;
 
                 // 2. finalDpi가 300이면 (사용자 선택 or 강제 전환) -> 전체 래스터화 실행
                 if (finalDpi !== 'original') {
