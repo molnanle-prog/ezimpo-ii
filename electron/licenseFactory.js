@@ -192,6 +192,11 @@ const verifyLicense = async () => {
         const legacyHwid = getLegacyMachineId();
         const isHwidMatch = (decryptedData.hwid === currentHwid || decryptedData.hwid === legacyHwid);
 
+        // [STABILITY] 필수 필드 유효성 검사 강화 (좀비 라이선스 방지)
+        if (!decryptedData.key || typeof decryptedData.key !== 'string' || decryptedData.key.length < 3) {
+            return { isValid: false, msg: "유효하지 않은 라이선스 키", data: null };
+        }
+
         if (!isHwidMatch) return { isValid: false, msg: "HWID 불일치", data: null };
         
         if (decryptedData.expiry && decryptedData.expiry < Date.now()) return { isValid: false, msg: "기간 만료", data: decryptedData };
@@ -221,8 +226,7 @@ const activateLicense = async (inputKey, companyName, userName, pin, contact, fo
     const progVer = getAppVersion();
 
     const params = new URLSearchParams();
-    const isTestKey = inputKey.toUpperCase() === 'TEST';
-    params.append('action', isTestKey ? 'TEST_ACTIVATED' : 'verify');
+    params.append('action', 'verify');
     params.append('key', inputKey);
     params.append('company', companyName);
     params.append('userName', userName);
@@ -251,18 +255,7 @@ const activateLicense = async (inputKey, companyName, userName, pin, contact, fo
             console.warn("fetch error", fetchErr);
         }
 
-        // [FIX] TEST 모드일 때는 서버 응답이 실패하거나 거절(다른 캐시에 의한)되어도 무조건 50일 로컬 부여
-        if (isTestKey && (!json || json.result !== 'success')) {
-            console.log("[License] TEST mode fallback - Granting 50 days locally.");
-            json = {
-                result: 'success',
-                data: {
-                    key: 'TEST',
-                    company: companyName,
-                    expiryDate: Date.now() + (50 * 24 * 60 * 60 * 1000) // 50 days
-                }
-            };
-        }
+
 
         if (json.result === 'success') {
             const licensePayload = {
@@ -274,7 +267,8 @@ const activateLicense = async (inputKey, companyName, userName, pin, contact, fo
                 pinLen: pin ? pin.length : 0, // [NEW] PIN 길이 저장
                 expiry: json.data?.expiryDate || null,
                 product: "EzImpo_Suite",
-                activatedAt: Date.now()
+                activatedAt: Date.now(),
+                lastVerifiedAt: Date.now() // [NEW] 오프라인 유예 기간용 타임스탬프
             };
             const encryptedString = encrypt(licensePayload);
             const fileContainer = { version: "1.0", created: new Date().toISOString(), data: encryptedString };
@@ -334,6 +328,31 @@ const checkStatusAndVersion = async (key) => {
         return { success: false, error: 'Server returned error' };
     } catch (e) {
         console.warn("Unified status/version check failed:", e);
+        
+        // [STABILITY] 오프라인 유예 기간(Offline Grace Period) 적용
+        // 서버 연결에 실패하더라도, 마지막 검증 성공 후 7일 이내라면 정상으로 간주
+        try {
+            const filePath = getLicensePath();
+            if (fs.existsSync(filePath)) {
+                const fileContent = fs.readFileSync(filePath, 'utf8');
+                const fileObj = JSON.parse(fileContent);
+                const decryptedData = decrypt(fileObj.data);
+                
+                if (decryptedData && decryptedData.lastVerifiedAt) {
+                    const diffDays = (Date.now() - decryptedData.lastVerifiedAt) / (1000 * 60 * 60 * 24);
+                    if (diffDays < 7) {
+                        console.log(`[Stability] Offline mode active. Grace period: ${Math.floor(7 - diffDays)} days remaining.`);
+                        return { 
+                            success: true, 
+                            licenseValid: true, 
+                            isOffline: true, // UI에서 표시할 수 있도록 플래그 추가
+                            message: "오프라인 모드: 조만간 인터넷 연결이 필요합니다." 
+                        };
+                    }
+                }
+            }
+        } catch (ee) { }
+
         return { success: false, error: e.message };
     }
 };

@@ -93,7 +93,7 @@ export const ActionButtons: React.FC<ActionButtonsProps> = ({
         {isTestTrial ? <Clock size={14} /> : <Check size={14} />}
         <span>
           {licenseInfo.status === 'active'
-            ? (isTestTrial ? `TEST 모드: ${dDayText}` : '인증완료')
+            ? (isTestTrial ? `체험판: ${dDayText}` : '인증완료')
             : '체험판(인증하기)'}
         </span>
       </button>

@@ -39,10 +39,10 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
     // [FIX] 상태가 변경되면 즉시 반영되도록 확실하게 계산
     const isFullActive = currentInfo.status === 'active' && !!currentInfo.company && currentInfo.company.trim() !== '';
 
-    // [NEW] 테스트 모드인지 확인 (테스트 모드일 경우 입력창 잠금 해제하여 전환 가능하게 함)
+    // [NEW] 체험판(TEST 키) 여부 확인 (체험판일 경우 입력창 잠금 해제하여 전환 가능하게 함)
     const isTestMode = currentInfo.licenseKey === 'TEST';
 
-    // [NEW] 실제 UI 잠금 상태: 활성 상태이면서 테스트 모드나 강제 수정 모드가 아닐 때만 잠금
+    // [NEW] 실제 UI 잠금 상태: 활성 상태이면서 체험판이나 강제 수정 모드가 아닐 때만 잠금
     const isLocked = isFullActive && !isTestMode && !forceEdit;
 
     useEffect(() => {
@@ -147,11 +147,7 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
                 setInputPin('*'.repeat(newPinLen));
                 setForceEdit(false);
 
-                if (cleanKey === "TEST") {
-                    alert("테스트 모드 인증이 완료되었습니다.\n(50일간 모든 기능을 제한 없이 사용할 수 있습니다.)");
-                } else {
-                    alert("정식 라이선스 인증이 완료되었습니다.\n(InstallLog가 서버에 기록되었습니다)");
-                }
+                alert("라이선스 인증이 완료되었습니다.\n(InstallLog가 서버에 기록되었습니다)");
             } else if (result.code === 'DEVICE_LIMIT') {
                 if (window.confirm("이 라이선스는 이미 다른 PC에서 사용 중입니다.\n현재 PC로 라이선스를 이동하시겠습니까?\n(이동 후 7일간 다시 이동할 수 없습니다.)")) {
                     setLoading(true);
@@ -410,14 +406,10 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
                                         {!isLocked && <p className="text-[10px] text-zinc-500 ml-1">010-0000-0000 형식으로 입력하세요.</p>}
                                     </div>
                                 </div>
-                                {!isFullActive && (
-                                    <p className="text-[10px] text-amber-500/80 ml-1 font-bold -mt-1">
-                                        * Test 모드 사용: 키 입력란에 'test' 입력 (모든 정보 입력 필수)
-                                    </p>
-                                )}
+
                                 {isTestMode && (
                                     <p className="text-[10px] text-blue-400 ml-1 font-bold -mt-1 animate-pulse">
-                                        * 현재 TEST 모드 사용 중입니다. 정식 키를 입력하여 전환하세요.
+                                        * 현재 체험판 버전(기간제)을 사용 중입니다. 정식 키를 입력하여 전환하세요.
                                     </p>
                                 )}
 

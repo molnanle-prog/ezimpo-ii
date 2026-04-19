@@ -71,21 +71,35 @@ const initDirs = () => {
     }
 };
 
-const cleanupTempDir = () => {
+const cleanupTempDir = (isStartup = false) => {
     try {
         if (fs.existsSync(TEMP_DIR)) {
-            const entries = fs.readdirSync(TEMP_DIR);
-            for (const entry of entries) {
-                try {
-                    const entryPath = path.join(TEMP_DIR, entry);
-                    if (fs.statSync(entryPath).isFile()) {
-                        fs.unlinkSync(entryPath);
+            const deleteRecursive = (targetPath) => {
+                if (fs.existsSync(targetPath)) {
+                    fs.readdirSync(targetPath).forEach((file) => {
+                        const curPath = path.join(targetPath, file);
+                        if (fs.lstatSync(curPath).isDirectory()) {
+                            deleteRecursive(curPath);
+                        } else {
+                            try {
+                                fs.unlinkSync(curPath);
+                            } catch (e) {
+                                // Ignore locked files, especially during startup clean
+                            }
+                        }
+                    });
+                    
+                    // Don't delete the root TEMP_DIR itself on startup/quit, just clear it
+                    if (targetPath !== TEMP_DIR) {
+                        try {
+                            fs.rmdirSync(targetPath);
+                        } catch (e) { }
                     }
-                } catch (e) {
-                    // ignore locked files
                 }
-            }
-            console.log("[Cleanup] Temp directory cleared.");
+            };
+            
+            deleteRecursive(TEMP_DIR);
+            console.log(`[Cleanup] Temp directory cleared (${isStartup ? 'Startup' : 'Shutdown'}).`);
         }
     } catch (e) {
         console.warn("[Cleanup] Failed to clean temp dir:", e);
@@ -131,20 +145,41 @@ const sanitizeFileName = (name) => {
 
 const ensureSafePath = async (filePath) => {
     if (!filePath) return filePath;
+    
+    // [STABILITY] 원본 파일 존재 여부 선행 확인
+    if (!fs.existsSync(filePath)) {
+        console.warn("[SafePath] Source file does not exist:", filePath);
+        return filePath;
+    }
+
     const isOnlyAscii = /^[\x00-\x7F]*$/.test(filePath);
-    if (isOnlyAscii) return filePath;
+    const isLongPath = filePath.length > 240;
+
+    // [STABILITY] ASCII 경로이면서 롱 패스가 아니면 그대로 사용
+    if (isOnlyAscii && !isLongPath) return filePath;
 
     try {
         const ext = path.extname(filePath);
-        const safeName = `tmp_safe_${Date.now()}_${Math.random().toString(36).substring(7)}${ext}`;
-        const safePath = path.join(TEMP_DIR, safeName);
+        const safeName = `sp_${Date.now()}_${Math.random().toString(36).substring(7)}${ext}`;
+        let safePath = path.join(TEMP_DIR, safeName);
 
-        await fs.promises.copyFile(filePath, safePath);
-        console.log(`[SafePath] Path converted: ${path.basename(filePath)} -> ${safeName}`);
+        // [STABILITY] Windows Long Path (260자 제한) 대응을 위한 확장 경로 접두사 사용
+        let targetSrc = filePath;
+        let targetDest = safePath;
+        if (isLongPath && path.isAbsolute(targetSrc) && !targetSrc.startsWith('\\\\?\\')) {
+            targetSrc = '\\\\?\\' + path.normalize(targetSrc);
+        }
+        if (targetDest.length > 240 && path.isAbsolute(targetDest) && !targetDest.startsWith('\\\\?\\')) {
+            targetDest = '\\\\?\\' + path.normalize(targetDest);
+        }
+
+        console.log(`[SafePath] Copying to safe path: ${path.basename(filePath)} -> ${safeName} (LongPath: ${isLongPath})`);
+        
+        await fs.promises.copyFile(targetSrc, targetDest);
         return safePath;
     } catch (e) {
-        console.error("[SafePath] Failed to create safe copy:", e);
-        return filePath; // 실패 시 원본이라도 반환
+        console.error(`[SafePath] Failed to create safe copy for ${filePath}:`, e);
+        return filePath; // 실패 시 원본이라도 반환하여 중단 방지
     }
 };
 
@@ -315,7 +350,7 @@ if (!gotTheLock) {
         });
 
         initDirs();
-        cleanupTempDir(); // Clean up on startup
+        cleanupTempDir(true); // Startup clean (handles leftovers from crashes)
         createWindows();
 
         // [FIX] 개발 환경에서 자가 서명 인증서로 인한 TLS 핸드셰이크 오류(unknown certificate) 해결
@@ -1575,9 +1610,6 @@ ipcMain.handle('decrypt-pdf', async (event, filePath, password = '') => {
     const outPath = path.join(TEMP_DIR, `decrypted_${Date.now()}_tmp.pdf`);
 
     return new Promise((resolve) => {
-        // [LAZY DECRYPT] 
-        // 사전 체크 없이 무조건 시도합니다.
-        // 비-암호화 파일은 자동으로 통과되어 복사본이 생성됩니다.
         const args = ['--decrypt', `--password=${password}`, safePath, outPath];
         
         execFile(qpdfPath, args, { cwd }, (error, stdout, stderr) => {
@@ -1620,6 +1652,15 @@ ipcMain.handle('merge-pdfs-native', async (event, options) => {
 
         event.sender.send('merge-progress', { status: '페이지 조합 중...', progress: 10 });
 
+        const mmToUnits = 2.8346;
+        const tW = (options.targetWidth || 0) * mmToUnits;
+        const tH = (options.targetHeight || 0) * mmToUnits;
+        const mTop = (options.marginTop || 0) * mmToUnits;
+        const mBottom = (options.marginBottom || 0) * mmToUnits;
+        const mLeft = (options.marginLeft || 0) * mmToUnits;
+        const mRight = (options.marginRight || 0) * mmToUnits;
+        const isAutoScale = !!options.autoScale;
+
         for (let i = 0; i < sequence.length; i++) {
             const item = sequence[i];
             event.sender.send('merge-progress', { 
@@ -1628,14 +1669,6 @@ ipcMain.handle('merge-pdfs-native', async (event, options) => {
             });
 
             if (item.type === 'blank') {
-                const mmToUnits = 2.8346;
-                const tW = (options.targetWidth || 0) * mmToUnits;
-                const tH = (options.targetHeight || 0) * mmToUnits;
-                const mTop = (options.marginTop || 0) * mmToUnits;
-                const mBottom = (options.marginBottom || 0) * mmToUnits;
-                const mLeft = (options.marginLeft || 0) * mmToUnits;
-                const mRight = (options.marginRight || 0) * mmToUnits;
-
                 let fW, fH;
                 if (tW > 0 && tH > 0) {
                     fW = tW;
@@ -1655,38 +1688,46 @@ ipcMain.handle('merge-pdfs-native', async (event, options) => {
                     const fileBuffer = await fs.promises.readFile(item.path);
                     const pdf = await PDFDocument.load(fileBuffer, { ignoreEncryption: true });
                     
+                    const intrinsicRotations = pdf.getPages().map(p => p.getRotation().angle);
                     pdf.getPages().forEach((p, idx) => {
-                        // 원본 각도를 읽고 0으로 리셋은 하되, 규격(Size)은 건드리지 않습니다.
-                        // 나중에 drawPage 시 intrinsicRot를 다시 고려합니다.
+                        // [STRICT] 원점에서 회전값을 0으로 리셋하여 주입 준비를 합니다.
+                        // pdf-lib drawPage 시 중복 회전을 방지하기 위함입니다.
                         p.setRotation(degrees(0));
                     });
 
+                    // [FIX] 'missing Contents' 에러 방지용 전처리
+                    const pagesToVerify = pdf.getPages();
+                    for (const pg of pagesToVerify) {
+                        if (!pg.node.get(PDFName.of('Contents'))) {
+                            pg.node.set(PDFName.of('Contents'), pdf.context.obj([]));
+                        }
+                    }
+
                     const copied = await mergedPdf.copyPages(pdf, pdf.getPageIndices());
                     const embedded = await mergedPdf.embedPages(pdf.getPages());
-                    documentCache.set(item.path, { copied, embedded });
+                    documentCache.set(item.path, { copied, embedded, intrinsicRotations });
                 }
 
                 const cached = documentCache.get(item.path);
                 if (item.pageIndex >= 0 && item.pageIndex < cached.copied.length) {
                     const sourcePage = cached.copied[item.pageIndex];
                     const emb = cached.embedded[item.pageIndex];
-                    
-                    // [CRITICAL] 원본의 태생적 회전 각도를 읽습니다.
-                    // pdf-lib은 0도로 리셋해도 내부 비트맵은 원본 각도를 기억하므로 이를 명시적으로 합산해야 합니다.
-                    const intrinsicRot = sourcePage.getRotation().angle;
+
+                    const mediaBox = sourcePage.getMediaBox();
+                    const originX = mediaBox.x || 0;
+                    const originY = mediaBox.y || 0;
+                    const sW = mediaBox.width;
+                    const sH = mediaBox.height;
+
+                    // [STORM-FIX] 원본 PDF의 태생적 회전 각도를 고려하여 최종 각도를 산출합니다.
+                    const intrinsicRot = cached.intrinsicRotations[item.pageIndex] || 0;
                     const userRot = (item.rotation || 0) % 360;
                     const totalRot = (intrinsicRot + userRot) % 360;
 
                     const isIntrinsicRotated90 = intrinsicRot === 90 || intrinsicRot === 270;
                     const isTotalRotated90 = totalRot === 90 || totalRot === 270;
-
-                    // 시각적 크기는 '원본 고유 각도'가 반영된 상태로 계산합니다.
-                    const mediaBox = sourcePage.getMediaBox();
-                    const originX = mediaBox.x || 0;
-                    const originY = mediaBox.y || 0;
-                    const sW = mediaBox.width;  // 물리적 너비
-                    const sH = mediaBox.height; // 물리적 높이
                     
+                    // 시각적 크기는 '원본 고유 각도'를 고려하여 결정합니다.
                     const visualSW = isIntrinsicRotated90 ? sH : sW;
                     const visualSH = isIntrinsicRotated90 ? sW : sH;
 
@@ -1893,4 +1934,4 @@ ipcMain.handle('perform-preflight-scan', async (event, filePath) => {
 ipcMain.on('window-minimize', () => mainWindow.minimize());
 ipcMain.on('window-maximize', () => mainWindow.isMaximized() ? mainWindow.unmaximize() : mainWindow.maximize());
 ipcMain.on('window-close', () => app.quit());
-ipcMain.on('clear-temp-files', () => { try { if (fs.existsSync(TEMP_DIR)) { fs.readdirSync(TEMP_DIR).forEach(f => { try { fs.unlinkSync(path.join(TEMP_DIR, f)); } catch (e) { } }); } } catch (e) { } });
+ipcMain.on('clear-temp-files', () => { cleanupTempDir(); });

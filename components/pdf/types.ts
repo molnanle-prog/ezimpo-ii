@@ -1,10 +1,12 @@
 export type MergeMode = 'merge' | 'interleave' | 'reverse' | 'shuffle';
+export type MergeTarget = 'reload' | 'send' | 'save';
 
 export interface FileItem {
   file: File;
   id: string;
   pageCount?: number;
   rotation: number;
+  path?: string;
 }
 
 export interface VisualPageItem {
