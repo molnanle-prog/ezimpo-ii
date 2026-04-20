@@ -208,10 +208,10 @@ export const usePdfExport = (
                     keepRatio: true,
                     stretch: false,
                     forceStretch: false,
-                    aspectRatioMode: 'Meet',
-                    fillMode: 'Uniform',
+                    aspectRatioMode: 'None', 
+                    fillMode: 'None',        // [FIX] 엔진의 자율적 채우기 금지
                     IsStretch: false,
-                    MaintainAspectRatio: true,
+                    MaintainAspectRatio: false, // [FIX] 엔진의 비율 유지 본능 억제 (우리가 계산한 값만 신뢰)
                     StretchContent: false
                 };
 
@@ -225,25 +225,33 @@ export const usePdfExport = (
                             // to the engine to guarantee 100% parity with the preview.
                             const finalRotation = (slot.rotation || 0) % 360;
 
-                            // [FIX] Double-Swap Prevention:
-                            // We now pass the pre-calculated geometry as is, without manual swapping for 90/270 deg.
-                            // The engine's centering and scaling logic will handle the orientation relative to the slot.
-                            
+                            // [핵심 수정] 회전이 90도/270도일 때 치수를 교체하여 엔진에 전달한다.
+                            // 엔진은 그리기 전에 "이미지 너비 vs 슬롯 너비"를 비교하여 축소 여부를 결정한다.
+                            // 회전 후의 치수(width↔height 교환)를 전달하면 엔진이 치수 불일치를 감지하지 못하고
+                            // 그대로 회전만 수행한다. (= "대지와 이미지 모두 회전"의 실질적 구현)
+                            const isRotated90or270 = finalRotation === 90 || finalRotation === 270;
+
+                            const finalOriginalSize = isRotated90or270
+                                ? { width: slot.originalSize.height, height: slot.originalSize.width }
+                                : slot.originalSize;
+
+                            const finalWidth  = isRotated90or270 ? slot.contentBox.height : slot.contentBox.width;
+                            const finalHeight = isRotated90or270 ? slot.contentBox.width  : slot.contentBox.height;
+
                             return {
                                 ...slot,
                                 rotation: finalRotation,
-                                Rotation: finalRotation, // Duplicate for engine compatibility
-                                originalSize: slot.originalSize,
+                                Rotation: finalRotation,
+                                originalSize: finalOriginalSize,
                                 trimBox: slot.trimBox,
                                 contentBox: slot.contentBox,
-                                width: slot.contentBox.width,
-                                height: slot.contentBox.height,
-                                
-                                // [RESTORED] 프론트엔드에서 계산된 실제 증폭률(Scale Ratio)을 전달
-                                scaleX: slot.scaleX,
-                                scaleY: slot.scaleY,
-                                keepsRatio: true,
+                                width:  finalWidth,
+                                height: finalHeight,
+                                scaleX: 1.0, // 항상 1:1 — 회전 치수가 이미 슬롯에 맞게 교환됨
+                                scaleY: 1.0,
+                                keepsRatio: false,    // 엔진의 비율 유지 로직 비활성화
                                 isRotated: slot.isRotated,
+                                aspectRatioMode: 'None', // 엔진의 자동 맞춤 완전 비활성화
                                 isBackDoc: slot.isBackDoc,
                                 IsBackDoc: slot.isBackDoc, // 엔진 호환성용
 

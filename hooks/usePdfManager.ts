@@ -460,7 +460,7 @@ export const usePdfManager = () => {
                     const needsBaking = checkResult.isLargePage;
                     
                     // [AUTOMATED GATE] 
-                    if (hasRotationMetadata) {
+                    if (hasRotationMetadata && !wasNormalized) {
                         setStatusMessage('고화질 무손실 물리 정규화 중...');
                         console.log(`[Bridge-Diag] Triggering normalization for: ${pathForSanitization}`);
                         const normRes = await electronAPI.normalizePdfStandalone({ filePath: pathForSanitization });

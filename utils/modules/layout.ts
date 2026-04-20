@@ -178,6 +178,11 @@ export const getSlotGeometry = (
     const isShiftMode = false; // [REVERT] 자동 레이아웃 변동 방지
 
     const pageSize = specificPageSize || { width: context.rawSrcW, height: context.rawSrcH };
+    
+    // [Logical Dimension Normalization Helper]
+    const isPageLandscape = pageSize.width > (pageSize.height + 0.1);
+    const isSlotLandscape = trimWidth > (trimHeight + 0.1);
+    const needsAutoRotate = settings.enableAutoRotate && isPageLandscape && !isSlotLandscape;
 
     // [MOD] Shift Mode일 때 그리드 전체 이동값 계산 (상단으로 이동하여 헬퍼 함수에서 사용 가능하도록 함)
     let shiftX = 0;
@@ -255,7 +260,8 @@ export const getSlotGeometry = (
 
     // 2. Rotation & Scaling (Zero-Metadata)
     const isRotated90or270_manual = (contentRotation === 90 || contentRotation === 270);
-    const totalSwap = isRotated90or270_manual;
+    // [HEALING] 자동 회전(needsAutoRotate) 상태를 totalSwap에 포함시켜야 치수가 정확히 교체되어 찌그러지지 않습니다.
+    const totalSwap = isRotated90or270_manual || needsAutoRotate;
 
     const visW = totalSwap ? pageSize.height : pageSize.width;
     const visH = totalSwap ? pageSize.width : pageSize.height;
@@ -411,12 +417,16 @@ export const getSlotGeometry = (
         colIndex: c,
         isBackSide,
         isRotatedByMode: isRotated,
+        pageWidth: pageSize.width,
+        pageHeight: pageSize.height,
+        slotWidth: trimWidth,
+        slotHeight: trimHeight,
     });
 
     return { 
         gridBox, trimBox, bleedClipBox, contentBox, cropMarkFlags, 
         distLeft, distRight, distTop, distBottom,
-        isRotated: rotationResult.isAutoRotated || isRotated, 
+        isRotated, 
         rotation: rotationResult.angle,
         layoutRotation: rotationResult.layoutRotation,
         centerMarkX, 

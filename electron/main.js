@@ -724,12 +724,24 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                     // [FIX] renderer에서 계산해온 finalRotation(자동회전+원본회전+시트회전)을 최우선 적용
                     const effectiveRotation = (rotation !== undefined) ? rotation : (isRotated ? 180 : 0);
 
+                    // [핵심 수정] 90도/270도 회전 시 치수를 교환하여 엔진에 전달
+                    // 엔진은 "이미지 너비 vs 슬롯 너비"를 비교해서 축소 여부를 결정하기 때문에
+                    // 회전 후의 치수(width↔height 교환)를 미리 전달해야 축소 없이 회전만 수행함
+                    const isRot90or270 = effectiveRotation === 90 || effectiveRotation === 270;
+                    if (isRot90or270) {
+                        targetW = contentBox.height;
+                        targetH = contentBox.width;
+                    }
+
                     if (pageNumber && !spreadData) {
                             const item = {
                                 ...slot, // [NEW] renderer의 모든 스케일 및 비율 관련 속성 전달
-                                originalSize: slot.originalSize || { width: trimBox.width, height: trimBox.height },
-                                scaleX: slot.scaleX,
-                                scaleY: slot.scaleY,
+                                originalSize: isRot90or270
+                                    ? { width: (slot.originalSize || { width: trimBox.width, height: trimBox.height }).height,
+                                        height: (slot.originalSize || { width: trimBox.width, height: trimBox.height }).width }
+                                    : (slot.originalSize || { width: trimBox.width, height: trimBox.height }),
+                                scaleX: 1.0, // [FIX] 치수가 이미 교환됐으므로 배율은 항상 1:1
+                                scaleY: 1.0,
                                 
                                 sourcePageIndex: pageNumber - 1,
                                 SourcePageIndex: pageNumber - 1, // [NEW] 별칭 지원
@@ -746,9 +758,8 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                                 isTwoPageItem: false,
                                 IsTwoPageItem: false, // [NEW] 별칭 지원
                                 stretch: slot.forceStretch || false,
-                            // scaleX/Y가 위에서 오버라이드 됨
-                            keepRatio: slot.keepRatio !== false,
-                            aspectRatioMode: slot.aspectRatioMode || 'Meet',
+                            keepRatio: false, // [FIX] 엔진 비율 유지 로직 비활성화
+                            aspectRatioMode: 'None', // [FIX] 기본값을 'Meet'→'None'으로 변경 (자동 축소 방지)
                             showCropMarks: false, // [FIX] 개별 아이템의 자동 재단선 방지
                             ShowCropMarks: false  // [FIX] 대문자 버전 지원
                         };
@@ -1704,7 +1715,17 @@ ipcMain.handle('merge-pdfs-native', async (event, options) => {
                     }
 
                     const copied = await mergedPdf.copyPages(pdf, pdf.getPageIndices());
-                    const embedded = await mergedPdf.embedPages(pdf.getPages());
+                    const embedded = [];
+                    for (const pg of pdf.getPages()) {
+                        const box = pg.getCropBox() || pg.getMediaBox();
+                        const emb = await mergedPdf.embedPage(pg, {
+                            left: box.x,
+                            bottom: box.y,
+                            right: box.x + box.width,
+                            top: box.y + box.height
+                        });
+                        embedded.push(emb);
+                    }
                     documentCache.set(item.path, { copied, embedded, intrinsicRotations });
                 }
 
@@ -1713,19 +1734,20 @@ ipcMain.handle('merge-pdfs-native', async (event, options) => {
                     const sourcePage = cached.copied[item.pageIndex];
                     const emb = cached.embedded[item.pageIndex];
 
-                    const mediaBox = sourcePage.getMediaBox();
-                    const originX = mediaBox.x || 0;
-                    const originY = mediaBox.y || 0;
-                    const sW = mediaBox.width;
-                    const sH = mediaBox.height;
+                    const cropBox = sourcePage.getCropBox();
+                    const originX = cropBox.x || 0;
+                    const originY = cropBox.y || 0;
+                    const sW = cropBox.width;
+                    const sH = cropBox.height;
 
-                    // [STORM-FIX] 원본 PDF의 태생적 회전 각도를 고려하여 최종 각도를 산출합니다.
-                    const intrinsicRot = cached.intrinsicRotations[item.pageIndex] || 0;
-                    const userRot = (item.rotation || 0) % 360;
+                    // [STORM-FIX] 부동 소수점 오차 방지를 위해 각도를 정수화(Round)하여 처리합니다.
+                    const intrinsicRot = Math.round(cached.intrinsicRotations[item.pageIndex] || 0) % 360;
+                    const userRot = Math.round((item.rotation || 0) % 360 + 360) % 360;
                     const totalRot = (intrinsicRot + userRot) % 360;
 
-                    const isIntrinsicRotated90 = intrinsicRot === 90 || intrinsicRot === 270;
-                    const isTotalRotated90 = totalRot === 90 || totalRot === 270;
+                    // 90도 또는 270도 계열의 회전인지 판별 (치수 교체 필요 여부)
+                    const isIntrinsicRotated90 = (intrinsicRot % 180 !== 0);
+                    const isTotalRotated90 = (totalRot % 180 !== 0);
                     
                     // 시각적 크기는 '원본 고유 각도'를 고려하여 결정합니다.
                     const visualSW = isIntrinsicRotated90 ? sH : sW;
@@ -1739,13 +1761,22 @@ ipcMain.handle('merge-pdfs-native', async (event, options) => {
                             let fH = tH > 0 ? tH : sh + mTop + mBottom;
                             const newPage = mergedPdf.addPage([fW, fH]);
                             
-                            let scale = 1.0;
                             // [CRITICAL] 최종 합산 각도(totalRot)에 따라 슬롯에 들어갈 내용물의 '보여지는 크기'를 결정합니다.
                             const finalVisibleSW = isTotalRotated90 ? sh : sw;
                             const finalVisibleSH = isTotalRotated90 ? sw : sh;
 
+                            const isAutoRotateOff = !options.enableAutoRotate;
+                            const isWiderThanSlot = finalVisibleSW > (tW + 0.1);
+                            const shouldTriggerAutoShrink = isAutoRotateOff && isWiderThanSlot;
+
+                            let scale = 1.0;
                             if (tW > 0 && tH > 0 && isAutoScale) {
-                                scale = Math.min(tW / finalVisibleSW, tH / finalVisibleSH); 
+                                if (shouldTriggerAutoShrink) {
+                                    scale = Math.min(tW / finalVisibleSW, tH / finalVisibleSH);
+                                } else {
+                                    // [FIX] 자동 회전이 켜져 있거나 이미 슬롯에 맞는 경우 축소하지 않음 (100% 유지)
+                                    scale = 1.0;
+                                }
                             }
 
                             const scaledContentW = finalVisibleSW * scale;
@@ -1754,19 +1785,28 @@ ipcMain.handle('merge-pdfs-native', async (event, options) => {
                             const offsetX = tW > 0 ? (tW - scaledContentW) / 2 : mLeft;
                             const offsetY = tH > 0 ? (tH - scaledContentH) / 2 : mBottom;
 
-                            // [FIX] 모든 좌표는 '합산된 최종 각도(totalRot)'를 원점으로 계산합니다.
-                            let dx = offsetX - (sx * scale) - (originX * scale);
-                            let dy = offsetY - (sy * scale) - (originY * scale);
+                            // [STRICT SYNC] pdfNormalizer_standalone.js의 공식을 drawSplit 환경에 이식
+                            let tx = 0, ty = 0;
+                            const mw = sW * scale;
+                            const mh = sH * scale;
 
-                            // 최종 합산 각도에 따른 pdf-lib 원점 보정 (내용물 방향 결정)
-                            if (totalRot === 90) dx += (sH * scale);
-                            else if (totalRot === 180) { dx += (sW * scale); dy += (sH * scale); }
-                            else if (totalRot === 270) dy += (sW * scale);
+                            if (totalRot === 0) {
+                                tx = -sx * scale; ty = -sy * scale;
+                            } else if (totalRot === 90) {
+                                tx = -sy * scale; ty = mw - (sx * scale);
+                            } else if (totalRot === 180) {
+                                tx = mw - (sx * scale); ty = mh - (sy * scale);
+                            } else if (totalRot === 270) {
+                                tx = mh - (sy * scale); ty = -sx * scale;
+                            }
+
+                            const dx = offsetX + tx;
+                            const dy = offsetY + ty;
 
                             newPage.drawPage(emb, { 
                                 x: dx, y: dy, 
-                                width: sW * scale, height: sH * scale, 
-                                rotate: degrees(totalRot) 
+                                width: mw, height: mh, 
+                                rotate: degrees(-totalRot) // [STRICT] CW 회전
                             });
                         };
 
@@ -1790,12 +1830,22 @@ ipcMain.handle('merge-pdfs-native', async (event, options) => {
                         const newPage = mergedPdf.addPage([fW, fH]);
 
                         // [CRITICAL] 일반 페이지도 최종 합산 각도에 따른 시각적 크기(V-W, V-H)를 계산하여 배율 결정
+                        // [CRITICAL] 일반 페이지도 최종 합산 각도에 따른 시각적 크기(V-W, V-H)를 계산하여 배율 결정
                         const finalVisibleSW = isTotalRotated90 ? visualSH : visualSW;
                         const finalVisibleSH = isTotalRotated90 ? visualSW : visualSH;
 
+                        const isAutoRotateOff = !options.enableAutoRotate;
+                        const isWiderThanSlot = finalVisibleSW > (tW + 0.1);
+                        const shouldTriggerAutoShrink = isAutoRotateOff && isWiderThanSlot;
+
                         let scale = 1.0;
                         if (tW > 0 && tH > 0 && isAutoScale) {
-                            scale = Math.min(tW / finalVisibleSW, tH / finalVisibleSH);
+                            if (shouldTriggerAutoShrink) {
+                                scale = Math.min(tW / finalVisibleSW, tH / finalVisibleSH);
+                            } else {
+                                // [FIX] 자동 회전이 켜져 있거나 이미 슬롯에 맞는 경우 축소하지 않음 (100% 유지)
+                                scale = 1.0;
+                            }
                         }
 
                         const scaledContentW = finalVisibleSW * scale;
@@ -1805,17 +1855,28 @@ ipcMain.handle('merge-pdfs-native', async (event, options) => {
                         const offsetY = tH > 0 ? (tH - scaledContentH) / 2 : mBottom;
 
                         // [FIX] 최종 합산 각도를 기준으로 모든 좌표 오프셋 결정
-                        let dx = offsetX - (originX * scale);
-                        let dy = offsetY - (originY * scale);
+                        // [STRICT SYNC] pdfNormalizer_standalone.js의 물리적 회전 좌표 보정 로직과 1:1 동기화
+                        let tx = 0, ty = 0;
+                        const mw = sW * scale;
+                        const mh = sH * scale;
 
-                        if (totalRot === 90) dx += (sH * scale);
-                        else if (totalRot === 180) { dx += (sW * scale); dy += (sH * scale); }
-                        else if (totalRot === 270) dy += (sW * scale);
+                        if (totalRot === 0) {
+                            tx = 0; ty = 0;
+                        } else if (totalRot === 90) {
+                            tx = 0; ty = mw; // 가로 크기만큼 Y 이동
+                        } else if (totalRot === 180) {
+                            tx = mw; ty = mh;
+                        } else if (totalRot === 270) {
+                            tx = mh; ty = 0; // 세로 크기만큼 X 이동
+                        }
+
+                        const dx = offsetX + tx;
+                        const dy = offsetY + ty;
 
                         newPage.drawPage(emb, { 
                             x: dx, y: dy, 
-                            width: sW * scale, height: sH * scale, 
-                            rotate: degrees(totalRot) 
+                            width: mw, height: mh, 
+                            rotate: degrees(-totalRot) // [STRICT] PDF 표준 CW 회전 적용
                         });
                     }
                 }

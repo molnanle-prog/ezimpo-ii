@@ -48,20 +48,23 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
     useEffect(() => {
         if (isOpen) {
             // [Safety] 모달이 '열리는 순간'에만 폼 데이터를 초기화합니다.
-            // 이후 입력 중에는 외부 상태 변화(주로 비콘 체크 등)에 의해 입력값이 초기화되지 않도록 합니다.
+            // 기존 값이 없을 때만 초기화하거나 강제로 초기화하여 타이핑 중 풀림 방지
             setInputKey(currentInfo.licenseKey || '');
             setInputVerifyCompany(currentInfo.company || '');
             setInputVerifyUser(currentInfo.userName || '');
             setInputVerifyContact(currentInfo.contact || '');
 
-            // 만약 인증이 풀리면 PIN을 비워서 입력을 유도, 인증 상태면 별표로 가리기 (자리수 반영)
             const pLen = currentInfo.pinLen || 0;
             const stars = pLen > 0 ? '*'.repeat(pLen) : '********';
             setInputPin(isLocked ? stars : '');
             setError('');
+            
+            // 탭 초기화
+            setReqSuccess(false);
+            setReqLoading(false);
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [isOpen, currentInfo.pinLen, isLocked]); // [FIX] pinLen이나 잠금 상태가 바뀌면 별표 다시 계산
+    }, [isOpen]); // [FIX] isOpen이 바뀔 때만 (열릴 때만) 초기화하도록 변경
 
     if (!isOpen) return null;
 
@@ -204,11 +207,13 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
                 contact: reqContact.trim()
             });
 
-            if (result.success) {
+            if (result.success || (result as any).valid) {
                 setReqSuccess(true);
                 setTimeout(() => {
                     setActiveTab('verify');
-                }, 2000);
+                    setReqSuccess(false); // [FIX] 자동 전환 시 성공 상태를 해제하여 UI 잠김 방지
+                    setError('');         // 이전 에러 메시지 제거
+                }, 1000); // [UX] 대기 시간을 1초로 단축 (빠른 입력 유도)
             } else {
                 alert("요청 실패: " + result.msg);
             }
@@ -249,17 +254,23 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
                     </button>
                 </div>
 
-                {/* Tab Navigation */}
                 <div className="flex border-b border-zinc-800">
                     <button
-                        onClick={() => setActiveTab('verify')}
+                        onClick={() => {
+                            setActiveTab('verify');
+                            setError('');
+                            setReqSuccess(false);
+                        }}
                         className={`flex-1 py-3 text-sm font-bold transition-all relative ${activeTab === 'verify' ? 'text-white bg-[#222]' : 'text-zinc-500 hover:text-zinc-300 hover:bg-[#1f1f1f]'}`}
                     >
                         정품 인증
                         {activeTab === 'verify' && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-500"></div>}
                     </button>
                     <button
-                        onClick={() => setActiveTab('request')}
+                        onClick={() => {
+                            setActiveTab('request');
+                            setError('');
+                        }}
                         className={`flex-1 py-3 text-sm font-bold transition-all relative ${activeTab === 'request' ? 'text-amber-400 bg-[#2a2418]' : 'text-zinc-500 hover:text-zinc-300 hover:bg-[#1f1f1f]'}`}
                     >
                         구매 요청

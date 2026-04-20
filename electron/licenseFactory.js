@@ -56,8 +56,22 @@ const getLegacyLicensePath = () => {
 };
 
 const getLegacyMachineId = () => {
-    // 구버전에서 사용했을 법한 단순한 방식의 기기 ID 생성 (hostname + username)
-    return `FALLBACK-${os.hostname()}-${os.userInfo().username}`;
+    return new Promise((resolve) => {
+        const platform = os.platform();
+        if (platform !== 'win32') {
+            resolve(`FALLBACK-${os.hostname()}-${os.userInfo().username}`);
+            return;
+        }
+        exec('wmic csproduct get uuid', (err, stdout) => {
+            if (err) {
+                resolve(`FALLBACK-${os.hostname()}-${os.userInfo().username}`);
+            } else {
+                const lines = stdout.toString().split('\n');
+                const uuid = lines.filter(line => line.trim() !== '' && !line.includes('UUID'))[0];
+                resolve(uuid ? uuid.trim() : 'WIN-NO-UUID');
+            }
+        });
+    });
 };
 
 const getLicensePath = () => {
@@ -112,49 +126,63 @@ const deleteLicenseFile = () => {
     return false;
 };
 
-const getMachineId = () => {
-    if (machineIdCache) {
-        return Promise.resolve(machineIdCache);
+const getMachineId = async () => {
+    if (machineIdCache) return machineIdCache;
+
+    const platform = os.platform();
+    if (platform !== 'win32') {
+        const id = `NON-WIN-${os.hostname()}-${os.userInfo().username}`;
+        machineIdCache = id;
+        return id;
     }
 
-    return new Promise((resolve) => {
-        const platform = os.platform();
-        let cmd = '';
-        if (platform === 'win32') {
-            cmd = 'wmic csproduct get uuid';
-        } else if (platform === 'darwin') {
-            cmd = 'ioreg -rd1 -c IOPlatformExpertDevice | grep IOPlatformUUID';
-        } else {
-            const id = `UNKNOWN-PLATFORM-${os.hostname()}`;
-            machineIdCache = id;
-            resolve(id);
-            return;
-        }
+    const _runCmd = (cmd) => new Promise((resolve) => {
         exec(cmd, (err, stdout) => {
-            let id;
-            if (err) {
-                id = `FALLBACK-${os.hostname()}-${os.userInfo().username}`;
-            } else {
-                let rawId = stdout.toString();
-                if (platform === 'win32') {
-                    const lines = rawId.split('\n');
-                    const uuid = lines.filter(line => line.trim() !== '' && !line.includes('UUID'))[0];
-                    id = uuid ? uuid.trim() : 'WIN-NO-UUID';
-                } else if (platform === 'darwin') {
-                    const parts = rawId.split('=');
-                    if (parts.length > 1) {
-                        id = parts[1].replace(/"/g, '').trim();
-                    } else {
-                        id = 'MAC-NO-UUID';
-                    }
-                } else {
-                    id = rawId.trim();
-                }
+            if (err) resolve("");
+            else {
+                const lines = stdout.toString().split('\n');
+                // Header 필터링 (UUID, ProcessorId, SerialNumber 등 제외)
+                const val = lines.filter(line => {
+                    const l = line.trim();
+                    return l !== '' && !l.includes('UUID') && !l.includes('ProcessorId') && !l.includes('SerialNumber');
+                })[0];
+                resolve(val ? val.trim() : "");
             }
-            machineIdCache = id;
-            resolve(id);
         });
     });
+
+    const _getMac = () => {
+        const interfaces = os.networkInterfaces();
+        for (const name of Object.keys(interfaces)) {
+            for (const iface of interfaces[name]) {
+                if (!iface.internal && iface.mac && iface.mac !== '00:00:00:00:00:00') {
+                    return iface.mac;
+                }
+            }
+        }
+        return "00:00:00:00:00:00";
+    };
+
+    try {
+        const mb = await _runCmd('wmic csproduct get uuid');
+        const cpu = await _runCmd('wmic cpu get processorid');
+        const disk = await _runCmd('wmic diskdrive where "index=0" get serialnumber');
+        const mac = _getMac();
+
+        // [v3.6.6] 복합 지문 생성 (Motherboard|CPU|Disk|MAC)
+        const rawId = `MB:${mb}|CPU:${cpu}|DISK:${disk}|MAC:${mac}`;
+        
+        // SHA256 해싱 후 앞 16자리 추출 (LicenseGuard.py와 동일 로직)
+        const hash = CryptoJS.SHA256(rawId).toString(CryptoJS.enc.Hex);
+        const compositeId = hash.substring(0, 16);
+        
+        machineIdCache = compositeId;
+        return compositeId;
+    } catch (e) {
+        const fallback = await getLegacyMachineId();
+        machineIdCache = fallback;
+        return fallback;
+    }
 };
 
 const encrypt = (data) => {
@@ -176,6 +204,7 @@ const verifyLicense = async () => {
     migrateLicenseIfNeeded();
     const filePath = getLicensePath();
     const currentHwid = await getMachineId();
+    const legacyHwid = await getLegacyMachineId();
 
     if (!fs.existsSync(filePath)) {
         return { isValid: false, msg: "라이선스 파일이 없습니다.", data: null };
@@ -188,8 +217,7 @@ const verifyLicense = async () => {
 
         if (!decryptedData) return { isValid: false, msg: "파일 손상", data: null };
         
-        // [COMPATIBILITY] HWID 체크 보강 (신규 UUID vs 구형 FALLBACK ID)
-        const legacyHwid = getLegacyMachineId();
+        // [COMPATIBILITY] HWID 체크 보강 (신규 복합 ID vs 구형 UUID)
         const isHwidMatch = (decryptedData.hwid === currentHwid || decryptedData.hwid === legacyHwid);
 
         // [STABILITY] 필수 필드 유효성 검사 강화 (좀비 라이선스 방지)
@@ -216,6 +244,29 @@ const verifyLicense = async () => {
     }
 };
 
+const _sendRequest = async (payload) => {
+    try {
+        const response = await fetch(GOOGLE_SCRIPT_URL, {
+            method: 'POST',
+            // [STABILITY] GAS와의 통신 시 사전검사(OPTIONS) 에러 방지를 위해 text/plain 사용
+            headers: { 'Content-Type': 'text/plain' },
+            body: JSON.stringify({
+                ...payload,
+                token: SECRET_SALT, // 공통 토큰 포함
+                _t: Date.now().toString()
+            })
+        });
+
+        if (!response.ok) {
+            return { result: 'error', msg: `서버 통신 실패 (HTTP ${response.status})` };
+        }
+        return await response.json();
+    } catch (e) {
+        console.error("[License] Request failed:", e);
+        return { result: 'error', msg: `네트워크 오류: ${e.message}` };
+    }
+};
+
 const activateLicense = async (inputKey, companyName, userName, pin, contact, forceMove = false) => {
     const currentHwid = await getMachineId();
 
@@ -225,60 +276,45 @@ const activateLicense = async (inputKey, companyName, userName, pin, contact, fo
 
     const progVer = getAppVersion();
 
-    const params = new URLSearchParams();
-    params.append('action', 'verify');
-    params.append('key', inputKey);
-    params.append('company', companyName);
-    params.append('userName', userName);
-    params.append('pin', pin);
-    params.append('contact', contact || "");
-    params.append('machineId', currentHwid);
-    params.append('progName', progName);
-    params.append('progVer', progVer);
-    params.append('version', progVer); // [NEW] Alias to ensure server identifies version correctly
-    params.append('token', SECRET_SALT);
-    if (forceMove) params.append('forceMove', 'true'); // [NEW] 기기 강제 이동 요청
-    params.append('_t', Date.now().toString());
+    const payload = {
+        action: 'verify',
+        key: inputKey,
+        pin: pin,
+        machineId: currentHwid,
+        progName: progName,
+        progVer: progVer,
+        version: progVer,
+        userInfo: {
+            company: companyName,
+            userName: userName,
+            contact: contact || ""
+        }
+    };
+
+    if (forceMove) payload.forceMove = true;
 
     try {
-        let json = {};
-        try {
-            const response = await fetch(GOOGLE_SCRIPT_URL, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                body: params
-            });
-            if (response.ok) {
-                json = await response.json();
-            }
-        } catch (fetchErr) {
-            console.warn("fetch error", fetchErr);
-        }
+        const json = await _sendRequest(payload);
 
 
 
-        if (json.result === 'success') {
-            const licensePayload = {
-                key: json.data?.key || inputKey,
-                hwid: currentHwid,
-                company: json.data?.company || companyName,
-                userName: userName,
-                contact: contact,
-                pinLen: pin ? pin.length : 0, // [NEW] PIN 길이 저장
-                expiry: json.data?.expiryDate || null,
-                product: "EzImpo_Suite",
-                activatedAt: Date.now(),
-                lastVerifiedAt: Date.now() // [NEW] 오프라인 유예 기간용 타임스탬프
-            };
-            const encryptedString = encrypt(licensePayload);
-            const fileContainer = { version: "1.0", created: new Date().toISOString(), data: encryptedString };
-
-            const savePath = getLicensePath();
-            fs.writeFileSync(savePath, JSON.stringify(fileContainer, null, 2));
-            return { success: true, valid: true, data: licensePayload };
-        } else {
-            return { success: false, valid: false, msg: json.msg || "인증 실패", code: json.code };
-        }
+    if (json.result === 'success' || json.valid === true) {
+        const licensePayload = {
+            key: json.data?.key || inputKey,
+            hwid: currentHwid,
+            company: json.data?.company || companyName,
+            userName: userName,
+            contact: contact,
+            pinLen: pin ? pin.length : 0,
+            expiry: json.data?.expiryDate || null,
+            product: "EzImpo_Suite",
+            activatedAt: Date.now(),
+            lastVerifiedAt: Date.now()
+        };
+        fs.writeFileSync(getLicensePath(), JSON.stringify({ version: "1.0", created: new Date().toISOString(), data: encrypt(licensePayload) }, null, 2));
+        return { success: true, valid: true, data: licensePayload };
+    }
+    return { success: false, valid: false, msg: json.message || json.msg || "인증 실패", code: json.code };
     } catch (e) {
         return { success: false, msg: `통신 오류: ${e.message}` };
     }
@@ -293,44 +329,33 @@ const checkStatusAndVersion = async (key) => {
 
     const progVer = getAppVersion();
 
-    const params = new URLSearchParams();
-    params.append('action', 'checkStatusAndVersion');
-    params.append('key', key);
-    params.append('machineId', currentHwid);
-    params.append('progName', progName);
-    params.append('progVer', progVer);
-    params.append('version', progVer); // [NEW] Alias to ensure server updates License table version
-    params.append('token', SECRET_SALT);
-    params.append('_t', Date.now().toString());
+    const payload = {
+        action: 'checkStatusAndVersion',
+        key: key,
+        machineId: currentHwid,
+        progName: progName,
+        progVer: progVer,
+        version: progVer
+    };
 
     try {
-        const response = await fetch(GOOGLE_SCRIPT_URL, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: params
-        });
-
-        if (!response.ok) return { success: false, error: 'Server response not OK' };
-
-        const json = await response.json();
-        if (json.result === 'success') {
+        const json = await _sendRequest(payload);
+        if (json.result === 'success' || json.valid === true) {
             const currentVersion = getAppVersion();
             return {
                 success: true,
-                licenseValid: json.licenseValid,
-                message: json.message,
+                licenseValid: json.licenseValid || json.valid,
+                message: json.message || json.msg,
                 currentVersion: currentVersion,
                 latestVersion: json.latestVersion,
                 downloadUrl: json.downloadUrl,
                 notice: json.notice
             };
         }
-        return { success: false, error: 'Server returned error' };
+        return { success: false, error: json.message || json.msg || 'Server returned error' };
     } catch (e) {
         console.warn("Unified status/version check failed:", e);
         
-        // [STABILITY] 오프라인 유예 기간(Offline Grace Period) 적용
-        // 서버 연결에 실패하더라도, 마지막 검증 성공 후 7일 이내라면 정상으로 간주
         try {
             const filePath = getLicensePath();
             if (fs.existsSync(filePath)) {
@@ -341,11 +366,10 @@ const checkStatusAndVersion = async (key) => {
                 if (decryptedData && decryptedData.lastVerifiedAt) {
                     const diffDays = (Date.now() - decryptedData.lastVerifiedAt) / (1000 * 60 * 60 * 24);
                     if (diffDays < 7) {
-                        console.log(`[Stability] Offline mode active. Grace period: ${Math.floor(7 - diffDays)} days remaining.`);
                         return { 
                             success: true, 
                             licenseValid: true, 
-                            isOffline: true, // UI에서 표시할 수 있도록 플래그 추가
+                            isOffline: true,
                             message: "오프라인 모드: 조만간 인터넷 연결이 필요합니다." 
                         };
                     }
@@ -365,30 +389,29 @@ const requestPurchase = async (company, depositor, contact) => {
 
     const progVer = getAppVersion();
 
-    const params = new URLSearchParams();
-    params.append('action', 'request_purchase');
-    params.append('company', company);
-    params.append('depositor', depositor);
-    params.append('contact', contact);
-    params.append('machineId', currentHwid);
-    params.append('progName', progName);
-    params.append('progVer', progVer);
-    params.append('version', progVer); // [NEW] Alias
-    params.append('token', SECRET_SALT);
-    params.append('_t', Date.now().toString());
+    const payload = {
+        action: 'request_purchase', // [FIX] 원래 액션명으로 정정
+        machineId: currentHwid,
+        progName: progName,
+        progVer: progVer,
+        version: progVer,
+        // [COMPATIBILITY] 최상위 레벨과 userInfo 객체 모두에 데이터 배치
+        company: company,
+        depositor: depositor,
+        contact: contact,
+        userInfo: {
+            company: company,
+            userName: depositor,
+            contact: contact
+        }
+    };
 
     try {
-        const response = await fetch(GOOGLE_SCRIPT_URL, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: params
-        });
-        if (!response.ok) throw new Error(`서버 연결 실패 (${response.status})`);
-        const json = await response.json();
-        if (json.result === 'success') {
+        const json = await _sendRequest(payload);
+        if (json.result === 'success' || json.valid === true) {
             return { success: true, msg: "요청 성공" };
         } else {
-            return { success: false, msg: json.msg || "요청 실패" };
+            return { success: false, msg: json.message || json.msg || "요청 실패" };
         }
     } catch (e) {
         return { success: false, msg: `전송 오류: ${e.message}` };
@@ -416,40 +439,34 @@ const sendBeacon = async () => {
             progName = "EzImpo";
         }
 
-        const params = new URLSearchParams();
-        params.append('action', 'log_startup');
-        params.append('token', SECRET_SALT);
-        params.append('machineId', currentHwid);
-        params.append('userName', pcUser);
-        params.append('company', companyToSend);
-        params.append('contact', "");
-        params.append('status', status);
-        params.append('progVer', appVersion);
-        params.append('version', appVersion); // [NEW] Alias to ensure server updates License table
-        params.append('progName', progName);
+        const payload = {
+            action: 'log_startup',
+            machineId: currentHwid,
+            userName: pcUser,
+            company: companyToSend,
+            contact: "",
+            status: status,
+            progVer: appVersion,
+            version: appVersion,
+            progName: progName
+        };
 
-        // [NEW] If licensed, try to include the key so 'log_startup' can update the License table too
         if (isInstalled) {
             try {
                 const fileContent = fs.readFileSync(filePath, 'utf8');
                 const fileObj = JSON.parse(fileContent);
                 const decryptedData = decrypt(fileObj.data);
                 if (decryptedData && decryptedData.key) {
-                    params.append('key', decryptedData.key);
+                    payload.key = decryptedData.key;
                 }
             } catch (ee) { }
         }
-        params.append('_t', Date.now().toString());
 
         if (process.env.NODE_ENV === 'development') {
-            console.log("[Beacon] Sending:", Object.fromEntries(params));
+            console.log("[Beacon] Sending (JSON):", payload);
         }
 
-        fetch(GOOGLE_SCRIPT_URL, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: params
-        }).catch(() => { });
+        _sendRequest(payload).catch(() => { });
 
     } catch (e) { }
 };

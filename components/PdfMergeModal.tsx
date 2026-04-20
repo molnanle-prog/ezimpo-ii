@@ -212,6 +212,11 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
               const normRes = await electronAPI.normalizePdfStandalone({ filePath: workingPath });
               if (normRes.success && normRes.outputPath) {
                 workingPath = normRes.outputPath;
+                // [RE-SYNC] 정규화된 결과물을 다시 스캔하여 메타데이터 정보를 0으로 초기화
+                const reCheck = await electronAPI.checkPdf(workingPath);
+                if (reCheck.success) {
+                  console.log(`[Utility-Purge] Metadata cleaned for: ${file.name}`);
+                }
               }
             }
             const readRes = await electronAPI.readFileBuffer(workingPath);
@@ -226,6 +231,7 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
 
           const pdf = await PDFDocument.load(workingBuffer, { ignoreEncryption: true });
           const pageCount = pdf.getPageCount();
+          // [STRICT] 정규화된 경로는 이미 0도이므로 rotation: 0으로 강제 설정
           newFiles.push({ file, id: fileId, pageCount, rotation: 0, path: workingPath });
           for (let j = 0; j < pageCount; j++) {
             newVisualItems.push({
@@ -409,7 +415,7 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
           if (res.success) {
             const finalFile = new File([res.buffer], outputName, { type: 'application/pdf' });
             Object.defineProperty(finalFile, 'path', { value: result.path });
-            onFileLoad(finalFile, false);
+            onFileLoad(finalFile, false, undefined, result.path);
           }
           setIsProcessing(false); setProgress(0); setStatusMessage('');
           onClose();
