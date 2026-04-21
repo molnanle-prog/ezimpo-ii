@@ -80,8 +80,13 @@ export const calculate2pLayout = (
     const srcIdx1 = (pageNumber - 1) * 2 + 1;
     if (srcIdx1 <= sourcePageCount) {
         const p1Dim = pageDimensions?.[srcIdx1];
-        const isP1Landscape = p1Dim ? (p1Dim.width > p1Dim.height + 0.1) : (baseW > baseH + 0.1);
-        const p1Auto = enableAutoRotate && isP1Landscape;
+        const p1Width = p1Dim ? p1Dim.width : baseW;
+        const p1Height = p1Dim ? p1Dim.height : baseH;
+
+        // [SYNCHRONIZED] rotationLogic.ts와 동일한 수직/수평 판정 로직 사용
+        const isP1Portrait = p1Width < (p1Height - 0.1);
+        const isSlotLandscape = trimBox.width > (trimBox.height + 0.1);
+        const p1Auto = enableAutoRotate && (isP1Portrait && isSlotLandscape);
 
         twoPageLayout.slides.push({
             sourcePage: srcIdx1,
@@ -94,8 +99,13 @@ export const calculate2pLayout = (
     const srcIdx2 = (pageNumber - 1) * 2 + 2;
     if (srcIdx2 <= sourcePageCount) {
         const p2Dim = pageDimensions?.[srcIdx2];
-        const isP2Landscape = p2Dim ? (p2Dim.width > p2Dim.height + 0.1) : (baseW > baseH + 0.1);
-        const p2Auto = enableAutoRotate && isP2Landscape;
+        const p2Width = p2Dim ? p2Dim.width : baseW;
+        const p2Height = p2Dim ? p2Dim.height : baseH;
+
+        // [SYNCHRONIZED] rotationLogic.ts와 동일한 수직/수평 판정 로직 사용
+        const isP2Portrait = p2Width < (p2Height - 0.1);
+        const isSlotLandscape = trimBox.width > (trimBox.height + 0.1);
+        const p2Auto = enableAutoRotate && (isP2Portrait && isSlotLandscape);
 
         twoPageLayout.slides.push({
             sourcePage: srcIdx2,

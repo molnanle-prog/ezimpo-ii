@@ -611,11 +611,11 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                 authToken: SECURE_TOKEN, // [SECURITY] 방어 토큰 (은닉됨)
                 contentRotation: settings ? (settings.contentRotation || 0) : 0, 
                 rotatePage1: settings ? (settings.rotatePage1 === true) : false, 
-                autoRotate: isAutoRotateEnabled, 
-                impositionMode: settings ? settings.mode : 'STEP_AND_REPEAT', // [FIX] 2P 모드라고 해서 강제로 S&R로 바꾸지 않고 원본 모드 유지
-                showCropMarks: false, // [FIX] 엔진의 자동 재단선을 끄고 JS에서 직접 그린 Marks만 사용
-                ShowCropMarks: false, // [FIX] 대문자 버전 지원 (엔진 케이스 대응)
-                DrawMarks: false,     // [FIX] 추가적인 재단선 방지 플래그
+                autoRotate: false, // [THE PERFECT LIE] 엔진 자체 자동 회전 기능을 완전히 끕니다. (JS에서 처리)
+                impositionMode: settings ? settings.mode : 'STEP_AND_REPEAT',
+                showCropMarks: false, 
+                ShowCropMarks: false, 
+                DrawMarks: false,     
                 fonts: fontAssetsPaths,
                 sheets: []
             };
@@ -696,9 +696,11 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                     if (pageNumber && !spreadData) {
                             const item = {
                                 ...slot, // [NEW] renderer의 모든 스케일 및 비율 관련 속성 전달
-                                originalSize: slot.originalSize || { width: trimBox.width, height: trimBox.height },
-                                scaleX: slot.scaleX,
-                                scaleY: slot.scaleY,
+                                // [THE PERFECT LIE] 이미 usePdfExport에서 스왑된 너비/높이가 들어옵니다.
+                                // 엔진에게 원본도 이 크기(targetW/H)와 똑같다고 말하여 축소 로직을 회피합니다.
+                                originalSize: { width: targetW, height: targetH },
+                                scaleX: 1.0, 
+                                scaleY: 1.0,
                                 
                                 sourcePageIndex: pageNumber - 1,
                                 SourcePageIndex: pageNumber - 1, // [NEW] 별칭 지원
@@ -714,10 +716,10 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                                 Rotation: effectiveRotation, // [NEW] 별칭 지원
                                 isTwoPageItem: false,
                                 IsTwoPageItem: false, // [NEW] 별칭 지원
-                                stretch: slot.forceStretch || false,
+                                stretch: true, // 무조건 채우기 강제
                             // scaleX/Y가 위에서 오버라이드 됨
-                            keepRatio: slot.keepRatio !== false,
-                            aspectRatioMode: slot.aspectRatioMode || 'Meet',
+                            keepRatio: false,
+                            aspectRatioMode: 'None',
                             showCropMarks: false, // [FIX] 개별 아이템의 자동 재단선 방지
                             ShowCropMarks: false  // [FIX] 대문자 버전 지원
                         };
@@ -733,11 +735,16 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                             const sClipBox = slide.clipBox || slide.ClipBox;
                             const sRotation = slide.rotation !== undefined ? slide.rotation : slide.Rotation;
 
+                            const itemRotation = (sRotation !== undefined) ? sRotation : effectiveRotation;
+                            const bw = sBox.width;
+                            const bh = sBox.height;
+
                             const item = {
                                 ...slot, // [NEW] renderer의 모든 속성 전달
-                                originalSize: slot.originalSize || { width: trimBox.width, height: trimBox.height },
-                                scaleX: slot.scaleX,
-                                scaleY: slot.scaleY,
+                                // [THE PERFECT LIE] 원본 크기를 targetW/H와 동일하게 속임
+                                originalSize: { width: bw, height: bh },
+                                scaleX: 1.0, 
+                                scaleY: 1.0,
 
                                 source: isOriginal ? 'pdf' : 'raster', // [FIX] 원본 내보내기 시 벡터 보존
                                 sourcePageIndex: sSourcePage - 1,
@@ -754,10 +761,10 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                                 Rotation: (sRotation !== undefined) ? sRotation : effectiveRotation, 
                                 isTwoPageItem: true,
                                 IsTwoPageItem: true,
-                                stretch: slot.forceStretch || false,
+                                stretch: true, // 무조건 채우기 강제
                                 // scaleX/Y가 위에서 오버라이드 됨
-                                keepRatio: slot.keepRatio !== false,
-                                aspectRatioMode: slot.aspectRatioMode || 'Meet',
+                                keepRatio: false,
+                                aspectRatioMode: 'None',
                                 showCropMarks: false, // [FIX] 개별 아이템의 자동 재단선 방지
                                 ShowCropMarks: false  // [FIX] 대문자 버전 지원
                             };

@@ -21,22 +21,21 @@ export interface RotationParams {
  * 모든 회전 로직(제본 파리티, 수동 회전)을 하나로 통합하여 계산합니다.
  */
 export const calculateFinalRotation = (params: RotationParams): { angle: number; layoutRotation: number; isAutoRotated: boolean } => {
-  const { settings, isRotatedByMode, isBackSide, pageWidth, pageHeight, isExported } = params;
+  const { settings, isRotatedByMode, isBackSide, pageWidth, pageHeight, isExported, slotWidth, slotHeight } = params;
   
-  // 1. Auto-Rotation logic (Reconstructed for Golden State 18:40)
+  // 1. Auto-Rotation logic (Universal Orientation Matcher v3.6.6)
   let autoRotateAngle = 0;
   let isAutoRotated = false;
 
   const isPageLandscape = pageWidth > (pageHeight + 0.1);
+  const isSlotLandscape = slotWidth > (slotHeight + 0.1);
 
-  if (isPageLandscape) {
-    // [VERSION 3.6.6-FINAL-GOLDEN] 모든 상태(프리뷰/내보내기)에서 사용자의 자동 회전 토글 설정을 존중합니다.
-    const effectiveAutoRotate = settings.enableAutoRotate;
-
-    if (effectiveAutoRotate) {
-        autoRotateAngle = 270;
-        isAutoRotated = true;
-    }
+  // [VERSION 3.6.6-FINAL-SUCCESS] 
+  // 만약 문서의 방향과 슬롯의 방향이 서로 다르다면 ( mismatch ), 
+  // 자동회전이 켜져있을 때 무조건 270도 회전시켜서 방향을 일치시킵니다.
+  if (settings.enableAutoRotate && (isPageLandscape !== isSlotLandscape)) {
+      autoRotateAngle = 270;
+      isAutoRotated = true;
   }
 
   // 2. Layout Rotation (ONLY Binding Flip 180 for spreads/stacks)

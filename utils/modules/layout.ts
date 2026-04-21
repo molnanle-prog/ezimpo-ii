@@ -119,7 +119,8 @@ export const calculateSheetContext = (settings: JobSettings & UIState): SheetCon
         pageHeight: targetHeight,
         slotWidth: trimWidth,
         slotHeight: trimHeight,
-        isMixedOrientation: false // 가이드 선은 기본적으로 1:1로 표시
+        isMixedOrientation: false, // 가이드 선은 기본적으로 1:1로 표시
+        isAutoRotated: (isPageLandscape && settings.enableAutoRotate)
     });
 
     const finalTargetW = targetWidth * guideScale;
@@ -164,7 +165,8 @@ export const getSlotGeometry = (
     r: number, 
     c: number,
     specificPageSize?: { width: number; height: number },
-    pageInfo?: { pageNumber: number | null; numberingValue: number | null; offsetSheet: number }
+    pageInfo?: { pageNumber: number | null; numberingValue: number | null; offsetSheet: number },
+    isExportMode: boolean = false // [NEW] 내보내기 모드인지 여부 (엔진 최적화용)
 ) => {
     const {
         trimWidth, trimHeight, bleed, gutterHorizontal, bindingGutter, rotatePage1, mode, fullBleedMode, paperWidth,
@@ -256,28 +258,37 @@ export const getSlotGeometry = (
 
     const bleedClipBox = calculateBleedClipBox(trimBox, bleed, finalNeighbors);
 
-    // 2. Rotation & Scaling (Zero-Metadata)
+    // 2. Rotation Calculation (Moved early for synchronization)
+    const pNum = pageInfo?.pageNumber;
+    const offsetSheet = pageInfo?.offsetSheet || settings.currentSheet;
+
+    // Rule: Mirroring only applies to Perfect Binding and Cut & Stack.
+    const isStrictMirror = (mode === ImpositionMode.PerfectBinding || mode === ImpositionMode.CutAndStack);
+    let isRotated = rotatePage1 && isStrictMirror && (isBackSide ? (c % 2 !== 0) : (c % 2 === 0));
+    if (mode === ImpositionMode.SaddleStitch) isRotated = false;
+
+    const rotationResult = calculateFinalRotation({
+        settings, pageNumber: pNum || null, currentSheet: offsetSheet, colIndex: c, isBackSide,
+        pageWidth: pageSize.width, pageHeight: pageSize.height, slotWidth: trimWidth, slotHeight: trimHeight,
+        isRotatedByMode: isRotated, isExported: (settings as any).isExported
+    });
+
+    const finalAngle = rotationResult.angle;
+
+    // 3. Scaling & Layout (Zero-Metadata)
     const isRotated90or270_manual = (contentRotation === 90 || contentRotation === 270);
-    const isPageLandscape = pageSize.width > (pageSize.height + 0.1);
-    const totalSwap = isRotated90or270_manual || (isPageLandscape && settings.enableAutoRotate);
+    // [SYNCHRONIZED] rotationResult.isAutoRotated를 사용하여 정확한 스왑 판단
+    const totalSwap = isRotated90or270_manual || rotationResult.isAutoRotated;
 
     const visW = totalSwap ? pageSize.height : pageSize.width;
     const visH = totalSwap ? pageSize.width : pageSize.height;
 
     let sX = 1, sY = 1;
     if (settings.isContentScaleUserDefined) {
-        // [FIX] Rotation-Aware Manual Scaling: 
-        // If rotated 90deg (totalSwap), the sheet-width matches the source height, and sheet-height matches source width.
         const targetW = settings.contentScaleX || pageSize.width;
         const targetH = settings.contentScaleY || pageSize.height;
-        
-        if (totalSwap) {
-            sX = (pageSize.width > 0) ? (targetH / pageSize.width) : 1;
-            sY = (pageSize.height > 0) ? (targetW / pageSize.height) : 1;
-        } else {
-            sX = (pageSize.width > 0) ? (targetW / pageSize.width) : 1;
-            sY = (pageSize.height > 0) ? (targetH / pageSize.height) : 1;
-        }
+        sX = (pageSize.width > 0) ? (targetW / pageSize.width) : 1;
+        sY = (pageSize.height > 0) ? (targetH / pageSize.height) : 1;
     } else {
         const scale = calculateContentScale({
             settings,
@@ -285,15 +296,17 @@ export const getSlotGeometry = (
             pageHeight: visH,
             slotWidth: trimWidth,
             slotHeight: trimHeight,
-            isMixedOrientation: isMixedOrientation
+            isMixedOrientation: isMixedOrientation,
+            isAutoRotated: rotationResult.isAutoRotated
         });
         sX = sY = scale;
     }
 
-    // [REVERT] Anti-Squeeze: PreviewCanvas(SVG) 전용 0도 기준 좌표계로 복구
-    // 미리보기 엔진은 transform="rotate()" 적용 시 원본 이미지의 너비/높이를 필요로 합니다.
-    const bboxWidth = (pageSize.width * sX);
-    const bboxHeight = (pageSize.height * sY);
+    // [TWIN-MODEL] 내보내기 모드일 때는 엔진이 요구하는 '이미 돌아간 물리적 상자' 크기를 전달하고,
+    // 미리보기 모드일 때는 SVG 엔진이 요구하는 '돌지 않은 상자' 크기를 전달합니다.
+    // 이것이 미리보기의 찌그러짐을 해결하면서 내보내기 피델리티를 유지하는 핵심입니다.
+    const bboxWidth = (totalSwap && isExportMode) ? (pageSize.height * sY) : (pageSize.width * sX);
+    const bboxHeight = (totalSwap && isExportMode) ? (pageSize.width * sX) : (pageSize.height * sY);
 
     const contentBox = {
         x: trimBox.x + (trimWidth - bboxWidth) / 2,
@@ -302,17 +315,12 @@ export const getSlotGeometry = (
         height: bboxHeight
     };
 
-    // 3. Imposition Rotation Logic (Standard Mirroring)
-    // Rule: Mirroring only applies to Perfect Binding and Cut & Stack.
-    const isStrictMirror = (mode === ImpositionMode.PerfectBinding || mode === ImpositionMode.CutAndStack);
-    
-    // [FIX] 중철(SaddleStitch) 모드는 절대 자동 회전하지 않도록 고정합니다.
-    let isRotated = rotatePage1 && isStrictMirror && (isBackSide ? (c % 2 !== 0) : (c % 2 === 0));
-    if (mode === ImpositionMode.SaddleStitch) isRotated = false;
-
     // 4. Marks & Center Marks
     const cropMarkContext = { rows, cols, mode, fullBleedMode, cropMarkOffset, markLen: 3, neighbors: finalNeighbors };
-    const cropMarkFlags = calculateCropMarkFlags(r, c, cropMarkContext, isShiftMode);
+    const rawFlags = calculateCropMarkFlags(r, c, cropMarkContext, isShiftMode);
+    
+    // [FIX] 전역 재단선 설정(showCropMarks)이 꺼져 있으면 모든 플래그를 비활성화합니다.
+    const cropMarkFlags = settings.showCropMarks ? rawFlags : { top: false, bottom: false, left: false, right: false };
 
     let centerMarkX: number | null = null;
     const threshold = cropMarkOffset + 3 + 0.5;
@@ -322,18 +330,7 @@ export const getSlotGeometry = (
         centerMarkX = (trimBox.x + trimBox.width) + (gap / 2);
     }
 
-    const pNum = pageInfo?.pageNumber;
     const nVal = pageInfo?.numberingValue;
-    const offsetSheet = pageInfo?.offsetSheet || settings.currentSheet;
-
-    // 5. Rotation Calculation
-    const rotationResult = calculateFinalRotation({
-        settings, pageNumber: pNum || null, currentSheet: offsetSheet, colIndex: c, isBackSide,
-        pageWidth: pageSize.width, pageHeight: pageSize.height, slotWidth: trimWidth, slotHeight: trimHeight,
-        isRotatedByMode: isRotated, isExported: (settings as any).isExported
-    });
-
-    const finalAngle = rotationResult.angle;
     const stampItems: SlotLayout['stampItems'] = [];
 
     // Local Helper: Rotate stamp coordinates relative to content angle

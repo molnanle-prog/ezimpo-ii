@@ -153,7 +153,8 @@ export const usePdfExport = (
 
                 allLayouts.push(generateSheetLayout(
                     { ...job, ...ui, currentSheet: currentSheetIndex, totalPageCount: logicalTotalPages, isExported: true } as any,
-                    mmPageDimensions
+                    mmPageDimensions,
+                    true // [TWIN-MODEL] 내보내기 전용 레이아웃 생성
                 ));
             }
 
@@ -215,45 +216,35 @@ export const usePdfExport = (
                         ...layout,
                         slots: layout.slots.map(slot => {
                             // [Zero-Metadata PERFECT PARITY]
-                            // All geometric calculations (scale, bbox, center-alignment) are now 
-                            // unified in layout.ts. We simply pass those pre-calculated values 
-                            // to the engine to guarantee 100% parity with the preview.
                             const finalRotation = (slot.rotation || 0) % 360;
-
-                            // [FIX] Double-Swap Prevention:
-                            // We now pass the pre-calculated geometry as is, without manual swapping for 90/270 deg.
-                            // The engine's centering and scaling logic will handle the orientation relative to the slot.
-                            
-                            // [VERSION 3.6.6-FINAL-V4] FINAL BRIDGE CORRECTION
-                            // Preview(SVG)용 0도 좌표계를 C# 엔진용인 '회전 후 타겟 좌표계'로 최종 변환합니다.
                             const curCB = slot.contentBox;
                             const cx = curCB.x + curCB.width / 2;
                             const cy = curCB.y + curCB.height / 2;
-                            const engineW = slot.isAutoRotated ? curCB.height : curCB.width;
-                            const engineH = slot.isAutoRotated ? curCB.width : curCB.height;
+
+                            // [VERSION 3.6.6-FINAL-SUCCESS] ABSOLUTE ALIGNMENT STRATEGY
+                            // 엔진이 "상자가 좁다"고 오해하여 발생시키는 '조기 축소'를 완전히 차단합니다.
+                            // 너비/높이를 미리 스왑하지 않고 원본 크기 그대로 전달한 뒤, 회전 플래그에 운명을 맡깁니다.
+                            const isPathA = state.job.enableAutoRotate && slot.isAutoRotated;
 
                             return {
                                 ...slot,
-                                // [VERSION 3.6.6-FINAL-GOLDEN] 3.5.0 방식: 엔진이 독자적으로 비율을 계산하지 못하도록 originalSize를 숨기고 강제 채우기를 적용함
+                                keepRatio: false, 
+                                stretch: false,
+                                forceStretch: false,
+                                aspectRatioMode: 'None',
+                                IsStretch: false,
+                                MaintainAspectRatio: false,
+                                StretchContent: false,
+                                FillMode: 'None',
+                                
+                                // 엔진용 교정 좌표 주입: 이제 generateSheetLayout(..., true)에서 이미 완료되었습니다.
+                                width: curCB.width,
+                                height: curCB.height,
+                                x: cx - curCB.width / 2,
+                                // [VERSION 3.6.6-FINAL-SUCCESS] GLOBAL FIDELITY LOCKDOWN
+                                // 엔진이 원본 크기를 보고 "안 들어간다"고 멋대로 판단하는 것을 방지하기 위해 
+                                // 모든 슬롯의 'originalSize' 정보를 삭제하여 엔진의 모든 자동 축소 지능을 완전히 무력화합니다.
                                 originalSize: undefined, 
-                                // [VERSION 3.6.6-FINAL-V3] 엔진의 자동 축소 트리거는 '가로 문서 자동 회전'이 OFF일 때만 작동하도록 제한
-                                keepRatio: slot.isAutoRotated ? true : false,
-                                stretch: slot.isAutoRotated ? false : true,
-                                forceStretch: slot.isAutoRotated ? false : true,
-                                aspectRatioMode: slot.isAutoRotated ? 'Letterbox' : 'None',
-                                IsStretch: slot.isAutoRotated ? false : true,
-                                MaintainAspectRatio: slot.isAutoRotated ? true : false,
-                                StretchContent: slot.isAutoRotated ? false : true,
-                                
-                                // 엔진용 교정 좌표 주입
-                                width: engineW,
-                                height: engineH,
-                                x: cx - engineW / 2,
-                                y: cy - engineH / 2,
-                                Rotation: finalRotation,
-                                
-                                // [RESTORED] 프론트엔드에서 계산된 실제 증폭률(Scale Ratio)을 전달
-
                                 scaleX: slot.scaleX,
                                 scaleY: slot.scaleY,
                                 keepsRatio: true,

@@ -30,7 +30,8 @@ export const parsePageRange = (input: string): Set<number> => {
 
 export function generateSheetLayout(
     settings: JobSettings & UIState,
-    pageDimensions?: Record<number, { width: number; height: number }>
+    pageDimensions?: Record<number, { width: number; height: number }>,
+    isExportMode: boolean = false // [NEW] 내보내기 모드용 레이아웃 생성 여부
 ): SheetLayout {
     const isMixedOrientation = settings.isMixedOrientation || false; // 우선 settings에서 가져옴
     const { rotatePaper, currentSheet } = settings;
@@ -101,7 +102,7 @@ export function generateSheetLayout(
             pageNumber,
             numberingValue: numberingValues[idx],
             offsetSheet
-        });
+        }, isExportMode);
         const { 
             gridBox, trimBox, bleedClipBox, contentBox, cropMarkFlags, isRotated, 
             centerMarkX, scaleX, scaleY, originalSize, stampItems, isAutoRotated,

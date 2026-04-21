@@ -8,6 +8,7 @@ interface ScalingParams {
     slotWidth: number;   // mm
     slotHeight: number;  // mm
     isMixedOrientation: boolean;
+    isAutoRotated?: boolean;
 }
 
 /**
@@ -19,37 +20,36 @@ interface ScalingParams {
  * 2. 자동 회전 기능이 꺼져 있음 (enableAutoRotate === false)
  * 3. 무선제본(PerfectBinding) + 마주보기(Two-Page) 모드
  */
-// [VERSION 3.6.6-FINAL-GOLDEN]
-// 가로 문서는 어떤 상황에서도 1.0 배율을 강제하여 축소를 원천 방지합니다.
 export const calculateContentScale = (params: ScalingParams): number => {
-    const { settings, pageWidth, pageHeight, slotWidth, slotHeight, isMixedOrientation } = params;
+    const { settings, pageWidth, pageHeight } = params;
 
-    // [REVERT] 가로 문서는 자동 회전이 켜져 있을 때만 1.0 배율을 보장합니다.
-    // 자동 회전이 꺼져 있다면, 사용자의 의도에 따라 슬롯에 맞춰 축소(Fit)될 수 있어야 합니다.
-    const rawW = settings.originalSize?.width || pageWidth;
-    const rawH = settings.originalSize?.height || pageHeight;
-    const isReallyLandscape = rawW > (rawH + 0.1);
+    // [Road A] FINAL FIDELITY PROTECTION
+    const isActuallyLandscape = (pageWidth > pageHeight + 0.1);
+    const isSwappedLandscape = (pageHeight > pageWidth + 0.1);
+    const isOriginalLandscape = (settings.originalSize?.width || 0) > (settings.originalSize?.height || 0);
 
-    if (isReallyLandscape && settings.enableAutoRotate) {
+    const isProtectivePath = isActuallyLandscape || isSwappedLandscape || isOriginalLandscape;
+    const isExported = (settings as any).isExported === true;
+
+    if (isExported || (settings.enableAutoRotate && isProtectivePath)) {
         return 1.0;
     }
 
-    // 2. [CORE] 자동 축소 트리거 조건 확인
-    const isPerfectBinding = settings.mode === ImpositionMode.PerfectBinding;
-    const isSaddleStitch = settings.mode === ImpositionMode.SaddleStitch;
-    const isAutoRotateOff = !settings.enableAutoRotate;
+    return calculateStandardFit(params);
+};
 
-    // [REFINED] 가로 문서이고 자동 회전이 꺼져 있다면, 제본 모드(Perfect/Saddle)에서 항상 슬롯에 맞춰 축소합니다.
-    // 또한 가로 문서가 아니더라도 이미지가 슬롯보다 큰 경우(Oversized) 축소를 트리거하여 잘림을 방지합니다.
+/**
+ * 표준 슬롯 맞춤 로직 (유일하게 남겨둔 축소 지점)
+ */
+const calculateStandardFit = (params: ScalingParams): number => {
+    const { pageWidth, pageHeight, slotWidth, slotHeight } = params;
+
     const isOversized = (pageWidth > slotWidth + 0.1) || (pageHeight > slotHeight + 0.1);
-    const shouldTriggerAutoShrink = isOversized;
-
-    if (shouldTriggerAutoShrink) {
-        // [SAFETY] 분모가 0이 되는 것을 방지
+    
+    if (isOversized) {
         const safePW = Math.max(0.1, pageWidth);
         const safePH = Math.max(0.1, pageHeight);
 
-        // [Behavior] 슬롯 가로/세로 중 더 많이 줄어야 하는 쪽에 맞춰 축소 비율 결정
         const scaleW = slotWidth / safePW;
         const scaleH = slotHeight / safePH;
         
@@ -57,7 +57,6 @@ export const calculateContentScale = (params: ScalingParams): number => {
         return Number.isFinite(finalScale) ? finalScale : 1.0;
     }
 
-    // 3. 조건이 맞지 않으면 100% 크기(1.0) 유지 (넘치면 잘림)
     return 1.0;
 };
 
