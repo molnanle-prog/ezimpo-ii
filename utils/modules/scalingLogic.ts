@@ -42,7 +42,7 @@ export const calculateContentScale = (params: ScalingParams): number => {
     // [REFINED] 가로 문서이고 자동 회전이 꺼져 있다면, 제본 모드(Perfect/Saddle)에서 항상 슬롯에 맞춰 축소합니다.
     // 또한 가로 문서가 아니더라도 이미지가 슬롯보다 큰 경우(Oversized) 축소를 트리거하여 잘림을 방지합니다.
     const isOversized = (pageWidth > slotWidth + 0.1) || (pageHeight > slotHeight + 0.1);
-    const shouldTriggerAutoShrink = (isReallyLandscape && isAutoRotateOff && (isPerfectBinding || isSaddleStitch)) || isOversized;
+    const shouldTriggerAutoShrink = isOversized;
 
     if (shouldTriggerAutoShrink) {
         // [SAFETY] 분모가 0이 되는 것을 방지

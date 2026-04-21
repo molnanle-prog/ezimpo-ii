@@ -199,14 +199,15 @@ export const usePdfExport = (
                     originalSize: job.originalSize,
 
                     // [VERSION 3.6.6-FINAL-GOLDEN] 3.5.0에서 검증된 '엔진의 독자 비율 계산 차단' 설정을 도입합니다.
-                    keepRatio: false,
-                    stretch: true,
-                    forceStretch: true,
-                    aspectRatioMode: 'None',
-                    fillMode: 'Stretch',
-                    IsStretch: true,
-                    MaintainAspectRatio: false,
-                    StretchContent: true
+                    // [VERSION 3.6.6-FINAL-V3] 전역 엔진 설정도 자동 회전 여부에 따라 동적으로 제어
+                    keepRatio: state.job.enableAutoRotate ? true : false,
+                    stretch: state.job.enableAutoRotate ? false : true,
+                    forceStretch: state.job.enableAutoRotate ? false : true,
+                    aspectRatioMode: state.job.enableAutoRotate ? 'Letterbox' : 'None',
+                    fillMode: state.job.enableAutoRotate ? 'PreserveAspectRatio' : 'Stretch',
+                    IsStretch: state.job.enableAutoRotate ? false : true,
+                    MaintainAspectRatio: state.job.enableAutoRotate ? true : false,
+                    StretchContent: state.job.enableAutoRotate ? false : true
                 };
 
                 for (let b = 0; b < totalBatches; b++) {
@@ -223,23 +224,33 @@ export const usePdfExport = (
                             // We now pass the pre-calculated geometry as is, without manual swapping for 90/270 deg.
                             // The engine's centering and scaling logic will handle the orientation relative to the slot.
                             
+                            // [VERSION 3.6.6-FINAL-V4] FINAL BRIDGE CORRECTION
+                            // Preview(SVG)용 0도 좌표계를 C# 엔진용인 '회전 후 타겟 좌표계'로 최종 변환합니다.
+                            const curCB = slot.contentBox;
+                            const cx = curCB.x + curCB.width / 2;
+                            const cy = curCB.y + curCB.height / 2;
+                            const engineW = slot.isAutoRotated ? curCB.height : curCB.width;
+                            const engineH = slot.isAutoRotated ? curCB.width : curCB.height;
+
                             return {
                                 ...slot,
                                 // [VERSION 3.6.6-FINAL-GOLDEN] 3.5.0 방식: 엔진이 독자적으로 비율을 계산하지 못하도록 originalSize를 숨기고 강제 채우기를 적용함
                                 originalSize: undefined, 
-                                rotation: finalRotation,
-                                Rotation: finalRotation, // Duplicate for engine compatibility
-                                trimBox: slot.trimBox,
-                                contentBox: slot.contentBox,
-                                width: slot.contentBox.width,
-                                height: slot.contentBox.height,
-                                keepRatio: false,
-                                stretch: true,
-                                forceStretch: true,
-                                aspectRatioMode: 'None',
-                                IsStretch: true,
-                                MaintainAspectRatio: false,
-                                StretchContent: true,
+                                // [VERSION 3.6.6-FINAL-V3] 엔진의 자동 축소 트리거는 '가로 문서 자동 회전'이 OFF일 때만 작동하도록 제한
+                                keepRatio: slot.isAutoRotated ? true : false,
+                                stretch: slot.isAutoRotated ? false : true,
+                                forceStretch: slot.isAutoRotated ? false : true,
+                                aspectRatioMode: slot.isAutoRotated ? 'Letterbox' : 'None',
+                                IsStretch: slot.isAutoRotated ? false : true,
+                                MaintainAspectRatio: slot.isAutoRotated ? true : false,
+                                StretchContent: slot.isAutoRotated ? false : true,
+                                
+                                // 엔진용 교정 좌표 주입
+                                width: engineW,
+                                height: engineH,
+                                x: cx - engineW / 2,
+                                y: cy - engineH / 2,
+                                Rotation: finalRotation,
                                 
                                 // [RESTORED] 프론트엔드에서 계산된 실제 증폭률(Scale Ratio)을 전달
 

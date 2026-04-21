@@ -290,10 +290,8 @@ export const getSlotGeometry = (
         sX = sY = scale;
     }
 
-    // [FIX] Anti-Squeeze Logic: 
-    // contentBox의 너비와 높이는 소스의 로컬 좌표계(0도 기준)를 유지해야 합니다.
-    // 렌더러(PreviewCanvas/Engine)에서 transform="rotate(90)"을 적용할 때 
-    // 이 소스 비율이 유지된 상태로 회전되어야 찌그러짐이 발생하지 않습니다.
+    // [REVERT] Anti-Squeeze: PreviewCanvas(SVG) 전용 0도 기준 좌표계로 복구
+    // 미리보기 엔진은 transform="rotate()" 적용 시 원본 이미지의 너비/높이를 필요로 합니다.
     const bboxWidth = (pageSize.width * sX);
     const bboxHeight = (pageSize.height * sY);
 
