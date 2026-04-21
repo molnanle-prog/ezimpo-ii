@@ -94,8 +94,9 @@ export const calculateSheetContext = (settings: JobSettings & UIState): SheetCon
 
     const isRotated90or270_manual = contentRotation === 90 || contentRotation === 270;
     
-    // [Zero-Metadata] 정규화 이후 수동 회전(90/270)이 있는 경우에만 차원을 교환합니다.
-    const totalSwap = isRotated90or270_manual;
+    // [GOLDEN STATE] 미리보기는 항상 세로로 꽉 차게(Swapped) 표시하여 직관성을 높입니다.
+    const isPageLandscape = (originalSize?.width || 210) > ((originalSize?.height || 297) + 0.1);
+    const totalSwap = isRotated90or270_manual || isPageLandscape;
 
     // [REFINED] Calculate target dimensions based on keepRatio setting
     let safeScaleX = (contentScaleX && !isNaN(contentScaleX) && contentScaleX > 0) ? contentScaleX : (trimWidth || 210);
@@ -178,11 +179,6 @@ export const getSlotGeometry = (
     const isShiftMode = false; // [REVERT] 자동 레이아웃 변동 방지
 
     const pageSize = specificPageSize || { width: context.rawSrcW, height: context.rawSrcH };
-    
-    // [Logical Dimension Normalization Helper]
-    const isPageLandscape = pageSize.width > (pageSize.height + 0.1);
-    const isSlotLandscape = trimWidth > (trimHeight + 0.1);
-    const needsAutoRotate = settings.enableAutoRotate && isPageLandscape && !isSlotLandscape;
 
     // [MOD] Shift Mode일 때 그리드 전체 이동값 계산 (상단으로 이동하여 헬퍼 함수에서 사용 가능하도록 함)
     let shiftX = 0;
@@ -260,8 +256,8 @@ export const getSlotGeometry = (
 
     // 2. Rotation & Scaling (Zero-Metadata)
     const isRotated90or270_manual = (contentRotation === 90 || contentRotation === 270);
-    // [HEALING] 자동 회전(needsAutoRotate) 상태를 totalSwap에 포함시켜야 치수가 정확히 교체되어 찌그러지지 않습니다.
-    const totalSwap = isRotated90or270_manual || needsAutoRotate;
+    const isPageLandscape = pageSize.width > (pageSize.height + 0.1);
+    const totalSwap = isRotated90or270_manual || isPageLandscape;
 
     const visW = totalSwap ? pageSize.height : pageSize.width;
     const visH = totalSwap ? pageSize.width : pageSize.height;
@@ -416,17 +412,18 @@ export const getSlotGeometry = (
         currentSheet: offsetSheet,
         colIndex: c,
         isBackSide,
-        isRotatedByMode: isRotated,
         pageWidth: pageSize.width,
         pageHeight: pageSize.height,
         slotWidth: trimWidth,
         slotHeight: trimHeight,
+        isRotatedByMode: isRotated,
+        isExported: (settings as any).isExported, // 플래그 전달
     });
 
     return { 
         gridBox, trimBox, bleedClipBox, contentBox, cropMarkFlags, 
         distLeft, distRight, distTop, distBottom,
-        isRotated, 
+        isRotated: rotationResult.isAutoRotated || isRotated, 
         rotation: rotationResult.angle,
         layoutRotation: rotationResult.layoutRotation,
         centerMarkX, 

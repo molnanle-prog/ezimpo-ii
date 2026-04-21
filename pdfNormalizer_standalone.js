@@ -48,21 +48,20 @@ async function normalizePdf(fileBuffer) {
         top: mediaBox.y + mediaBox.height,
       });
 
-      // 5. 물리적 회전 좌표 보정 (Acrobat 물리 규격 동기화)
       const mw = mediaBox.width * userUnit;
       const mh = mediaBox.height * userUnit;
-      
+      const rotateAngle = -rotationAngle;
+
       let tx = 0, ty = 0;
+
+      // 5. 물리적 회전 좌표 보정
       if (rotationAngle === 0) {
         tx = 0; ty = 0;
       } else if (rotationAngle === 90) {
-        // 90도 회전 시: 원점을 (0, mw)로 이동 후 -90도 회전
         tx = 0; ty = mw;
       } else if (rotationAngle === 180) {
-        // 180도 회전 시: 원점을 (mw, mh)로 이동 후 -180도 회전
         tx = mw; ty = mh;
       } else if (rotationAngle === 270) {
-        // 270도 회전 시: 원점을 (mh, 0)로 이동 후 -270도 회전
         tx = mh; ty = 0;
       }
 
@@ -71,7 +70,7 @@ async function normalizePdf(fileBuffer) {
         y: ty,
         width: mw,
         height: mh,
-        rotate: degrees(-rotationAngle),
+        rotate: degrees(rotateAngle),
       });
 
       // 6. 가상 대지(CropBox) 복구 - 아크로뱃 뷰 동기화

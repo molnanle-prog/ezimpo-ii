@@ -449,7 +449,7 @@ const wheelTimeoutRef = useRef<number | null>(null);
                         // [FIXED] Stability: Anchor badges to the slot/slide coordinate system.
                         // For 180 deg (Professional Mirroring), anchor to Bottom-Right.
                         // For 0/90/270 deg (Normal/Auto-Rotate), anchor to Top-Left for visibility stability.
-                        const isFlipped = !!slot.isRotated;
+                        const isFlipped = slotRot === 180;
                         const bx = isFlipped ? (box.x + box.width - bW - bPadding) : (box.x + bPadding);
                         const by = isFlipped ? (box.y + box.height - bH - bPadding) : (box.y + bPadding);
                         
@@ -473,7 +473,7 @@ const wheelTimeoutRef = useRef<number | null>(null);
                     // [REVISED] Truly Relative Logic:
                     // 1. Labels are anchored to the UNROTATED trimBox grid for stability.
                     // 2. Only if slotRot is 180, move to Bottom-Right and flip.
-                    const isFlipped = !!slot.isRotated;
+                    const isFlipped = slotRot === 180;
                     const lRot = isFlipped ? 180 : 0;
                     
                     let anchorX = isFlipped ? (trimBox.x + trimBox.width - safePadding) : (trimBox.x + safePadding);

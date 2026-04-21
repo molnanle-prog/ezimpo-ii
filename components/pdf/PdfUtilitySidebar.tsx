@@ -5,7 +5,7 @@ import {
   RefreshCw, PlusCircle, Zap, Download, ArrowDown, MousePointer2,
   Link, Link2Off, ArrowDownUp, List
 } from 'lucide-react';
-import { FileItem, MergeMode, VisualPageItem, MergeTarget } from './types';
+import { FileItem, MergeMode, VisualPageItem } from './types';
 
 interface PdfUtilitySidebarProps {
   files: FileItem[];
@@ -17,7 +17,7 @@ interface PdfUtilitySidebarProps {
   mode: MergeMode;
   setMode: (mode: MergeMode) => void;
   handleApplyMergeMode: (mode: MergeMode) => void;
-  handleMerge: (target: MergeTarget) => void;
+  handleMerge: (shouldLoad: boolean) => void;
   splitMode: 'horizontal' | 'vertical' | 'saddle' | 'none';
   setSplitMode: (mode: 'horizontal' | 'vertical' | 'saddle' | 'none') => void;
   centerBleed: number;
@@ -446,7 +446,7 @@ export const PdfUtilitySidebar: React.FC<PdfUtilitySidebarProps> = ({
 
       <div className="p-5 border-t border-white/5 bg-zinc-950/80 backdrop-blur-xl space-y-2.5">
         <button 
-          onClick={() => handleMerge('send')}
+          onClick={() => handleMerge(false)}
           disabled={files.length === 0}
           className="w-full flex items-center justify-center space-x-3 h-[52px] bg-blue-600 hover:bg-blue-500 disabled:bg-zinc-800 disabled:text-zinc-600 text-white rounded-2xl transition-all font-extrabold text-[14px] shadow-[0_8px_20px_rgba(37,99,235,0.3)] active:scale-95 group/main"
         >
@@ -455,7 +455,7 @@ export const PdfUtilitySidebar: React.FC<PdfUtilitySidebarProps> = ({
         </button>
         
         <button 
-          onClick={() => handleMerge('save')}
+          onClick={() => handleMerge(false)}
           disabled={files.length === 0}
           className="w-full flex items-center justify-center space-x-3 h-[44px] bg-zinc-800 hover:bg-zinc-700 disabled:opacity-20 text-zinc-300 rounded-2xl transition-all font-bold text-[13px] border border-white/5 active:scale-95 group/save"
         >

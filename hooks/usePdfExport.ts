@@ -16,8 +16,7 @@ export const usePdfExport = (
     file: Blob | null,
     totalSheets: number,
     licenseInfo: LicenseInfo,
-    tempPath: string | null,
-    isProblematic?: boolean
+    tempPath: string | null
 ) => {
     const { state, dispatch } = useSettings();
     const [isExporting, setIsExporting] = useState(false);
@@ -153,7 +152,7 @@ export const usePdfExport = (
                 // 현재 generateSheetLayout은 pNum을 키로 사용하므로, 뒷면용 차원 전달은 엔진 내부 로직에 맡기거나 별도 처리
 
                 allLayouts.push(generateSheetLayout(
-                    { ...job, ...ui, currentSheet: currentSheetIndex, totalPageCount: logicalTotalPages },
+                    { ...job, ...ui, currentSheet: currentSheetIndex, totalPageCount: logicalTotalPages, isExported: true } as any,
                     mmPageDimensions
                 ));
             }
@@ -169,10 +168,7 @@ export const usePdfExport = (
 
                 if (!sourcePath) throw new Error("입력 파일 경로를 찾을 수 없습니다.");
 
-                // [SECURITY] 결함이 감지된 파일(isProblematic)의 경우, 
-                // 사용자가 명시적으로 'original'을 선택했더라도 안전한 출력을 위해 300 DPI로 강제 전환합니다.
-                // 단, 2P 모드이거나 이미 정규화 작업이 완료되어 위험 요소가 제거된 경우는 예외입니다.
-                let finalDpi = (isProblematic && exportSettings.targetDpi === 'original') ? 300 : exportSettings.targetDpi;
+                let finalDpi = exportSettings.targetDpi;
 
                 // 2. finalDpi가 300이면 (사용자 선택 or 강제 전환) -> 전체 래스터화 실행
                 if (finalDpi !== 'original') {
@@ -197,21 +193,19 @@ export const usePdfExport = (
                 const finalExportSettings = {
                     ...job,
                     autoRotate: false, // [FIX] 개별 슬롯(Slot)에서 이미 계산됨 (중복 방지)
-                    AutoRotate: false, // [DOUBLE-GUARD] C# 엔진 규격에 맞춘 명확한 회전 금지 플래그
+                    AutoRotate: false, 
                     contentScaleX: state.job.contentScaleX,
                     contentScaleY: state.job.contentScaleY,
-                    // [KEEP] originalSize는 절대 수정하지 않음 (재단선 유지)
                     originalSize: job.originalSize,
 
-                    // [RESTORED] 프론트엔드의 layout.ts에서 이미 증폭비를 계산하므로,
-                    // 엔진 차원에서의 강제 맞춤/왜곡(Stretch)은 발동시키지 않고, 개별 슬롯의 배율만 인정합니다.
+                    // [RESORED] 엔진의 독자적인 축소/맞춤 로직을 원천 차단하고 프론트엔드 배율을 강제함
                     keepRatio: true,
                     stretch: false,
                     forceStretch: false,
-                    aspectRatioMode: 'None', 
-                    fillMode: 'None',        // [FIX] 엔진의 자율적 채우기 금지
+                    aspectRatioMode: 'None', // 'Meet' -> 'None' 수정 (18:15 상태)
+                    fillMode: 'None',
                     IsStretch: false,
-                    MaintainAspectRatio: false, // [FIX] 엔진의 비율 유지 본능 억제 (우리가 계산한 값만 신뢰)
+                    MaintainAspectRatio: false, // true -> false 수정 (18:20 상태)
                     StretchContent: false
                 };
 
@@ -225,33 +219,25 @@ export const usePdfExport = (
                             // to the engine to guarantee 100% parity with the preview.
                             const finalRotation = (slot.rotation || 0) % 360;
 
-                            // [핵심 수정] 회전이 90도/270도일 때 치수를 교체하여 엔진에 전달한다.
-                            // 엔진은 그리기 전에 "이미지 너비 vs 슬롯 너비"를 비교하여 축소 여부를 결정한다.
-                            // 회전 후의 치수(width↔height 교환)를 전달하면 엔진이 치수 불일치를 감지하지 못하고
-                            // 그대로 회전만 수행한다. (= "대지와 이미지 모두 회전"의 실질적 구현)
-                            const isRotated90or270 = finalRotation === 90 || finalRotation === 270;
-
-                            const finalOriginalSize = isRotated90or270
-                                ? { width: slot.originalSize.height, height: slot.originalSize.width }
-                                : slot.originalSize;
-
-                            const finalWidth  = isRotated90or270 ? slot.contentBox.height : slot.contentBox.width;
-                            const finalHeight = isRotated90or270 ? slot.contentBox.width  : slot.contentBox.height;
-
+                            // [FIX] Double-Swap Prevention:
+                            // We now pass the pre-calculated geometry as is, without manual swapping for 90/270 deg.
+                            // The engine's centering and scaling logic will handle the orientation relative to the slot.
+                            
                             return {
                                 ...slot,
                                 rotation: finalRotation,
-                                Rotation: finalRotation,
-                                originalSize: finalOriginalSize,
+                                Rotation: finalRotation, // Duplicate for engine compatibility
+                                originalSize: slot.originalSize,
                                 trimBox: slot.trimBox,
                                 contentBox: slot.contentBox,
-                                width:  finalWidth,
-                                height: finalHeight,
-                                scaleX: 1.0, // 항상 1:1 — 회전 치수가 이미 슬롯에 맞게 교환됨
-                                scaleY: 1.0,
-                                keepsRatio: false,    // 엔진의 비율 유지 로직 비활성화
+                                width: slot.contentBox.width,
+                                height: slot.contentBox.height,
+                                
+                                // [RESTORED] 프론트엔드에서 계산된 실제 증폭률(Scale Ratio)을 전달
+                                scaleX: slot.scaleX,
+                                scaleY: slot.scaleY,
+                                keepsRatio: true,
                                 isRotated: slot.isRotated,
-                                aspectRatioMode: 'None', // 엔진의 자동 맞춤 완전 비활성화
                                 isBackDoc: slot.isBackDoc,
                                 IsBackDoc: slot.isBackDoc, // 엔진 호환성용
 

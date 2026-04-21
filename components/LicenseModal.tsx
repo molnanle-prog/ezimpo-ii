@@ -39,32 +39,29 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
     // [FIX] 상태가 변경되면 즉시 반영되도록 확실하게 계산
     const isFullActive = currentInfo.status === 'active' && !!currentInfo.company && currentInfo.company.trim() !== '';
 
-    // [NEW] 체험판(TEST 키) 여부 확인 (체험판일 경우 입력창 잠금 해제하여 전환 가능하게 함)
+    // [NEW] 테스트 모드인지 확인 (테스트 모드일 경우 입력창 잠금 해제하여 전환 가능하게 함)
     const isTestMode = currentInfo.licenseKey === 'TEST';
 
-    // [NEW] 실제 UI 잠금 상태: 활성 상태이면서 체험판이나 강제 수정 모드가 아닐 때만 잠금
+    // [NEW] 실제 UI 잠금 상태: 활성 상태이면서 테스트 모드나 강제 수정 모드가 아닐 때만 잠금
     const isLocked = isFullActive && !isTestMode && !forceEdit;
 
     useEffect(() => {
         if (isOpen) {
             // [Safety] 모달이 '열리는 순간'에만 폼 데이터를 초기화합니다.
-            // 기존 값이 없을 때만 초기화하거나 강제로 초기화하여 타이핑 중 풀림 방지
+            // 이후 입력 중에는 외부 상태 변화(주로 비콘 체크 등)에 의해 입력값이 초기화되지 않도록 합니다.
             setInputKey(currentInfo.licenseKey || '');
             setInputVerifyCompany(currentInfo.company || '');
             setInputVerifyUser(currentInfo.userName || '');
             setInputVerifyContact(currentInfo.contact || '');
 
+            // 만약 인증이 풀리면 PIN을 비워서 입력을 유도, 인증 상태면 별표로 가리기 (자리수 반영)
             const pLen = currentInfo.pinLen || 0;
             const stars = pLen > 0 ? '*'.repeat(pLen) : '********';
             setInputPin(isLocked ? stars : '');
             setError('');
-            
-            // 탭 초기화
-            setReqSuccess(false);
-            setReqLoading(false);
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [isOpen]); // [FIX] isOpen이 바뀔 때만 (열릴 때만) 초기화하도록 변경
+    }, [isOpen, currentInfo.pinLen, isLocked]); // [FIX] pinLen이나 잠금 상태가 바뀌면 별표 다시 계산
 
     if (!isOpen) return null;
 
@@ -150,7 +147,11 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
                 setInputPin('*'.repeat(newPinLen));
                 setForceEdit(false);
 
-                alert("라이선스 인증이 완료되었습니다.\n(InstallLog가 서버에 기록되었습니다)");
+                if (cleanKey === "TEST") {
+                    alert("테스트 모드 인증이 완료되었습니다.\n(50일간 모든 기능을 제한 없이 사용할 수 있습니다.)");
+                } else {
+                    alert("정식 라이선스 인증이 완료되었습니다.\n(InstallLog가 서버에 기록되었습니다)");
+                }
             } else if (result.code === 'DEVICE_LIMIT') {
                 if (window.confirm("이 라이선스는 이미 다른 PC에서 사용 중입니다.\n현재 PC로 라이선스를 이동하시겠습니까?\n(이동 후 7일간 다시 이동할 수 없습니다.)")) {
                     setLoading(true);
@@ -207,13 +208,11 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
                 contact: reqContact.trim()
             });
 
-            if (result.success || (result as any).valid) {
+            if (result.success) {
                 setReqSuccess(true);
                 setTimeout(() => {
                     setActiveTab('verify');
-                    setReqSuccess(false); // [FIX] 자동 전환 시 성공 상태를 해제하여 UI 잠김 방지
-                    setError('');         // 이전 에러 메시지 제거
-                }, 1000); // [UX] 대기 시간을 1초로 단축 (빠른 입력 유도)
+                }, 2000);
             } else {
                 alert("요청 실패: " + result.msg);
             }
@@ -254,23 +253,17 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
                     </button>
                 </div>
 
+                {/* Tab Navigation */}
                 <div className="flex border-b border-zinc-800">
                     <button
-                        onClick={() => {
-                            setActiveTab('verify');
-                            setError('');
-                            setReqSuccess(false);
-                        }}
+                        onClick={() => setActiveTab('verify')}
                         className={`flex-1 py-3 text-sm font-bold transition-all relative ${activeTab === 'verify' ? 'text-white bg-[#222]' : 'text-zinc-500 hover:text-zinc-300 hover:bg-[#1f1f1f]'}`}
                     >
                         정품 인증
                         {activeTab === 'verify' && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-500"></div>}
                     </button>
                     <button
-                        onClick={() => {
-                            setActiveTab('request');
-                            setError('');
-                        }}
+                        onClick={() => setActiveTab('request')}
                         className={`flex-1 py-3 text-sm font-bold transition-all relative ${activeTab === 'request' ? 'text-amber-400 bg-[#2a2418]' : 'text-zinc-500 hover:text-zinc-300 hover:bg-[#1f1f1f]'}`}
                     >
                         구매 요청
@@ -417,10 +410,14 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
                                         {!isLocked && <p className="text-[10px] text-zinc-500 ml-1">010-0000-0000 형식으로 입력하세요.</p>}
                                     </div>
                                 </div>
-
+                                {!isFullActive && (
+                                    <p className="text-[10px] text-amber-500/80 ml-1 font-bold -mt-1">
+                                        * Test 모드 사용: 키 입력란에 'test' 입력 (모든 정보 입력 필수)
+                                    </p>
+                                )}
                                 {isTestMode && (
                                     <p className="text-[10px] text-blue-400 ml-1 font-bold -mt-1 animate-pulse">
-                                        * 현재 체험판 버전(기간제)을 사용 중입니다. 정식 키를 입력하여 전환하세요.
+                                        * 현재 TEST 모드 사용 중입니다. 정식 키를 입력하여 전환하세요.
                                     </p>
                                 )}
 

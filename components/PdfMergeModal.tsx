@@ -14,8 +14,6 @@ import { PdfPageGrid } from './pdf/PdfPageGrid';
 import { PdfProcessingOverlay } from './pdf/PdfProcessingOverlay';
 import { ExportConfirmModal } from './pdf/ExportConfirmModal';
 
-export type MergeTarget = 'reload' | 'send' | 'save';
-
 const pdfjs = (pdfjsLib as any).default || pdfjsLib;
 
 export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoad, initialTab }) => {
@@ -150,16 +148,8 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
         const fileItem = files.find((f: FileItem) => f.id === fileId);
         if (!fileItem) continue;
 
-        const electronAPI = (window as any).electronAPI;
         try {
-          let buffer: ArrayBuffer;
-          if (electronAPI && fileItem.path) {
-            const res = await electronAPI.readFileBuffer(fileItem.path);
-            if (res.success) buffer = res.buffer;
-            else buffer = await fileItem.file.arrayBuffer();
-          } else {
-            buffer = await fileItem.file.arrayBuffer();
-          }
+          const buffer = await fileItem.file.arrayBuffer();
           const pdf = await pdfjs.getDocument({ data: buffer }).promise;
           for (const item of items as VisualPageItem[]) {
             if (isAborted) break;
@@ -199,40 +189,10 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
       for (const file of inputFilesArray) {
         const fileId = Math.random().toString(36).substring(2, 9);
         try {
-          const electronAPI = (window as any).electronAPI;
-          let workingBuffer: ArrayBuffer;
-          let workingPath = (file as any).path;
-
-          // [NEW] PDF 정규화 파이프라인 통합 (회전 메타데이터 중화)
-          if (electronAPI && workingPath) {
-            setStatusMessage(`파일 분석 중: ${file.name}`);
-            const checkRes = await electronAPI.checkPdf(workingPath);
-            if (checkRes.success && (checkRes.hasRotation || checkRes.needsRepair)) {
-              setStatusMessage(`메타데이터 정규화 중: ${file.name}`);
-              const normRes = await electronAPI.normalizePdfStandalone({ filePath: workingPath });
-              if (normRes.success && normRes.outputPath) {
-                workingPath = normRes.outputPath;
-                // [RE-SYNC] 정규화된 결과물을 다시 스캔하여 메타데이터 정보를 0으로 초기화
-                const reCheck = await electronAPI.checkPdf(workingPath);
-                if (reCheck.success) {
-                  console.log(`[Utility-Purge] Metadata cleaned for: ${file.name}`);
-                }
-              }
-            }
-            const readRes = await electronAPI.readFileBuffer(workingPath);
-            if (readRes.success) {
-              workingBuffer = readRes.buffer;
-            } else {
-              workingBuffer = await file.arrayBuffer();
-            }
-          } else {
-            workingBuffer = await file.arrayBuffer();
-          }
-
-          const pdf = await PDFDocument.load(workingBuffer, { ignoreEncryption: true });
+          const buffer = await file.arrayBuffer();
+          const pdf = await PDFDocument.load(buffer, { ignoreEncryption: true });
           const pageCount = pdf.getPageCount();
-          // [STRICT] 정규화된 경로는 이미 0도이므로 rotation: 0으로 강제 설정
-          newFiles.push({ file, id: fileId, pageCount, rotation: 0, path: workingPath });
+          newFiles.push({ file, id: fileId, pageCount, rotation: 0 });
           for (let j = 0; j < pageCount; j++) {
             newVisualItems.push({
               id: `${fileId}-${j}-${Math.random().toString(36).substring(2, 5)}`,
@@ -336,17 +296,16 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
     setSelectedIndices(new Set());
   };
 
-  const handleMerge = async (target: MergeTarget = 'reload', nextPagesSource?: VisualPageItem[]) => {
+  const handleMerge = async (shouldLoad: boolean, nextPagesSource?: VisualPageItem[]) => {
     if (files.length === 0) return;
     
-    // [MOD] 작업 내역이 없더라도 파일이 여러개거나 빈페이지가 있다면 '병합'으로 간주하여 허용
-    const isMergeAction = files.length > 1 || visualPages.some(p => p.type === 'blank');
-    if (target !== 'reload' && undoStack.length === 0 && !isMergeAction) {
-      alert("작업 내역이 없습니다.\n편집 작업이 필요 없는 경우, 메인 화면에서 직접 원본 파일을 불러와 사용해 주세요.");
+    // [ADD] 작업 내역이 없는 상태에서 전송/저장 시도 시 안내 (사용자 혼선 방지)
+    if (!shouldLoad && undoStack.length === 0) {
+      alert("작업 내역이 없습니다.\n편집 작업이 필요 없는 경우, 임포즈 화면에서 직접 원본 파일을 불러와 사용해 주세요.");
       return;
     }
 
-    if (target === 'reload') pushHistory();
+    if (shouldLoad) pushHistory();
     const targetPages = nextPagesSource || visualPages;
     setIsProcessing(true); setStatusMessage('PDF 처리 중...'); setProgress(10);
 
@@ -358,40 +317,30 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
 
     try {
       const electronAPI = (window as any).electronAPI;
-      const processSequence = targetPages.filter(p => !p.isDeleted).map(p => {
-        const f = files.find(f => f.id === p.fileId);
-        return {
-          type: p.type,
-          path: f ? (f.path || (f.file as any).path) : undefined,
-          pageIndex: p.originalPageIndex, rotation: p.rotation, split: p.split
-        };
-      });
+      const processSequence = targetPages.filter(p => !p.isDeleted).map(p => ({
+        type: p.type,
+        path: p.fileId ? (files.find(f => f.id === p.fileId)?.file as any).path : undefined,
+        pageIndex: p.originalPageIndex, rotation: p.rotation, split: p.split
+      }));
 
       if (electronAPI) {
         electronAPI.onMergeProgress((data: any) => { setStatusMessage(data.status); setProgress(data.progress); });
-        
         let targetPath = undefined;
-        let shouldOpenFolder = false;
-
-        // [LOGIC] 저장 경로 결정
-        if (target === 'save' && files[0] && (files[0].file as any).path) {
+        if (!shouldLoad && files[0] && (files[0].file as any).path) {
           const fullPath = (files[0].file as any).path;
           const dir = fullPath.substring(0, fullPath.lastIndexOf('\\') + 1 || fullPath.lastIndexOf('/') + 1);
           targetPath = dir + outputName;
-          shouldOpenFolder = true;
         }
 
         const result = await electronAPI.mergePdfsNative({
-          sequence: processSequence, 
-          targetPath, 
-          openFolder: shouldOpenFolder,
+          sequence: processSequence, targetPath, openFolder: false, // [MOD] 전송 시 폴더 열림 방지 (Silent Save)
           centerBleed, targetWidth, targetHeight, isAutoScale, 
           marginTop: margins.top, marginBottom: margins.bottom, 
           marginLeft: margins.left, marginRight: margins.right
         });
         if (!result.success) throw new Error(result.error);
 
-        if (target === 'reload') {
+        if (shouldLoad) {
           const res = await electronAPI.readFileBuffer(result.path);
           if (!res.success) throw new Error("File read failed.");
           const buffer = res.buffer;
@@ -401,7 +350,7 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
           const newFileObj = new File([buffer], outputName, { type: 'application/pdf' });
           Object.defineProperty(newFileObj, 'path', { value: result.path });
 
-          setFiles([{ file: newFileObj, id: fileId, pageCount, rotation: 0, path: result.path }]);
+          setFiles([{ file: newFileObj, id: fileId, pageCount, rotation: 0 }]);
           setVisualPages(Array.from({ length: pageCount }, (_, j) => ({
             id: `${fileId}-${j}-${Math.random().toString(36).substring(2, 5)}`,
             type: 'page', fileId: fileId, originalPageIndex: j, rotation: 0, split: 'none', isDeleted: false, fileName: outputName
@@ -409,24 +358,16 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
           setSelectedIndices(new Set()); setUndoStack([]); setTargetWidth(0); setTargetHeight(0); 
           setMargins({ top: 0, bottom: 0, left: 0, right: 0 });
           setProgress(100); setTimeout(() => { setIsProcessing(false); setStatusMessage(''); }, 500);
-        } else if (target === 'send') {
-          // [SEND] 임포즈 전송: 모달 닫기 및 메인 파일 로드
+        } else {
+          // [PATCH] 임포즈 전송 시 실제 버퍼를 읽어서 전달 (저장하지 않아도 정상 로딩되도록 보장)
           const res = await electronAPI.readFileBuffer(result.path);
           if (res.success) {
             const finalFile = new File([res.buffer], outputName, { type: 'application/pdf' });
             Object.defineProperty(finalFile, 'path', { value: result.path });
-            onFileLoad(finalFile, false, undefined, result.path);
+            onFileLoad(finalFile, false);
           }
           setIsProcessing(false); setProgress(0); setStatusMessage('');
           onClose();
-        } else if (target === 'save') {
-           // [SAVE] 파일만 저장: 모달 유지, 처리만 완료
-           setProgress(100);
-           setTimeout(() => { 
-             setIsProcessing(false); 
-             setStatusMessage('저장이 완료되었습니다.'); 
-             setTimeout(() => setStatusMessage(''), 2000);
-           }, 800);
         }
       }
     } catch (error: any) {
@@ -438,7 +379,7 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
     if (selectedIndices.size === 0) return;
     const nextPages = visualPages.map((p: VisualPageItem, i: number) => selectedIndices.has(i) ? { ...p, split: splitMode, centerBleed: centerBleed } : p);
     setVisualPages(nextPages); setSelectedIndices(new Set());
-    await handleMerge('reload', nextPages);
+    await handleMerge(true, nextPages);
   };
 
   const handleBatchExecution = async () => {
@@ -463,7 +404,7 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
     else nextPages = visualPages.filter((_: VisualPageItem, i: number) => !indicesToProcess.has(i));
 
     setVisualPages(nextPages); setSelectedIndices(new Set());
-    await handleMerge('reload', nextPages);
+    await handleMerge(true, nextPages);
   };
 
   const handleInsertBlank = () => {
@@ -528,14 +469,9 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
       const uniqueFileIds = new Set(Array.from(indices).map(idx => visualPages[idx].fileId).filter(id => !!id));
       for (const fId of Array.from(uniqueFileIds)) {
         const fileItem = files.find(f => f.id === fId);
-        if (fileItem && electronAPI) {
-          const res = await electronAPI.readFileBuffer(fileItem.path || (fileItem.file as any).path);
-          if (res.success) {
-            fileDocs[fId!] = await PDFDocument.load(res.buffer, { ignoreEncryption: true });
-          } else {
-            const arrayBuffer = await fileItem.file.arrayBuffer();
-            fileDocs[fId!] = await PDFDocument.load(arrayBuffer, { ignoreEncryption: true });
-          }
+        if (fileItem) {
+          const arrayBuffer = await fileItem.file.arrayBuffer();
+          fileDocs[fId!] = await PDFDocument.load(arrayBuffer);
         }
       }
       for (const idx of Array.from(indices).sort((a, b) => a - b)) {
@@ -570,7 +506,7 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
         <div className="flex-1 flex overflow-hidden">
           <PdfUtilitySidebar 
             files={files} fileInputRef={fileInputRef} openAccordion={openAccordion} setOpenAccordion={setOpenAccordion} activeTab={activeTab} setActiveTab={setActiveTab}
-            mode={mode} setMode={setMode} handleApplyMergeMode={handleApplyMergeMode} handleMerge={(t) => { handleMerge(t); }} splitMode={splitMode} setSplitMode={setSplitMode} centerBleed={centerBleed} setCenterBleed={setCenterBleed}
+            mode={mode} setMode={setMode} handleApplyMergeMode={handleApplyMergeMode} handleMerge={handleMerge} splitMode={splitMode} setSplitMode={setSplitMode} centerBleed={centerBleed} setCenterBleed={setCenterBleed}
             handleSplitExecution={handleSplitExecution} selectedIndices={selectedIndices} pushHistory={pushHistory} setVisualPages={setVisualPages} setSelectedIndices={setSelectedIndices}
             batchMode={batchMode} setBatchMode={setBatchMode} extractRange={extractRange} setExtractRange={setExtractRange} deleteRange={deleteRange} setDeleteRange={setDeleteRange}
             handleBatchExecution={batchMode === 'extract' ? () => {

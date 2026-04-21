@@ -22,30 +22,36 @@ interface ScalingParams {
 export const calculateContentScale = (params: ScalingParams): number => {
     const { settings, pageWidth, pageHeight, slotWidth, slotHeight, isMixedOrientation } = params;
 
-    // [STRONG GUARD] 가로 문서 자동 회전이 켜져 있으면 절대로 축소하지 않음 (강제 100% 유지)
-    if (settings.enableAutoRotate) {
-        return 1.0;
-    }
-
     // 1. 사용자가 직접 스케일을 정의한 경우 해당 값 우선 적용
     if (settings.isContentScaleUserDefined) {
-        // 이미 외부에서 계산되어 넘어왔거나 정의된 스케일을 사용하므로 여기서는 1.0을 기본으로 반환하거나 
-        // 외부 로직에서 처리하도록 합니다. (현재 구조상 외부에서 정의되면 이 함수를 거치기 전 처리됨)
         return 1.0; 
     }
 
-    const isAutoRotateOff = !settings.enableAutoRotate;
-    const isWiderThanSlot = pageWidth > (slotWidth + 0.1);
+    // [STRICT] 가로 문서는 항상 세로 판형(Swapped)을 기준으로 조판되므로 1.0 배율을 강제하여 축소를 방지합니다. (Golden State)
+    const isPageLandscape = pageWidth > (pageHeight + 0.1);
+    if (isPageLandscape) {
+        return 1.0;
+    }
 
-    // [CORE] 자동 축소 트리거 조건 확인
-    // 가로 문서 자동 회전이 꺼져 있을 때, 가로 문서가 세로 슬롯보다 크면 자동으로 맞춰 넣기(Fit) 수행
-    const shouldTriggerAutoShrink = isAutoRotateOff && isWiderThanSlot;
+    // 2. [CORE] 자동 축소 트리거 조건 확인
+    const isPerfectBinding = settings.mode === ImpositionMode.PerfectBinding;
+    const isSaddleStitch = settings.mode === ImpositionMode.SaddleStitch;
+    const isTwoPage = settings.twoPageLayoutMode;
+    const isAutoRotateOff = !settings.enableAutoRotate;
+
+    // [SAFETY] 무선제본/중철 책자 모드가 아니거나 마주보기가 꺼져 있으면 절대 자동 축소하지 않음 (100% 원본 유지)
+    if ((!isPerfectBinding && !isSaddleStitch) || !isTwoPage) {
+        return 1.0;
+    }
+
+    const shouldTriggerAutoShrink = isMixedOrientation && isAutoRotateOff && isPerfectBinding && isTwoPage;
 
     if (shouldTriggerAutoShrink) {
+        // [SAFETY] 분모가 0이 되는 것을 방지
         const safePW = Math.max(0.1, pageWidth);
         const safePH = Math.max(0.1, pageHeight);
 
-        // [Behavior] 가로 문서를 세로 문서 폭에 맞춰 축소 (비율 유지)
+        // [Behavior] 가로 문서를 세로 문서 폭에 맞춰 축소
         const scaleW = slotWidth / safePW;
         const scaleH = slotHeight / safePH;
         
@@ -53,6 +59,6 @@ export const calculateContentScale = (params: ScalingParams): number => {
         return Number.isFinite(finalScale) ? finalScale : 1.0;
     }
 
-    // 3. 조건이 맞지 않거나 자동 회전이 켜져 있으면 100% 크기(1.0) 유지
+    // 3. 조건이 맞지 않으면 100% 크기(1.0) 유지 (넘치면 잘림)
     return 1.0;
 };
