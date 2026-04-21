@@ -56,14 +56,10 @@ export const calculate2pLayout = (
     const isEvenSheet = currentSheet % 2 === 0;
     const gapVal = twoPageGap || 0; 
 
-    // [LOGIC] 좌우 이동 (X축)
-    let effectiveXOffset = 0;
-    if (mode === ImpositionMode.SaddleStitch) {
-        const isLeftColumn = columnIndex % 2 === 0;
-        effectiveXOffset = isLeftColumn ? hOffset : -hOffset;
-    } else {
-        effectiveXOffset = isEvenSheet ? -hOffset : hOffset;
-    }
+    // [CLEANUP] 특수 기능(2P)은 조판 모드(SaddleStitch 등)에 의존하지 않고 독립적으로 작동해야 합니다.
+    // 조판 엔진(layout.ts)이 이미 슬롯의 위치(trimBox)를 제본 여백에 맞춰 계산해 주므로, 2P는 그 안에서만 움직입니다.
+    const effectiveXOffset = hOffset;
+
 
     // [ENTITY-MODEL] 180도 회전(마주보기) 시 슬라이드 위치를 물리적으로 Swap
     // 사용자님의 지침에 따라 2P를 단일 블록으로 취급하여, 위아래 자리를 교체합니다.

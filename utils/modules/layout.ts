@@ -304,35 +304,22 @@ export const getSlotGeometry = (
         height: bboxHeight
     };
 
-    // 3. Imposition Rotation Logic (Professional Mirroring - Sequential)
+    // 3. Imposition Rotation Logic (Standard Mirroring)
     // Rule: Mirroring only applies to Perfect Binding and Cut & Stack.
-    // Front(Odd): Left(#1) flips 180. Back(Even): Right(#2) flips 180.
-    const isStrictMirror = (mode === ImpositionMode.PerfectBinding || mode === ImpositionMode.CutAndStack || mode === ImpositionMode.SaddleStitch);
+    const isStrictMirror = (mode === ImpositionMode.PerfectBinding || mode === ImpositionMode.CutAndStack);
     
-    // [REFINED] Mirroring Flip: Only applies when rotatePage1 (제본 회전) is enabled.
-    let targetRotCol = isBackSide ? (c % 2 !== 0) : (c % 2 === 0);
-    let isRotated = rotatePage1 && isStrictMirror && targetRotCol;
-
-    // Special: Step & Repeat and N-Up backside full rotation (if enabled)
-    if ((mode === ImpositionMode.StepAndRepeat || mode === ImpositionMode.NUp) && stepAndRepeatRotateBackside && isBackSide) isRotated = true;
+    // [FIX] 중철(SaddleStitch) 모드는 절대 자동 회전하지 않도록 고정합니다.
+    let isRotated = rotatePage1 && isStrictMirror && (isBackSide ? (c % 2 !== 0) : (c % 2 === 0));
+    if (mode === ImpositionMode.SaddleStitch) isRotated = false;
 
     // 4. Marks & Center Marks
-    const markLen = 3; // [FIXED] Default length used in rendering
-    const threshold = cropMarkOffset + markLen + 0.5;
-
-    const cropMarkContext = { 
-        rows, cols, mode, fullBleedMode,
-        cropMarkOffset, markLen,
-        neighbors: finalNeighbors
-    };
+    const cropMarkContext = { rows, cols, mode, fullBleedMode, cropMarkOffset, markLen: 3, neighbors: finalNeighbors };
     const cropMarkFlags = calculateCropMarkFlags(r, c, cropMarkContext, isShiftMode);
 
     let centerMarkX: number | null = null;
+    const threshold = cropMarkOffset + 3 + 0.5;
     const effectiveGap = (bindingGutter || 0) + (isShiftMode ? (settings.shiftModeGap ?? 4) : 0);
-    // [MOD] 중앙 수직선(centerMarkX) 또한 간격이 임계값(Threshold)보다 넓을 때만 표시하여 인쇄 영역 침범 방지
-    const shouldAddCenterMark = ((isSpreadMode && isEvenCol && c < cols - 1) || (mode === ImpositionMode.CutAndStack && c < cols - 1)) && (!isShiftMode || effectiveGap < 0.1) && (effectiveGap > threshold);
-    
-    if (shouldAddCenterMark) {
+    if (((isSpreadMode && isEvenCol && c < cols - 1) || (mode === ImpositionMode.CutAndStack && c < cols - 1)) && (!isShiftMode || effectiveGap < 0.1) && (effectiveGap > threshold)) {
         const gap = calcSlotTrim(r, c + 1).x - (trimBox.x + trimBox.width);
         centerMarkX = (trimBox.x + trimBox.width) + (gap / 2);
     }
@@ -341,73 +328,26 @@ export const getSlotGeometry = (
     const nVal = pageInfo?.numberingValue;
     const offsetSheet = pageInfo?.offsetSheet || settings.currentSheet;
 
-    // 3.5. [NEW] Unified Rotation Calculation (Zero-Metadata)
+    // 5. Rotation Calculation
     const rotationResult = calculateFinalRotation({
-        settings,
-        pageNumber: pNum || null,
-        currentSheet: offsetSheet,
-        colIndex: c,
-        isBackSide,
-        pageWidth: pageSize.width,
-        pageHeight: pageSize.height,
-        slotWidth: trimWidth,
-        slotHeight: trimHeight,
-        isRotatedByMode: isRotated,
-        isExported: (settings as any).isExported, // 플래그 전달
+        settings, pageNumber: pNum || null, currentSheet: offsetSheet, colIndex: c, isBackSide,
+        pageWidth: pageSize.width, pageHeight: pageSize.height, slotWidth: trimWidth, slotHeight: trimHeight,
+        isRotatedByMode: isRotated, isExported: (settings as any).isExported
     });
 
     const finalAngle = rotationResult.angle;
-
-    // 5. [NEW] Unified Stamp calculation (Page Numbering & Serial Numbering)
     const stampItems: SlotLayout['stampItems'] = [];
 
-    // Local Helper: Rotate stamp coordinates relative to content angle (90/180/270)
+    // Local Helper: Rotate stamp coordinates relative to content angle
     const transformStamp = (dx: number, dy: number, baseRot: number) => {
-        let nx = dx, ny = dy, nr = baseRot;
-        if (finalAngle === 90) { nx = -dy; ny = dx; nr += 90; }
-        else if (finalAngle === 180) { nx = -dx; ny = -dy; nr += 180; }
-        else if (finalAngle === 270) { nx = dy; ny = -dx; nr += 270; }
-        return { dx: nx, dy: ny, rotation: nr % 360 };
+        let nx = dx, ny = dy;
+        if (finalAngle === 90) { nx = -dy; ny = dx; }
+        else if (finalAngle === 180) { nx = -dx; ny = -dy; }
+        else if (finalAngle === 270) { nx = dy; ny = -dx; }
+        return { dx: nx, dy: ny, rotation: (baseRot + finalAngle) % 360 };
     };
 
-    // Page Numbering (Folios)
-    if (settings.pageNumbering.enabled && pNum) {
-        const { pageNumbering } = settings;
-        const excludedPages = parsePageRange(pageNumbering.excludePages);
-        if (!excludedPages.has(pNum)) {
-            const logicalIndex = (mode === ImpositionMode.StepAndRepeat ? offsetSheet : pNum);
-            if (logicalIndex >= (pageNumbering.startAtPage || 1)) {
-                const dispNum = (logicalIndex - (pageNumbering.startAtPage || 1)) + (pageNumbering.pageStartingNumber || 1);
-                const formatToUse = (dispNum % 2 === 0 && pageNumbering.formatEven) ? pageNumbering.formatEven : pageNumbering.format;
-                const txt = formatToUse.replace(/{page}/g, String(dispNum)).replace(/{total}/g, String(settings.sourcePageCount));
-                
-                const pos = pageNumbering.position;
-                let rx = 0; // Relative to center
-                let ry = pos.includes('top') ? (pageNumbering.offsetY - trimHeight / 2) : (trimHeight / 2 - pageNumbering.offsetY);
-                let align: 'start' | 'middle' | 'end' = 'middle';
-                
-                const isRight = pNum % 2 !== 0;
-                if (pos.includes('outside')) {
-                    rx = isRight ? (trimWidth / 2 - pageNumbering.offsetX) : (-trimWidth / 2 + pageNumbering.offsetX);
-                    align = isRight ? 'end' : 'start';
-                } else if (pos.includes('inside')) {
-                    rx = isRight ? (-trimWidth / 2 + pageNumbering.offsetX) : (trimWidth / 2 - pageNumbering.offsetX);
-                    align = isRight ? 'start' : 'end';
-                }
-
-                const transformed = transformStamp(rx, ry, 0);
-                stampItems.push({
-                    text: txt, dx: Number(transformed.dx.toFixed(4)), dy: Number(transformed.dy.toFixed(4)), 
-                    fontSize: pageNumbering.fontSize, fontFamily: pageNumbering.fontFamily,
-                    color: pageNumbering.color, bold: pageNumbering.bold, align,
-                    rotation: transformed.rotation, isSheetFixed: false,
-                    type: 'pageNumbering'
-                } as any);
-            }
-        }
-    }
-
-    // Serial Numbering (Step & Repeat)
+    // Serial Numbering (Step & Repeat Only)
     if (mode === ImpositionMode.StepAndRepeat && nVal !== null && settings.numbering.enabled) {
         const { numbering } = settings;
         const nStr = (numbering.prefix || '') + String(nVal).padStart(numbering.digits, '0') + (numbering.suffix || '');
@@ -422,25 +362,97 @@ export const getSlotGeometry = (
                     fontSize: p.fontSize || numbering.fontSize, fontFamily: numbering.fontFamily,
                     color: colorStr, bold: numbering.bold,
                     align: p.align === 'L' ? 'start' : (p.align === 'R' ? 'end' : 'middle'),
-                    rotation: transformed.rotation, 
-                    isSheetFixed: false,
-                    fontScale: numbering.fontScale || 100,
-                    posIdx: pIdx,
-                    type: 'numbering'
+                    rotation: transformed.rotation, isSheetFixed: false, fontScale: numbering.fontScale || 100,
+                    posIdx: pIdx, type: 'numbering'
                 } as any);
             }
         });
+    }
+
+    // [NEW] Page Numbering (Universal - All Modes)
+    if (settings.pageNumbering?.enabled && pNum) {
+        const pn = settings.pageNumbering;
+        const totalP = settings.sourcePageCount;
+        
+        // 1. 제외 페이지 확인
+        const excluded = parsePageRange(pn.excludePages || '');
+        const isExcluded = excluded.has(pNum);
+
+        if (!isExcluded && pNum >= pn.startAtPage) {
+            const displayPageNum = (pNum - pn.startAtPage) + pn.pageStartingNumber;
+            const isEven = displayPageNum % 2 === 0;
+            const rawFormat = (isEven && pn.formatEven) ? pn.formatEven : pn.format;
+            const text = rawFormat.replace('{page}', String(displayPageNum)).replace('{total}', String(totalP));
+            
+            // 2. 위치(Anchor)에 따른 좌표 및 정렬 계산
+            const pos = pn.position || 'bottom-center';
+            let lx = 0, ly = 0, align: 'start' | 'middle' | 'end' = 'middle';
+            let baseRot = 0;
+
+            const ptToMm = 25.4 / 72;
+            const fsImm = pn.fontSize * ptToMm;
+            const ox = pn.offsetX || 0;
+            const oy = pn.offsetY || 0;
+
+            // Y-Anchor
+            if (pos.includes('top')) {
+                ly = -(trimHeight / 2) + oy + (fsImm / 2);
+            } else {
+                ly = (trimHeight / 2) - oy - (fsImm / 2);
+            }
+
+            // X-Anchor & Align
+            const isRightSide = (pNum % 2 !== 0); // 홀수/오른쪽 기준 (단면일 때도 적용)
+            if (pos.includes('outside')) {
+                if (isRightSide) {
+                    lx = (trimWidth / 2) - ox;
+                    align = 'end';
+                } else {
+                    lx = -(trimWidth / 2) + ox;
+                    align = 'start';
+                }
+            } else if (pos.includes('inside')) {
+                if (isRightSide) {
+                    lx = -(trimWidth / 2) + ox;
+                    align = 'start';
+                } else {
+                    lx = (trimWidth / 2) - ox;
+                    align = 'end';
+                }
+            } else {
+                lx = 0;
+                align = 'middle';
+            }
+
+            const transformed = transformStamp(lx, ly, baseRot);
+            
+            let colorStr = '#000000';
+            if (pn.color === 'white') colorStr = '#ffffff';
+            else if (pn.color === 'gray') colorStr = '#71717a';
+
+            stampItems.push({
+                text,
+                dx: Number(transformed.dx.toFixed(4)),
+                dy: Number(transformed.dy.toFixed(4)),
+                fontSize: pn.fontSize,
+                fontFamily: pn.fontFamily,
+                color: colorStr,
+                bold: pn.bold,
+                align,
+                rotation: transformed.rotation,
+                isSheetFixed: false,
+                type: 'pageNumbering'
+            });
+        }
     }
 
     return { 
         gridBox, trimBox, bleedClipBox, contentBox, cropMarkFlags, 
         distLeft, distRight, distTop, distBottom,
         isRotated: rotationResult.isAutoRotated || isRotated, 
-        rotation: rotationResult.angle,
-        layoutRotation: rotationResult.layoutRotation,
-        centerMarkX, 
-        originalSize: pageSize, scaleX: sX, scaleY: sY, stampItems,
-        isAutoRotated: rotationResult.isAutoRotated,
-        twoPageLayout: undefined
+        rotation: rotationResult.angle, layoutRotation: rotationResult.layoutRotation,
+        centerMarkX, originalSize: pageSize, scaleX: sX, scaleY: sY, stampItems,
+        isAutoRotated: rotationResult.isAutoRotated, twoPageLayout: undefined
     };
 };
+

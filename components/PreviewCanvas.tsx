@@ -316,9 +316,11 @@ const wheelTimeoutRef = useRef<number | null>(null);
                 }
             }
 
-            let badgeLayer = '';
+            const pageInstanceMap = new Map<number, number>();
+            let badgeLayer = ``;
             slots.forEach((slot, idx) => {
                 const { trimBox, bleedClipBox, contentBox, pageNumber, twoPageLayout, virtualPageNumber } = slot;
+
                 const clipId = `c-${idx}`;
                 s += `<clipPath id="${clipId}"><rect x="${bleedClipBox.x}" y="${bleedClipBox.y}" width="${bleedClipBox.width}" height="${bleedClipBox.height}" /></clipPath>`;
 
@@ -344,7 +346,8 @@ const wheelTimeoutRef = useRef<number | null>(null);
                             s += `<clipPath id="${slideClipId}"><rect x="${clipBox?.x || box.x}" y="${clipBox?.y || box.y}" width="${clipBox?.width || box.width}" height="${clipBox?.height || box.height}" /></clipPath>`;
                             s += `<g clip-path="url(#${slideClipId})">`;
                             const slideRot = (finalRotation !== 0 && twoPageLayout) ? `transform="rotate(${finalRotation}, ${box.x + box.width / 2}, ${box.y + box.height / 2})"` : '';
-                            if (imgUrl) s += `<image class="preview-img" preserveAspectRatio="none" href="${imgUrl}" x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" ${slideRot} />`;
+                            if (imgUrl) s += `<image class="preview-img" preserveAspectRatio="none" href="${imgUrl}" x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" ${slideRot} style="image-rendering: -webkit-optimize-contrast; image-rendering: high-quality;" />`;
+
                             else {
                                 s += `<rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" fill="#18181b" opacity="0.6" ${slideRot} />`;
                                 if (hasFile) s += `<circle cx="${box.x + box.width / 2}" cy="${box.y + box.height / 2}" r="3" fill="#3b82f6" class="animate-pulse"/>`;
@@ -380,157 +383,125 @@ const wheelTimeoutRef = useRef<number | null>(null);
                     s += `<rect x="${trimBox.x}" y="${trimBox.y}" width="${trimBox.width}" height="${trimBox.height}" fill="#e5e7eb" shape-rendering="crispEdges" />`;
                 }
 
-                s += `</g>`; // End groupTransform (Content rotation)
-                
-                // Numbering (stampItems): Rotate by LAYOUT rotation only
+                s += `</g>`;
+                s += `</g>`;
+
+                // [FIXED] Stability-First Unified Rendering:
+                // 1. 모든 스탬프(페이지 번호, 일련번호)를 클리핑 영역 외부에서 렌더링하여 가시성을 확보합니다.
+                // 2. layout.ts의 stampItems 데이터를 1:1로 활용하여 위치와 각도를 정확히 맞춥니다.
+                const renderedStamps = new Set<string>();
                 if (slot.stampItems) {
                     const ptToMm = 25.4 / 72;
-                    slot.stampItems.filter(st => !st.isSheetFixed).forEach(st => {
-                        const { text, dx, dy, fontSize, fontFamily, color, bold, align, rotation, fontScale } = st;
-                        const fs = fontSize * ptToMm, fScale = (fontScale || 100) / 100;
-                        let fill = color;
-                        if (color.startsWith('cmyk')) {
-                            const m = color.match(/cmyk\((\d+),(\d+),(\d+),(\d+)\)/);
-                            if (m) {
-                                const [cv, mv, yv, kv] = m.slice(1).map(Number);
-                                fill = `rgb(${Math.round(255 * (1 - cv / 100) * (1 - kv / 100))},${Math.round(255 * (1 - mv / 100) * (1 - kv / 100))},${Math.round(255 * (1 - yv / 100) * (1 - kv / 100))})`;
-                            }
-                        }
-                        // Absolute positioning relative to slot center, then apply layoutRotation
-                        const gTrans = `transform="rotate(${slot.layoutRotation}, ${slotCenterX}, ${slotCenterY}) translate(${slotCenterX + dx}, ${slotCenterY + dy}) rotate(${rotation}) scale(${fScale}, 1)"`;
+                    slot.stampItems.forEach(st => {
+                        const { text, dx, dy, fontSize, fontFamily, color, bold, align, rotation, type, fontScale, posIdx } = st;
+                        const fs = fontSize * ptToMm;
+                        const fScale = (fontScale || 100) / 100;
                         
-                        // [DRAG-AND-DROP] Interaction handlers for serial numbering
-                        const isDraggable = st.type === 'numbering' && st.posIdx !== undefined;
+                        let fColor = color;
+                        if (color === 'black' || color.startsWith('cmyk')) {
+                            if (color.startsWith('cmyk')) {
+                                const m = color.match(/cmyk\((\d+),(\d+),(\d+),(\d+)\)/);
+                                if (m) {
+                                    const [cv, mv, yv, kv] = m.slice(1).map(Number);
+                                    fColor = `rgb(${Math.round(255 * (1 - cv / 100) * (1 - kv / 100))},${Math.round(255 * (1 - mv / 100) * (1 - kv / 100))},${Math.round(255 * (1 - yv / 100) * (1 - kv / 100))})`;
+                                }
+                            } else fColor = '#000000';
+                        } else if (color === 'white') fColor = '#ffffff'; 
+                        else if (color === 'gray') fColor = '#71717a';
+
+                        const isPageNum = type === 'pageNumbering';
+                        if (isPageNum) renderedStamps.add('pageNumbering');
+
+                        const strokeAttr = isPageNum ? 'stroke="#000" stroke-width="0.3"' : '';
+                        const fillAttr = isPageNum ? '#fff' : fColor;
+
+                        const isDraggable = type === 'numbering' && posIdx !== undefined;
                         const dragAttrs = isDraggable ? `
                             onmousedown="window.dispatchEvent(new CustomEvent('stamp-drag-start', { detail: { 
-                                posIdx: ${st.posIdx}, dx: ${st.dx}, dy: ${st.dy}, 
+                                posIdx: ${posIdx}, dx: ${dx}, dy: ${dy}, 
                                 slotCenterX: ${slotCenterX}, slotCenterY: ${slotCenterY}, 
-                                layoutRotation: ${slot.layoutRotation},
+                                layoutRotation: ${slot.layoutRotation || 0},
                                 clientX: event.clientX, clientY: event.clientY 
                             } }))"
                             style="cursor: move;"
                         ` : '';
 
-                        s += `<g ${gTrans} ${dragAttrs}><text x="0" y="0" font-family="'${fontFamily}'" font-size="${fs.toFixed(6)}" fill="${fill}" font-weight="${bold ? 'bold' : 'normal'}" text-anchor="${align}" dominant-baseline="central" pointer-events="${isDraggable ? 'auto' : 'none'}">${text}</text></g>`;
+                        s += `<g transform="translate(${slotCenterX}, ${slotCenterY}) rotate(${slot.layoutRotation || 0}) translate(${dx}, ${dy}) rotate(${rotation}) scale(${fScale}, 1)" ${dragAttrs}>
+                                <text x="0" y="0" font-family="'${fontFamily}'" font-size="${fs.toFixed(6)}" 
+                                      fill="${fillAttr}" ${strokeAttr} font-weight="${bold ? 'bold' : 'normal'}" 
+                                      text-anchor="${align}" dominant-baseline="central" pointer-events="${isDraggable ? 'auto' : 'none'}">${text}</text>
+                              </g>`;
                     });
                 }
-                s += `</g>`; // End clipPath
 
-                // Collect Badges/Labels for Top Layer Rendering (Z-index Top)
-                // 1. Geometry Helpers: Mapping points to visual (rotated) sheet coordinates
-                const slotRot = (slot.rotation || 0) % 360;
-                const slotRad = (slotRot * Math.PI) / 180;
-                
-                // Maps a point (px, py) relative to the sheet, rotating it around the current slot's center
-                const getVisualPoint = (px: number, py: number) => {
-                    const ox = px - slotCenterX;
-                    const oy = py - slotCenterY;
-                    return {
-                        x: slotCenterX + ox * Math.cos(slotRad) - oy * Math.sin(slotRad),
-                        y: slotCenterY + ox * Math.sin(slotRad) + oy * Math.cos(slotRad)
-                    };
+
+
+
+
+
+                const pNumForLabel = pageNumber || virtualPageNumber;
+                let finalLabelYOffset = 0;
+
+                const renderStatusBadges = (box: any, pNum: number, isAuto: boolean, topOffset: number = 0) => {
+                    const bW = 27, bH = 7.5, bPadding = 1.5;
+                    let finalAuto = isAuto;
+                    if (settings.enableAutoRotate && pNum) {
+                        const pW = pageDimensions?.[pNum]?.width || settings.contentScaleX || 210;
+                        const pH = pageDimensions?.[pNum]?.height || settings.contentScaleY || 297;
+                        if ((pW > (pH + 0.1)) !== (settings.trimWidth > (settings.trimHeight + 0.1))) finalAuto = true;
+                    }
+
+                    const badgeConfigs = [];
+                    if (rasterizedPages.includes(pNum)) badgeConfigs.push({ text: "이미지변환", color: "#f59e0b", textColor: "#000" });
+                    if (finalAuto) badgeConfigs.push({ text: "자동회전", color: "#2563eb", textColor: "#fff" });
+                    if (badgeConfigs.length === 0) return "";
+
+                    const isFlipped = slot.layoutRotation === 180;
+                    const bx = isFlipped ? (box.x + box.width - bW - bPadding) : (box.x + bPadding);
+                    const by = isFlipped ? (box.y + box.height - bH - bPadding - topOffset) : (box.y + bPadding + topOffset);
+                    
+                    let res = "";
+                    badgeConfigs.forEach((b, i) => {
+                        const rx = bx, ry = isFlipped ? (by - (i * (bH + 1.2))) : (by + (i * (bH + 1.2)));
+                        res += `<rect x="${rx}" y="${ry}" width="${bW}" height="${bH}" rx="1" fill="${b.color}" stroke="${b.textColor === '#fff' ? '#fff' : '#000'}" stroke-width="0.3"/><text x="${rx + bW/2}" y="${ry + bH/2}" font-size="5.2" fill="${b.textColor}" text-anchor="middle" font-weight="700" dominant-baseline="central" ${b.text === "자동회전" ? 'style="letter-spacing: -0.1mm;"' : ''}>${b.text}</text>`;
+                    });
+                    return res;
                 };
 
-                // Helper: Render Status Badges (Conversion, Auto-Rotate) - Always Upright at Perceived Top-Left of Box
-                    const renderStatusBadges = (box: {x: number, y: number, width: number, height: number}, pNum: number, isAuto: boolean) => {
-                        const bW = 27, bH = 7.5, bPadding = 1.5;
-                        let finalAuto = isAuto;
-                        if (settings.enableAutoRotate && pNum) {
-                            const pW = pageDimensions?.[pNum]?.width || settings.contentScaleX || 210;
-                            const pH = pageDimensions?.[pNum]?.height || settings.contentScaleY || 297;
-                            if ((pW > (pH + 0.1)) !== (settings.trimWidth > (settings.trimHeight + 0.1))) finalAuto = true;
-                        }
+                // [NEW] Slot Identification Label (P11 (#1) format) - 고대비 솔리드 화이트 스타일
+                if (pNumForLabel) {
+                    const currentCount = pageInstanceMap.get(pNumForLabel) || 0;
+                    const repeatIdx = currentCount + 1;
+                    pageInstanceMap.set(pNumForLabel, repeatIdx);
 
-                        const badgeConfigs = [];
-                        if (rasterizedPages.includes(pNum)) badgeConfigs.push({ text: "이미지변환", color: "#f59e0b", textColor: "#000" });
-                        if (finalAuto) badgeConfigs.push({ text: "자동회전", color: "#2563eb", textColor: "#fff" });
-                        if (badgeConfigs.length === 0) return "";
+                    const labelText = `P${pNumForLabel} (#${repeatIdx})`;
+                    // [ADAPTIVE] 재단 사이즈에 비례하는 폰트 사이즈 (약 12%, 최소 4mm 제한)
+                    const labelFontSize = Math.max(4, Math.min(trimBox.width, trimBox.height) * 0.12);
+                    const labelRot = slot.layoutRotation || 0;
+                    finalLabelYOffset = labelFontSize + 1.5; // 배지 위치를 위해 오프셋 계산
 
-                        // [FIXED] Stability: Anchor badges to the slot/slide coordinate system.
-                        // For 180 deg (Professional Mirroring), anchor to Bottom-Right.
-                        // For 0/90/270 deg (Normal/Auto-Rotate), anchor to Top-Left for visibility stability.
-                        const isFlipped = slotRot === 180;
-                        const bx = isFlipped ? (box.x + box.width - bW - bPadding) : (box.x + bPadding);
-                        const by = isFlipped ? (box.y + box.height - bH - bPadding) : (box.y + bPadding);
-                        
-                        let res = "";
-                        badgeConfigs.forEach((b, i) => {
-                            const rx = bx, ry = isFlipped ? (by - (i * (bH + 1.2))) : (by + (i * (bH + 1.2)));
-                            res += `<rect x="${rx}" y="${ry}" width="${bW}" height="${bH}" rx="1" fill="${b.color}" stroke="${b.textColor === '#fff' ? '#fff' : '#000'}" stroke-width="0.3"/><text x="${rx + bW/2}" y="${ry + bH/2}" font-size="5.2" fill="${b.textColor}" text-anchor="middle" font-weight="700" dominant-baseline="central" ${b.text === "자동회전" ? 'style="letter-spacing: -0.1mm;"' : ''}>${b.text}</text>`;
-                        });
-                        return res;
-                    };
+                    // 슬롯 좌측 상단에 고대비 솔리드 흰색 글씨 배치 (검은색 외곽선 추가)
+                    s += `<g transform="translate(${slotCenterX.toFixed(3)}, ${slotCenterY.toFixed(3)}) rotate(${labelRot})">
+                            <text x="${(-trimBox.width/2 + 1.5).toFixed(3)}" y="${(-trimBox.height/2 + 1.5).toFixed(3)}" 
+                                  font-family="sans-serif" font-size="${labelFontSize.toFixed(2)}" font-weight="900"
+                                  fill="#fff" stroke="#000" stroke-width="0.3" opacity="0.9" dominant-baseline="hanging" pointer-events="none">${labelText}</text>
+                          </g>`;
 
-                // 2. Render All Indicators (Badges + Page Labels)
-                if (pageNumber || virtualPageNumber) {
-                    const numVal = (settings.mode === ImpositionMode.StepAndRepeat || settings.mode === ImpositionMode.PerfectBinding) ? (idx + 1) : null;
-                    const copyIndicator = numVal !== null ? ` (#${numVal})` : '';
-                    const labelTxt = pageNumber ? `P${pageNumber}${copyIndicator}` : `P${virtualPageNumber} (V)`;
-                    
-                    const labelSize = Math.min(trimBox.width, trimBox.height) * 0.15;
-                    const safePadding = 7; 
-
-                    // [REVISED] Truly Relative Logic:
-                    // 1. Labels follow the actual slot rotation (0, 90, 180, 270)
-                    // 2. Anchors are adjusted so the label stays near the 'reading' top-left of the rotated content.
-                    const is90 = slotRot === 90;
-                    const is180 = slotRot === 180;
-                    const is270 = slotRot === 270;
-                    
-                    let anchorX = trimBox.x + safePadding;
-                    let anchorY = trimBox.y + safePadding;
-                    if (is180) {
-                        anchorX = trimBox.x + trimBox.width - safePadding;
-                        anchorY = trimBox.y + trimBox.height - safePadding;
-                    } else if (is90) {
-                        anchorX = trimBox.x + trimBox.width - safePadding;
-                        anchorY = trimBox.y + safePadding;
-                    } else if (is270) {
-                        anchorX = trimBox.x + safePadding;
-                        anchorY = trimBox.y + trimBox.height - safePadding;
-                    }
-
+                    // 상태 배지 렌더링 (레이블 아래로 오프셋 적용)
                     if (twoPageLayout) {
-                        twoPageLayout.slides.forEach((slide, sIdx) => {
-                            const { sourcePage, box, isAutoRotated: slideAuto } = slide;
-                            badgeLayer += renderStatusBadges(box, sourcePage, !!slideAuto);
-                            
-                            const saX = is180 ? (box.x + box.width - safePadding*0.8) : 
-                                       (is90 ? (box.x + box.width - safePadding*0.8) : (box.x + safePadding*0.8));
-                            const saY = is180 ? (box.y + box.height - safePadding*0.8) : 
-                                       (is270 ? (box.y + box.height - safePadding*0.8) : (box.y + safePadding*0.8));
-                            
-                            const finalLabel = sIdx === 0 ? `P${sourcePage}${copyIndicator}` : `P${sourcePage}`;
-                            const gTrans = `transform="rotate(${slotRot}, ${saX}, ${saY})"`;
-                            badgeLayer += `<g ${gTrans}><text x="${saX}" y="${saY}" text-anchor="start" dominant-baseline="hanging" font-size="${Math.min(box.width, box.height) * 0.16}" fill="#fff" stroke="#000" stroke-width="0.3" font-weight="900" font-family="sans-serif" pointer-events="none">${finalLabel}</text></g>`;
+                        twoPageLayout.slides.forEach((slide: any) => {
+                            badgeLayer += renderStatusBadges(slide.box, slide.sourcePage, !!slide.isAutoRotated, finalLabelYOffset);
                         });
-                    } else if (pageNumber) {
-                        badgeLayer += renderStatusBadges(trimBox, pageNumber, !!slot.isAutoRotated);
-                        const gTrans = `transform="rotate(${slotRot}, ${anchorX}, ${anchorY})"`;
-                        badgeLayer += `<g ${gTrans}><text x="${anchorX}" y="${anchorY}" text-anchor="start" dominant-baseline="hanging" font-size="${labelSize}" fill="#fff" stroke="#000" stroke-width="0.3" font-weight="900" font-family="sans-serif" pointer-events="none">${labelTxt}</text></g>`;
                     } else {
-                        const gTrans = `transform="rotate(${slotRot}, ${anchorX}, ${anchorY})"`;
-                        badgeLayer += `<g ${gTrans}><text x="${anchorX}" y="${anchorY}" text-anchor="start" dominant-baseline="hanging" font-size="${labelSize}" fill="#fb7185" stroke="#fff" stroke-width="0.3" font-weight="900" font-family="sans-serif" pointer-events="none">P${virtualPageNumber}</text></g>`;
+                        badgeLayer += renderStatusBadges(trimBox, pNumForLabel, !!slot.isAutoRotated, finalLabelYOffset);
                     }
-
                 }
 
-                if (slot.stampItems) {
-                    const ptToMm = 25.4 / 72;
-                    slot.stampItems.filter(st => st.isSheetFixed).forEach(st => {
-                        const { text, dx, dy, fontSize, fontFamily, color, bold, align, rotation } = st;
-                        const fs = fontSize * ptToMm;
-                        let fColor = color;
-                        if (color === 'black') fColor = '#000000'; else if (color === 'white') fColor = '#ffffff'; else if (color === 'gray') fColor = '#71717a';
-                        s += `<g transform="translate(${slotCenterX + dx}, ${slotCenterY + dy}) rotate(${rotation})"><text x="0" y="0" font-family="'${fontFamily}'" font-size="${fs.toFixed(6)}" fill="${fColor}" font-weight="${bold ? 'bold' : 'normal'}" text-anchor="${align}" dominant-baseline="central" pointer-events="none">${text}</text></g>`;
-                    });
-                }
                 if (uiState.currentSheet === 1 && idx === 0 && twoPageLayout) {
-                    // [FIXED] 치수선은 내용물의 회전과 무관하게 항상 '정방향'으로 고정하여 표시합니다.
-                    // 더 이상 visualTrimBox를 계산하지 않고 원본 trimBox와 slides 데이터를 그대로 전달합니다.
                     s += getTwoPageDimensionGuideSvg(trimBox, twoPageLayout.slides);
                 }
             });
+
 
             // 4. Append Badge Layer at the end (Top Layer - Rendered after all slots)
             s += badgeLayer;

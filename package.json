@@ -36,6 +36,7 @@
     "files": [
       "dist",
       "electron",
+      "pdfNormalizer_standalone.js",
       "!electron/bin",
       "!electron/main.js",
       "!electron/licenseFactory.js",

@@ -16,15 +16,16 @@ const pdfjs = (pdfjsLib as any).default || pdfjsLib;
 // [스마트 렌더링 설정 - 극강의 효율화]
 const getMemoryConfig = () => {
     const isX64 = (window as any).electronAPI?.arch === 'x64';
-    // [MOD] 72 DPI로 추가 하향 조정 (대용량 파일 핸들링 최적화)
-    const LOW_RES_SCALE = 1.0; 
+    // [MOD] 화질 개선을 위해 2.0으로 전환 (이전 1.0)
+    const PREVIEW_QUALITY_SCALE = 2.0; 
 
     if (isX64) {
-        return { concurrency: 4, maxCacheSize: 60, renderScale: LOW_RES_SCALE };
+        return { concurrency: 4, maxCacheSize: 60, renderScale: PREVIEW_QUALITY_SCALE };
     } else {
-        return { concurrency: 2, maxCacheSize: 30, renderScale: LOW_RES_SCALE };
+        return { concurrency: 2, maxCacheSize: 30, renderScale: PREVIEW_QUALITY_SCALE };
     }
 };
+
 
 const MAX_PREVIEW_DIMENSION = 8192;
 
