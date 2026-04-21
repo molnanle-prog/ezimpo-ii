@@ -95,9 +95,10 @@ export const calculateSheetContext = (settings: JobSettings & UIState): SheetCon
 
     const isRotated90or270_manual = contentRotation === 90 || contentRotation === 270;
     
-    // [GOLDEN STATE] 미리보기는 항상 세로로 꽉 차게(Swapped) 표시하여 직관성을 높입니다.
     const isPageLandscape = (originalSize?.width || 210) > ((originalSize?.height || 297) + 0.1);
-    const totalSwap = isRotated90or270_manual || isPageLandscape;
+    // [VERSION 3.6.6-FINAL-GOLDEN] 가로 문서라도 자동 회전 토글이 꺼져 있으면 차원을 스왑하지 않습니다.
+    // 이를 통해 프리뷰에서 가로 상태 그대로 축소(Fit)되는 모습을 볼 수 있습니다.
+    const totalSwap = isRotated90or270_manual || (isPageLandscape && settings.enableAutoRotate);
 
     // [REFINED] Calculate target dimensions based on keepRatio setting
     let safeScaleX = (contentScaleX && !isNaN(contentScaleX) && contentScaleX > 0) ? contentScaleX : (trimWidth || 210);
@@ -258,7 +259,7 @@ export const getSlotGeometry = (
     // 2. Rotation & Scaling (Zero-Metadata)
     const isRotated90or270_manual = (contentRotation === 90 || contentRotation === 270);
     const isPageLandscape = pageSize.width > (pageSize.height + 0.1);
-    const totalSwap = isRotated90or270_manual || isPageLandscape;
+    const totalSwap = isRotated90or270_manual || (isPageLandscape && settings.enableAutoRotate);
 
     const visW = totalSwap ? pageSize.height : pageSize.width;
     const visH = totalSwap ? pageSize.width : pageSize.height;
@@ -308,9 +309,9 @@ export const getSlotGeometry = (
     // Front(Odd): Left(#1) flips 180. Back(Even): Right(#2) flips 180.
     const isStrictMirror = (mode === ImpositionMode.PerfectBinding || mode === ImpositionMode.CutAndStack || mode === ImpositionMode.SaddleStitch);
     
-    // c % 2 === 0: Column #1, c % 2 !== 0: Column #2
+    // [REFINED] Mirroring Flip: Only applies when rotatePage1 (제본 회전) is enabled.
     let targetRotCol = isBackSide ? (c % 2 !== 0) : (c % 2 === 0);
-    let isRotated = isStrictMirror && targetRotCol;
+    let isRotated = rotatePage1 && isStrictMirror && targetRotCol;
 
     // Special: Step & Repeat and N-Up backside full rotation (if enabled)
     if ((mode === ImpositionMode.StepAndRepeat || mode === ImpositionMode.NUp) && stepAndRepeatRotateBackside && isBackSide) isRotated = true;
@@ -336,13 +337,40 @@ export const getSlotGeometry = (
         centerMarkX = (trimBox.x + trimBox.width) + (gap / 2);
     }
 
-    // 5. [NEW] Unified Stamp calculation (Page Numbering & Serial Numbering)
-    const stampItems: SlotLayout['stampItems'] = [];
     const pNum = pageInfo?.pageNumber;
     const nVal = pageInfo?.numberingValue;
     const offsetSheet = pageInfo?.offsetSheet || settings.currentSheet;
 
-    // Page Numbering (Folios) - Sheet-Fixed
+    // 3.5. [NEW] Unified Rotation Calculation (Zero-Metadata)
+    const rotationResult = calculateFinalRotation({
+        settings,
+        pageNumber: pNum || null,
+        currentSheet: offsetSheet,
+        colIndex: c,
+        isBackSide,
+        pageWidth: pageSize.width,
+        pageHeight: pageSize.height,
+        slotWidth: trimWidth,
+        slotHeight: trimHeight,
+        isRotatedByMode: isRotated,
+        isExported: (settings as any).isExported, // 플래그 전달
+    });
+
+    const finalAngle = rotationResult.angle;
+
+    // 5. [NEW] Unified Stamp calculation (Page Numbering & Serial Numbering)
+    const stampItems: SlotLayout['stampItems'] = [];
+
+    // Local Helper: Rotate stamp coordinates relative to content angle (90/180/270)
+    const transformStamp = (dx: number, dy: number, baseRot: number) => {
+        let nx = dx, ny = dy, nr = baseRot;
+        if (finalAngle === 90) { nx = -dy; ny = dx; nr += 90; }
+        else if (finalAngle === 180) { nx = -dx; ny = -dy; nr += 180; }
+        else if (finalAngle === 270) { nx = dy; ny = -dx; nr += 270; }
+        return { dx: nx, dy: ny, rotation: nr % 360 };
+    };
+
+    // Page Numbering (Folios)
     if (settings.pageNumbering.enabled && pNum) {
         const { pageNumbering } = settings;
         const excludedPages = parsePageRange(pageNumbering.excludePages);
@@ -367,59 +395,42 @@ export const getSlotGeometry = (
                     align = isRight ? 'start' : 'end';
                 }
 
+                const transformed = transformStamp(rx, ry, 0);
                 stampItems.push({
-                    text: txt, dx: Number(rx.toFixed(4)), dy: Number(ry.toFixed(4)), 
+                    text: txt, dx: Number(transformed.dx.toFixed(4)), dy: Number(transformed.dy.toFixed(4)), 
                     fontSize: pageNumbering.fontSize, fontFamily: pageNumbering.fontFamily,
                     color: pageNumbering.color, bold: pageNumbering.bold, align,
-                    rotation: 0, isSheetFixed: false, // [REFINE] Follow imposition rotation
+                    rotation: transformed.rotation, isSheetFixed: false,
                     type: 'pageNumbering'
                 } as any);
             }
         }
     }
 
-    // Serial Numbering (Step & Repeat) - Content-Fixed
+    // Serial Numbering (Step & Repeat)
     if (mode === ImpositionMode.StepAndRepeat && nVal !== null && settings.numbering.enabled) {
         const { numbering } = settings;
         const nStr = (numbering.prefix || '') + String(nVal).padStart(numbering.digits, '0') + (numbering.suffix || '');
-        const { c, m, y, k } = numbering.color;
-        const colorStr = `cmyk(${c},${m},${y},${k})`; // Logic handles conversion in preview
+        const { c: cyan, m, y, k } = numbering.color;
+        const colorStr = `cmyk(${cyan},${m},${y},${k})`;
 
         numbering.positions.forEach((p, pIdx) => {
             if (p.enabled) {
+                const transformed = transformStamp(p.x, p.y, p.rotation || 0);
                 stampItems.push({
-                    text: nStr, dx: Number(p.x.toFixed(4)), dy: Number(p.y.toFixed(4)),
+                    text: nStr, dx: Number(transformed.dx.toFixed(4)), dy: Number(transformed.dy.toFixed(4)),
                     fontSize: p.fontSize || numbering.fontSize, fontFamily: numbering.fontFamily,
                     color: colorStr, bold: numbering.bold,
                     align: p.align === 'L' ? 'start' : (p.align === 'R' ? 'end' : 'middle'),
-                    rotation: p.rotation || 0, 
+                    rotation: transformed.rotation, 
                     isSheetFixed: false,
-                    fontScale: numbering.fontScale || 100, // [NEW] Essential for parity
+                    fontScale: numbering.fontScale || 100,
                     posIdx: pIdx,
                     type: 'numbering'
                 } as any);
             }
         });
     }
-
-    // 2.5 2P Layout (Double Page Spreads) - [REMOVED REDUNDANCY]
-    // 2P Layout calculation is now handled exclusively in generateSheetLayout (impositionCalc.ts)
-    // to ensure access to the full pageDimensions map.
-    let twoPageLayout = undefined;
-
-    const rotationResult = calculateFinalRotation({
-        settings,
-        pageNumber: pNum || null,
-        currentSheet: offsetSheet,
-        colIndex: c,
-        isBackSide,
-        pageWidth: pageSize.width,
-        pageHeight: pageSize.height,
-        slotWidth: trimWidth,
-        slotHeight: trimHeight,
-        isRotatedByMode: isRotated,
-        isExported: (settings as any).isExported, // 플래그 전달
-    });
 
     return { 
         gridBox, trimBox, bleedClipBox, contentBox, cropMarkFlags, 
@@ -430,6 +441,6 @@ export const getSlotGeometry = (
         centerMarkX, 
         originalSize: pageSize, scaleX: sX, scaleY: sY, stampItems,
         isAutoRotated: rotationResult.isAutoRotated,
-        twoPageLayout
+        twoPageLayout: undefined
     };
 };

@@ -471,34 +471,48 @@ const wheelTimeoutRef = useRef<number | null>(null);
                     const safePadding = 7; 
 
                     // [REVISED] Truly Relative Logic:
-                    // 1. Labels are anchored to the UNROTATED trimBox grid for stability.
-                    // 2. Only if slotRot is 180, move to Bottom-Right and flip.
-                    const isFlipped = slotRot === 180;
-                    const lRot = isFlipped ? 180 : 0;
+                    // 1. Labels follow the actual slot rotation (0, 90, 180, 270)
+                    // 2. Anchors are adjusted so the label stays near the 'reading' top-left of the rotated content.
+                    const is90 = slotRot === 90;
+                    const is180 = slotRot === 180;
+                    const is270 = slotRot === 270;
                     
-                    let anchorX = isFlipped ? (trimBox.x + trimBox.width - safePadding) : (trimBox.x + safePadding);
-                    let anchorY = isFlipped ? (trimBox.y + trimBox.height - safePadding) : (trimBox.y + safePadding);
+                    let anchorX = trimBox.x + safePadding;
+                    let anchorY = trimBox.y + safePadding;
+                    if (is180) {
+                        anchorX = trimBox.x + trimBox.width - safePadding;
+                        anchorY = trimBox.y + trimBox.height - safePadding;
+                    } else if (is90) {
+                        anchorX = trimBox.x + trimBox.width - safePadding;
+                        anchorY = trimBox.y + safePadding;
+                    } else if (is270) {
+                        anchorX = trimBox.x + safePadding;
+                        anchorY = trimBox.y + trimBox.height - safePadding;
+                    }
 
                     if (twoPageLayout) {
                         twoPageLayout.slides.forEach((slide, sIdx) => {
                             const { sourcePage, box, isAutoRotated: slideAuto } = slide;
                             badgeLayer += renderStatusBadges(box, sourcePage, !!slideAuto);
                             
-                            const saX = isFlipped ? (box.x + box.width - safePadding*0.8) : (box.x + safePadding*0.8);
-                            const saY = isFlipped ? (box.y + box.height - safePadding*0.8) : (box.y + safePadding*0.8);
+                            const saX = is180 ? (box.x + box.width - safePadding*0.8) : 
+                                       (is90 ? (box.x + box.width - safePadding*0.8) : (box.x + safePadding*0.8));
+                            const saY = is180 ? (box.y + box.height - safePadding*0.8) : 
+                                       (is270 ? (box.y + box.height - safePadding*0.8) : (box.y + safePadding*0.8));
                             
                             const finalLabel = sIdx === 0 ? `P${sourcePage}${copyIndicator}` : `P${sourcePage}`;
-                            const gTrans = `transform="rotate(${lRot}, ${saX}, ${saY})"`;
+                            const gTrans = `transform="rotate(${slotRot}, ${saX}, ${saY})"`;
                             badgeLayer += `<g ${gTrans}><text x="${saX}" y="${saY}" text-anchor="start" dominant-baseline="hanging" font-size="${Math.min(box.width, box.height) * 0.16}" fill="#fff" stroke="#000" stroke-width="0.3" font-weight="900" font-family="sans-serif" pointer-events="none">${finalLabel}</text></g>`;
                         });
                     } else if (pageNumber) {
                         badgeLayer += renderStatusBadges(trimBox, pageNumber, !!slot.isAutoRotated);
-                        const gTrans = `transform="rotate(${lRot}, ${anchorX}, ${anchorY})"`;
+                        const gTrans = `transform="rotate(${slotRot}, ${anchorX}, ${anchorY})"`;
                         badgeLayer += `<g ${gTrans}><text x="${anchorX}" y="${anchorY}" text-anchor="start" dominant-baseline="hanging" font-size="${labelSize}" fill="#fff" stroke="#000" stroke-width="0.3" font-weight="900" font-family="sans-serif" pointer-events="none">${labelTxt}</text></g>`;
                     } else {
-                        const gTrans = `transform="rotate(${lRot}, ${anchorX}, ${anchorY})"`;
+                        const gTrans = `transform="rotate(${slotRot}, ${anchorX}, ${anchorY})"`;
                         badgeLayer += `<g ${gTrans}><text x="${anchorX}" y="${anchorY}" text-anchor="start" dominant-baseline="hanging" font-size="${labelSize}" fill="#fb7185" stroke="#fff" stroke-width="0.3" font-weight="900" font-family="sans-serif" pointer-events="none">P${virtualPageNumber}</text></g>`;
                     }
+
                 }
 
                 if (slot.stampItems) {

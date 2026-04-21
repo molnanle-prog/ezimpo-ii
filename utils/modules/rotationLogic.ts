@@ -30,8 +30,8 @@ export const calculateFinalRotation = (params: RotationParams): { angle: number;
   const isPageLandscape = pageWidth > (pageHeight + 0.1);
 
   if (isPageLandscape) {
-    // [GOLDEN STATE] 프리뷰에서는 항상 회전하여 꽉 채우고, 내보내기에서는 토글에 따름
-    const effectiveAutoRotate = isExported ? settings.enableAutoRotate : true;
+    // [VERSION 3.6.6-FINAL-GOLDEN] 모든 상태(프리뷰/내보내기)에서 사용자의 자동 회전 토글 설정을 존중합니다.
+    const effectiveAutoRotate = settings.enableAutoRotate;
 
     if (effectiveAutoRotate) {
         autoRotateAngle = 270;

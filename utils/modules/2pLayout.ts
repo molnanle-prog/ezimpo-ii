@@ -83,23 +83,31 @@ export const calculate2pLayout = (
 
     const srcIdx1 = (pageNumber - 1) * 2 + 1;
     if (srcIdx1 <= sourcePageCount) {
+        const p1Dim = pageDimensions?.[srcIdx1];
+        const isP1Landscape = p1Dim ? (p1Dim.width > p1Dim.height + 0.1) : (baseW > baseH + 0.1);
+        const p1Auto = enableAutoRotate && isP1Landscape;
+
         twoPageLayout.slides.push({
             sourcePage: srcIdx1,
             box: { x: sX, y: s1Y, width: targetW, height: targetH },
-            isAutoRotated: false,
+            isAutoRotated: p1Auto,
             rotation: undefined // Inherit from system
         });
     }
 
     const srcIdx2 = (pageNumber - 1) * 2 + 2;
     if (srcIdx2 <= sourcePageCount) {
+        const p2Dim = pageDimensions?.[srcIdx2];
+        const isP2Landscape = p2Dim ? (p2Dim.width > p2Dim.height + 0.1) : (baseW > baseH + 0.1);
+        const p2Auto = enableAutoRotate && isP2Landscape;
+
         twoPageLayout.slides.push({
             sourcePage: srcIdx2,
             box: { x: sX, y: s2Y, width: targetW, height: targetH },
-            isAutoRotated: false,
+            isAutoRotated: p2Auto,
             rotation: undefined
         });
     }
 
     return twoPageLayout;
-};
+};

@@ -24,33 +24,32 @@ interface ScalingParams {
 export const calculateContentScale = (params: ScalingParams): number => {
     const { settings, pageWidth, pageHeight, slotWidth, slotHeight, isMixedOrientation } = params;
 
+    // [REVERT] 가로 문서는 자동 회전이 켜져 있을 때만 1.0 배율을 보장합니다.
+    // 자동 회전이 꺼져 있다면, 사용자의 의도에 따라 슬롯에 맞춰 축소(Fit)될 수 있어야 합니다.
     const rawW = settings.originalSize?.width || pageWidth;
     const rawH = settings.originalSize?.height || pageHeight;
     const isReallyLandscape = rawW > (rawH + 0.1);
 
-    if (isReallyLandscape) {
+    if (isReallyLandscape && settings.enableAutoRotate) {
         return 1.0;
     }
 
     // 2. [CORE] 자동 축소 트리거 조건 확인
     const isPerfectBinding = settings.mode === ImpositionMode.PerfectBinding;
     const isSaddleStitch = settings.mode === ImpositionMode.SaddleStitch;
-    const isTwoPage = settings.twoPageLayoutMode;
     const isAutoRotateOff = !settings.enableAutoRotate;
 
-    // [SAFETY] 무선제본/중철 책자 모드가 아니거나 마주보기가 꺼져 있으면 절대 자동 축소하지 않음 (100% 원본 유지)
-    if ((!isPerfectBinding && !isSaddleStitch) || !isTwoPage) {
-        return 1.0;
-    }
-
-    const shouldTriggerAutoShrink = isMixedOrientation && isAutoRotateOff && isPerfectBinding && isTwoPage;
+    // [REFINED] 가로 문서이고 자동 회전이 꺼져 있다면, 제본 모드(Perfect/Saddle)에서 항상 슬롯에 맞춰 축소합니다.
+    // 또한 가로 문서가 아니더라도 이미지가 슬롯보다 큰 경우(Oversized) 축소를 트리거하여 잘림을 방지합니다.
+    const isOversized = (pageWidth > slotWidth + 0.1) || (pageHeight > slotHeight + 0.1);
+    const shouldTriggerAutoShrink = (isReallyLandscape && isAutoRotateOff && (isPerfectBinding || isSaddleStitch)) || isOversized;
 
     if (shouldTriggerAutoShrink) {
         // [SAFETY] 분모가 0이 되는 것을 방지
         const safePW = Math.max(0.1, pageWidth);
         const safePH = Math.max(0.1, pageHeight);
 
-        // [Behavior] 가로 문서를 세로 문서 폭에 맞춰 축소
+        // [Behavior] 슬롯 가로/세로 중 더 많이 줄어야 하는 쪽에 맞춰 축소 비율 결정
         const scaleW = slotWidth / safePW;
         const scaleH = slotHeight / safePH;
         
@@ -61,3 +60,4 @@ export const calculateContentScale = (params: ScalingParams): number => {
     // 3. 조건이 맞지 않으면 100% 크기(1.0) 유지 (넘치면 잘림)
     return 1.0;
 };
+

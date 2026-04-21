@@ -239,10 +239,10 @@ export const usePdfExport = (
                                 aspectRatioMode: 'None',
                                 IsStretch: true,
                                 MaintainAspectRatio: false,
-                                StretchContent: true
-                            };
+                                StretchContent: true,
                                 
                                 // [RESTORED] 프론트엔드에서 계산된 실제 증폭률(Scale Ratio)을 전달
+
                                 scaleX: slot.scaleX,
                                 scaleY: slot.scaleY,
                                 keepsRatio: true,
