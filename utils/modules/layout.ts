@@ -1,5 +1,6 @@
 
 import { JobSettings, ImpositionMode, UIState, SlotLayout } from '../../types';
+// [VERSION 3.6.6-FINAL-GOLDEN]
 import { calculateFinalRotation } from './rotationLogic';
 import { calculateTrimBox } from './trimLogic';
 import { calculateBleedClipBox } from './bleedLogic';

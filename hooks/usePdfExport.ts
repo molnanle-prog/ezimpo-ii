@@ -198,14 +198,14 @@ export const usePdfExport = (
                     contentScaleY: state.job.contentScaleY,
                     originalSize: job.originalSize,
 
-                    // [RESORED] 엔진의 독자적인 축소/맞춤 로직을 원천 차단하고 프론트엔드 배율을 강제함
+                    // [VERSION 3.6.6-GOLDEN-STABLE] 엔진의 독자적인 축소/맞춤 로직을 원천 차단하고 프론트엔드 배율을 강제함
                     keepRatio: true,
                     stretch: false,
                     forceStretch: false,
-                    aspectRatioMode: 'None', // 'Meet' -> 'None' 수정 (18:15 상태)
+                    aspectRatioMode: 'None',
                     fillMode: 'None',
                     IsStretch: false,
-                    MaintainAspectRatio: false, // true -> false 수정 (18:20 상태)
+                    MaintainAspectRatio: false,
                     StretchContent: false
                 };
 

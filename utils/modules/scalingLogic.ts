@@ -19,17 +19,16 @@ interface ScalingParams {
  * 2. 자동 회전 기능이 꺼져 있음 (enableAutoRotate === false)
  * 3. 무선제본(PerfectBinding) + 마주보기(Two-Page) 모드
  */
+// [VERSION 3.6.6-FINAL-GOLDEN]
+// 가로 문서는 어떤 상황에서도 1.0 배율을 강제하여 축소를 원천 방지합니다.
 export const calculateContentScale = (params: ScalingParams): number => {
     const { settings, pageWidth, pageHeight, slotWidth, slotHeight, isMixedOrientation } = params;
 
-    // 1. 사용자가 직접 스케일을 정의한 경우 해당 값 우선 적용
-    if (settings.isContentScaleUserDefined) {
-        return 1.0; 
-    }
+    const rawW = settings.originalSize?.width || pageWidth;
+    const rawH = settings.originalSize?.height || pageHeight;
+    const isReallyLandscape = rawW > (rawH + 0.1);
 
-    // [STRICT] 가로 문서는 항상 세로 판형(Swapped)을 기준으로 조판되므로 1.0 배율을 강제하여 축소를 방지합니다. (Golden State)
-    const isPageLandscape = pageWidth > (pageHeight + 0.1);
-    if (isPageLandscape) {
+    if (isReallyLandscape) {
         return 1.0;
     }
 

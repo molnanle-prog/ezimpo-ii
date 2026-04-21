@@ -1,5 +1,6 @@
-
 import { JobSettings, ImpositionMode } from '../../types';
+// [VERSION 3.6.6-FINAL-GOLDEN]
+
 
 export interface RotationParams {
   settings: JobSettings;

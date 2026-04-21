@@ -137,6 +137,7 @@ export interface JobSettings {
   showJobInfo: boolean; // [NEW] 작업 파일명 표시
   fixPageGeometry: boolean;
   enableAutoRotate: boolean; // [NEW] 가로 문서 자동 회전 기능 제어
+  isExported?: boolean; // [GOLDEN STATE] 내보내기 여부 플래그
   shiftModeGap: number; // [NEW] 판형 이동 모드에서의 중앙 간격 (제본 여백과는 별도)
   saddleStitchCopy?: boolean; // [NEW] 중철 복제 기능
   stepAndRepeatRotateBackside?: boolean; // [NEW] 뒷면 180도 회전 기능
