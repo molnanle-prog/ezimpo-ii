@@ -497,7 +497,7 @@ ipcMain.handle('license-get-info', async () => {
     const machineId = await licenseFactory.getMachineId();
     if (result.isValid && result.data) {
         return {
-            ...result.data, // [NEW] 데이터 전체 전달 (pinLen, contact 등 포함)
+            ...result.data,
             status: 'active',
             licenseKey: result.data.key,
             machineId: machineId,
@@ -505,6 +505,10 @@ ipcMain.handle('license-get-info', async () => {
         };
     }
     return { status: 'trial', licenseKey: '', machineId: machineId, company: '', userName: '', contact: '' };
+});
+
+ipcMain.handle('license-get-machine-id', async () => {
+    return await licenseFactory.getMachineId();
 });
 ipcMain.handle('license-verify', async (event, { key, company, pin, userName, contact, forceMove }) => {
     return await licenseFactory.activateLicense(key, company, userName, pin, contact, forceMove);

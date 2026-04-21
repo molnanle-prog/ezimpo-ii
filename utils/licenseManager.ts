@@ -61,9 +61,15 @@ export const resetLocalLicense = async (): Promise<boolean> => {
     return false;
 };
 
-// Machine ID getter (Main에서 처리하므로 더미 반환)
-export const getMachineId = (): string => {
-    return "PROTECTED-ID";
+/**
+ * Main Process에서 하드웨어 ID를 비동기로 가져옵니다.
+ */
+export const getMachineId = async (): Promise<string> => {
+    const electronAPI = (window as any).electronAPI;
+    if (electronAPI?.license?.getMachineId) {
+        return await electronAPI.license.getMachineId();
+    }
+    return "UNKNOWN-ID";
 };
 
 // [REMOVED DUPLICATE] deactivateLicense is now defined above using Electron IPC.

@@ -72,30 +72,49 @@ def run_target_program(target_exe):
     subprocess.Popen([target_exe])
     sys.exit(0)
 
-def validate_online(key, pin, user_info):
+def validate_online(key, pin, user_info, force_move=False):
     if APPS_SCRIPT_URL == "여기에_웹앱_URL을_붙여넣으세요":
-        return False, "LicenseGuard.py 소스코드에 '웹앱 URL' 설정이 누락되었습니다."
+        return False, "LicenseGuard.py 소스코드에 '웹앱 URL' 설정이 누락되었습니다.", "CONFIG_ERROR"
         
     try:
         payload = {
+            "action": "verify",
             "key": key,
             "pin": pin,
             "machineId": get_machine_id(),
             "userInfo": user_info,
-            "version": PRODUCT_VERSION
+            "version": PRODUCT_VERSION,
+            "progName": "EzImpo", # "EzImpo"로 명시적 고정
+            "token": SECRET_SALT
         }
+        # [FIX] 하드웨어 ID 변경 과도기 정책: 자연스러운 덮어쓰기 지원 (항상 forceMove=True)
+        # if force_move:
+        #    payload["forceMove"] = True
+        payload["forceMove"] = "true" 
         
-        json_data = json.dumps(payload).encode('utf-8')
-        req = urllib.request.Request(APPS_SCRIPT_URL, data=json_data, headers={'Content-Type': 'application/json'})
+        # [FIX] 서버(GAS)의 JSON 파싱 요구사항에 맞춰 전송 형식 전환
+        data_json = json.dumps(payload).encode('utf-8')
+        req = urllib.request.Request(APPS_SCRIPT_URL, data=data_json, method='POST')
+        req.add_header('Content-Type', 'application/json')
+        
         ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
         
-        with urllib.request.urlopen(req, context=ctx, timeout=10) as response:
-            result_json = response.read().decode('utf-8')
-            result = json.loads(result_json)
-            return result.get("valid", False), result.get("message", "알 수 없는 응답입니다.")
+        with urllib.request.urlopen(req, context=ctx, timeout=15) as response:
+            raw_data = response.read().decode('utf-8')
+            try:
+                result = json.loads(raw_data)
+                # GAS might return {result: 'success', data: {...}} or {valid: true}
+                is_valid = result.get("valid") or (result.get("result") == "success")
+                return is_valid, result.get("message") or result.get("msg") or "인증 결과 알 수 없음", result.get("code")
+            except json.JSONDecodeError:
+                # [NEW] JSON 파싱 실패 시 원본 데이터 일부 반환 (HTML 에러 등 디버깅용)
+                snippet = raw_data[:100].replace('\n', ' ')
+                return False, f"서버 응답 오류 (JSON 아님): {snippet}...", "PARSE_ERROR"
             
     except Exception as e:
-        return False, f"서버 통신 오류: 인터넷 연결을 확인해주세요. ({str(e)})"
+        return False, f"서버 통신 오류: 인터넷 연결을 확인해주세요. ({str(e)})", "NETWORK_ERROR"
 
 def check_local_license():
     if not os.path.exists(LICENSE_FILE):
@@ -225,7 +244,12 @@ def on_submit():
         "contact": contact
     }
     
-    valid, msg = validate_online(key, pin, user_info)
+    valid, msg, code = validate_online(key, pin, user_info)
+    
+    # [NEW] 기기 대수 초과 또는 쿨다운 발생 시 강제 이전 제안
+    if not valid and (code == "DEVICE_LIMIT" or code == "MOVE_COOLDOWN" or "대수" in msg or "7일" in msg):
+        if messagebox.askyesno("기기 이전", f"{msg}\n\n기존 등록된 기기 정보를 현재 PC로 이전하시겠습니까?\n(동일한 라이선스 키와 PIN 번호가 필요합니다.)"):
+            valid, msg, code = validate_online(key, pin, user_info, force_move=True)
     
     if valid:
         save_local_license(key, contact, pin)
@@ -234,13 +258,21 @@ def on_submit():
         run_target_program(TARGET_EXE)
     else:
         btn_submit.config(state="normal", text="인증하기")
-        messagebox.showerror("인증 실패", msg)
+        
+        # [NEW] 상세 디버그 정보 구성
+        debug_info = f"\n\n--- [상세 디버그 정보] ---\n"
+        debug_info += f"HWID: {get_machine_id()}\n"
+        debug_info += f"코드: {code}\n"
+        debug_info += f"버전: {PRODUCT_VERSION}\n"
+        debug_info += f"키: {key[:4]}-****"
+        
+        messagebox.showerror("인증 실패", f"{msg}{debug_info}")
 
 btn_submit = tk.Button(root, text="인증하기", bg="#4f46e5", fg="white", font=("Malgun Gothic", 12, "bold"), 
                        relief="flat", cursor="hand2", command=on_submit)
 btn_submit.pack(fill="x", padx=25, pady=25)
 
 # [NEW] 푸터 안내
-tk.Label(root, text="EzImpo Security Hardened v3.6.5", fg="gray", font=("Arial", 8)).pack(side="bottom", pady=5)
+tk.Label(root, text="EzImpo Security Hardened v3.6.6", fg="gray", font=("Arial", 8)).pack(side="bottom", pady=5)
 
 root.mainloop()

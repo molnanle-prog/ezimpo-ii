@@ -45,7 +45,7 @@ const getAppVersion = () => {
         }
     } catch (e) { }
 
-    return "3.6.2"; // Default for this build
+    return "3.6.6"; // Updated to current version
 };
 
 let machineIdCache = null; // [PERFORMANCE] In-memory cache for the machine ID
@@ -211,44 +211,55 @@ const verifyLicense = async () => {
     }
 };
 
-const activateLicense = async (inputKey, companyName, userName, pin, contact, forceMove = false) => {
+const activateLicense = async (inputKey, companyName, userName, pin, contact, forceMove = true) => {
     const currentHwid = await getMachineId();
-
     let rawName = app ? app.getName() : "EzImpo";
-    let progName = rawName.split(/[\s-]/)[0];
-    if (progName.toLowerCase() === "ezimpo") progName = "EzImpo";
-
+    let progName = "EzImpo"; 
     const progVer = getAppVersion();
 
-    const params = new URLSearchParams();
-    const isTestKey = inputKey.toUpperCase() === 'TEST';
-    params.append('action', isTestKey ? 'TEST_ACTIVATED' : 'verify');
-    params.append('key', inputKey);
-    params.append('company', companyName);
-    params.append('userName', userName);
-    params.append('pin', pin);
-    params.append('contact', contact || "");
-    params.append('machineId', currentHwid);
-    params.append('progName', progName);
-    params.append('progVer', progVer);
-    params.append('version', progVer); // [NEW] Alias to ensure server identifies version correctly
-    params.append('token', SECRET_SALT);
-    if (forceMove) params.append('forceMove', 'true'); // [NEW] 기기 강제 이동 요청
-    params.append('_t', Date.now().toString());
-
     try {
+        const isTestKey = inputKey.toUpperCase() === 'TEST';
         let json = {};
+
+        const payload = {
+            action: isTestKey ? 'TEST_ACTIVATED' : 'verify',
+            key: inputKey,
+            pin: pin,
+            machineId: currentHwid,
+            progName: progName,
+            version: progVer,
+            progVer: progVer,
+            token: SECRET_SALT,
+            forceMove: forceMove ? 'true' : 'false',
+            userInfo: {
+                company: companyName,
+                name: userName,
+                contact: contact || ""
+            },
+            _t: Date.now().toString()
+        };
+
         try {
             const response = await fetch(GOOGLE_SCRIPT_URL, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                body: params
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
             });
-            if (response.ok) {
-                json = await response.json();
+            
+            const rawText = await response.text();
+            try {
+                json = JSON.parse(rawText);
+            } catch (pErr) {
+                console.error("[License] JSON Parse Error. Raw response:", rawText);
+                return { 
+                    valid: false, 
+                    msg: `[Build-V3.6.6-FINAL] 서버 데이터 분석 실패\n상세: ${rawText.substring(0, 100)}...`, 
+                    code: 'PARSE_ERROR' 
+                };
             }
         } catch (fetchErr) {
             console.warn("fetch error", fetchErr);
+            return { valid: false, msg: `서버 연결 실패: ${fetchErr.message}`, code: 'NETWORK_ERROR' };
         }
 
         // [FIX] TEST 모드일 때는 서버 응답이 실패하거나 거절(다른 캐시에 의한)되어도 무조건 50일 로컬 부여
@@ -264,29 +275,29 @@ const activateLicense = async (inputKey, companyName, userName, pin, contact, fo
             };
         }
 
-        if (json.result === 'success') {
+        if (json.result === 'success' || json.valid) {
             const licensePayload = {
-                key: json.data?.key || inputKey,
+                key: json.data?.key || json.key || inputKey,
                 hwid: currentHwid,
                 company: json.data?.company || companyName,
                 userName: userName,
                 contact: contact,
-                pinLen: pin ? pin.length : 0, // [NEW] PIN 길이 저장
+                pinLen: pin ? pin.length : 0,
                 expiry: json.data?.expiryDate || null,
                 product: "EzImpo_Suite",
                 activatedAt: Date.now()
             };
             const encryptedString = encrypt(licensePayload);
             const fileContainer = { version: "1.0", created: new Date().toISOString(), data: encryptedString };
-
             const savePath = getLicensePath();
             fs.writeFileSync(savePath, JSON.stringify(fileContainer, null, 2));
             return { success: true, valid: true, data: licensePayload };
         } else {
-            return { success: false, valid: false, msg: json.msg || "인증 실패", code: json.code };
+            const errorMsg = json.message || json.msg || "유효하지 않은 라이선스 정보입니다.\n상호명, PIN, 연락처를 다시 확인해주세요.";
+            return { success: false, valid: false, msg: `[Build-V3.6.6-FINAL] ${errorMsg}`, code: json.code || 'AUTH_FAILED' };
         }
     } catch (e) {
-        return { success: false, msg: `통신 오류: ${e.message}` };
+        return { success: false, msg: `[Build-V3.6.6-FINAL] 통신 오류: ${e.message}` };
     }
 };
 
@@ -299,21 +310,22 @@ const checkStatusAndVersion = async (key) => {
 
     const progVer = getAppVersion();
 
-    const params = new URLSearchParams();
-    params.append('action', 'checkStatusAndVersion');
-    params.append('key', key);
-    params.append('machineId', currentHwid);
-    params.append('progName', progName);
-    params.append('progVer', progVer);
-    params.append('version', progVer); // [NEW] Alias to ensure server updates License table version
-    params.append('token', SECRET_SALT);
-    params.append('_t', Date.now().toString());
+    const payload = {
+        action: 'checkStatusAndVersion',
+        key: key,
+        machineId: currentHwid,
+        progName: progName,
+        progVer: progVer,
+        version: progVer,
+        token: SECRET_SALT,
+        _t: Date.now().toString()
+    };
 
     try {
         const response = await fetch(GOOGLE_SCRIPT_URL, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: params
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
         });
 
         if (!response.ok) return { success: false, error: 'Server response not OK' };
@@ -346,23 +358,26 @@ const requestPurchase = async (company, depositor, contact) => {
 
     const progVer = getAppVersion();
 
-    const params = new URLSearchParams();
-    params.append('action', 'request_purchase');
-    params.append('company', company);
-    params.append('depositor', depositor);
-    params.append('contact', contact);
-    params.append('machineId', currentHwid);
-    params.append('progName', progName);
-    params.append('progVer', progVer);
-    params.append('version', progVer); // [NEW] Alias
-    params.append('token', SECRET_SALT);
-    params.append('_t', Date.now().toString());
+    const payload = {
+        action: 'request_purchase',
+        machineId: currentHwid,
+        progName: progName,
+        progVer: progVer,
+        version: progVer,
+        token: SECRET_SALT,
+        userInfo: {
+            company: company,
+            depositor: depositor,
+            contact: contact
+        },
+        _t: Date.now().toString()
+    };
 
     try {
         const response = await fetch(GOOGLE_SCRIPT_URL, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: params
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
         });
         if (!response.ok) throw new Error(`서버 연결 실패 (${response.status})`);
         const json = await response.json();
@@ -426,10 +441,12 @@ const sendBeacon = async () => {
             console.log("[Beacon] Sending:", Object.fromEntries(params));
         }
 
+        const payload = Object.fromEntries(params);
+
         fetch(GOOGLE_SCRIPT_URL, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: params
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
         }).catch(() => { });
 
     } catch (e) { }

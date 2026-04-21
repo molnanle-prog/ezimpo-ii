@@ -368,7 +368,7 @@ const wheelTimeoutRef = useRef<number | null>(null);
                         const imgUrl = pageInfo?.url;
                         if (imgUrl) {
                             const { x, y, width: imgW, height: imgH } = contentBox;
-                            s += `<image class="preview-img" href="${imgUrl}" x="${x.toFixed(3)}" y="${y.toFixed(3)}" width="${imgW.toFixed(3)}" height="${imgH.toFixed(3)}" preserveAspectRatio="none" />`;
+                            s += `<image class="preview-img" href="${imgUrl}" x="${x.toFixed(3)}" y="${y.toFixed(3)}" width="${imgW.toFixed(3)}" height="${imgH.toFixed(3)}" preserveAspectRatio="none" style="image-rendering: -webkit-optimize-contrast; image-rendering: high-quality; shape-rendering: geometricPrecision;" />`;
                         } else {
                             s += `<rect x="${contentBox.x}" y="${contentBox.y}" width="${contentBox.width}" height="${contentBox.height}" fill="#18181b" opacity="0.6" />`;
                             if (hasFile) s += `<circle cx="${contentBox.x + contentBox.width / 2}" cy="${contentBox.y + contentBox.height / 2}" r="5" fill="#3b82f6" class="animate-pulse"/>`;

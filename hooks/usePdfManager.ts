@@ -252,34 +252,40 @@ export const usePdfManager = () => {
         let originalHeightMm = 0;
 
         try {
+            const { renderScale } = getMemoryConfig();
             const page = await pdf.getPage(pNum);
             const originalVp = page.getViewport({ scale: 1 });
             originalWidthMm = (originalVp.width / 72) * 25.4;
             originalHeightMm = (originalVp.height / 72) * 25.4;
 
-            let viewport = page.getViewport({ scale: 1.0 });
-            if (viewport.width > 4096 || viewport.height > 4096) {
-                const ratio = Math.min(4096 / viewport.width, 4096 / viewport.height);
-                viewport = page.getViewport({ scale: ratio });
+            // [FIX] 기기 픽셀 비중(DPI)과 설정된 스케일을 조합하여 선명도 확보
+            const dpr = window.devicePixelRatio || 1;
+            const finalScale = renderScale * (dpr > 1.5 ? 1.2 : 1.0); 
+
+            let viewport = page.getViewport({ scale: finalScale });
+            if (viewport.width > MAX_PREVIEW_DIMENSION || viewport.height > MAX_PREVIEW_DIMENSION) {
+                const ratio = Math.min(MAX_PREVIEW_DIMENSION / viewport.width, MAX_PREVIEW_DIMENSION / viewport.height);
+                viewport = page.getViewport({ scale: finalScale * ratio });
             }
             
             const canvas = document.createElement('canvas');
             currentCanvas = canvas;
-            canvas.width = viewport.width;
-            canvas.height = viewport.height;
-            const ctx = canvas.getContext('2d', { alpha: false });
+            canvas.width = Math.floor(viewport.width);
+            canvas.height = Math.floor(viewport.height);
+            const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
             if (!ctx) throw new Error("Canvas Context 생성 실패");
 
             ctx.fillStyle = '#ffffff';
             ctx.fillRect(0, 0, canvas.width, canvas.height);
-            (ctx as any).imageSmoothingEnabled = true;
-            (ctx as any).imageSmoothingQuality = 'high';
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
             
             await page.render({ canvasContext: ctx, viewport } as any).promise;
             
             if (!signal?.aborted) {
-                const dataUrl = canvas.toDataURL('image/jpeg', 0.80);
-                if (dataUrl && dataUrl.length > 10) {
+                // [MOD] 품질을 0.80에서 0.88로 상향 (가시성 개선)
+                const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+                if (dataUrl && dataUrl.length > 20) {
                     manageCacheMemory(cacheKey);
                     setPageImageUrls(prev => ({ 
                         ...prev, 

@@ -1,4 +1,3 @@
-
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('electronAPI', {
@@ -62,7 +61,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     verify: (data) => ipcRenderer.invoke('license-verify', data),
     requestPurchase: (data) => ipcRenderer.invoke('license-request-purchase', data),
     checkStatusAndVersion: (key) => ipcRenderer.invoke('license-check-status-and-version', { key }),
-    reset: () => ipcRenderer.invoke('license-reset')
+    reset: () => ipcRenderer.invoke('license-reset'),
+    getMachineId: () => ipcRenderer.invoke('license-get-machine-id')
   },
 
   // [New] Identity Management for First Run

@@ -27,7 +27,7 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
     const [forceEdit, setForceEdit] = useState(false); // [NEW] 강제 수정 모드
-    const machineId = getMachineId();
+    const [realMachineId, setRealMachineId] = useState<string>('Loading...');
 
     // [Request Purchase Form States]
     const [reqCompany, setReqCompany] = useState('');
@@ -47,6 +47,9 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
 
     useEffect(() => {
         if (isOpen) {
+            // [NEW] 실제 하드웨어 ID 비동기 로드
+            getMachineId().then(id => setRealMachineId(id));
+
             // [Safety] 모달이 '열리는 순간'에만 폼 데이터를 초기화합니다.
             // 이후 입력 중에는 외부 상태 변화(주로 비콘 체크 등)에 의해 입력값이 초기화되지 않도록 합니다.
             setInputKey(currentInfo.licenseKey || '');
@@ -135,7 +138,7 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
                 onLicenseUpdate({
                     status: 'active',
                     licenseKey: result.key || cleanKey,
-                    machineId: machineId,
+                    machineId: realMachineId,
                     expiryDate: result.expiryDate ?? undefined,
                     pinLen: result.pinLen || cleanPin.length, 
                     company: cleanCompany,
@@ -160,7 +163,7 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
                         onLicenseUpdate({
                             status: 'active',
                             licenseKey: moveResult.key || cleanKey,
-                            machineId: machineId,
+                            machineId: realMachineId,
                             expiryDate: moveResult.expiryDate ?? undefined,
                             pinLen: moveResult.pinLen || cleanPin.length,
                             company: cleanCompany,
@@ -177,11 +180,13 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
             } else if (result.code === 'MOVE_COOLDOWN') {
                 setError(`[기기 이동 제한] 최근에 라이선스를 다른 PC로 이동한 기록이 있습니다.\n라이선스 보호를 위해 이동 후 7일 이내에는 다시 이동할 수 없습니다.\n\n※ 급한 용무인 경우 에이에스컴(AS-COM)으로 문의주세요.`);
             } else {
-                // 서버에서 보내준 상세 메시지가 있으면 그것을 표시
-                setError(result.msg || "유효하지 않은 라이선스 정보입니다.\n상호명, PIN, 연락처 등을 다시 확인해주세요.");
+                // 서버에서 보내준 상세 메시지나 코드가 있으면 조합해서 표시
+                const detailMsg = result.msg || "유효하지 않은 라이선스 정보입니다.\n상호명, PIN, 연락처 등을 다시 확인해주세요.";
+                const errCodeStr = result.code ? ` (에러코드: ${result.code})` : "";
+                setError(`${detailMsg}${errCodeStr}`);
             }
-        } catch (e) {
-            setError("시스템 오류가 발생했습니다. 네트워크 상태를 확인해주세요.");
+        } catch (e: any) {
+            setError(`시스템 오류가 발생했습니다.\n사유: ${e.message || "알 수 없는 통신 오류"}`);
         } finally {
             setLoading(false);
         }
@@ -445,8 +450,14 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
                             </div>
 
                             {error && (
-                                <div className="p-2.5 bg-red-900/20 border border-red-900/50 rounded-md text-[11px] text-red-400 font-medium animate-in fade-in">
-                                    {error}
+                                <div className="p-3 bg-red-900/20 border border-red-900/50 rounded-md text-[11px] text-red-400 font-medium animate-in fade-in whitespace-pre-line leading-relaxed">
+                                    <div className="flex items-start mb-1">
+                                        <AlertCircle size={12} className="mr-1.5 mt-0.5 shrink-0" />
+                                        <span>{error}</span>
+                                    </div>
+                                    <div className="mt-2 pt-2 border-t border-red-900/30 text-[9px] opacity-70 font-mono">
+                                        [Debug] HWID: {realMachineId}
+                                    </div>
                                 </div>
                             )}
 
