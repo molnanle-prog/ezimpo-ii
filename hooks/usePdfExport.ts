@@ -198,15 +198,15 @@ export const usePdfExport = (
                     contentScaleY: state.job.contentScaleY,
                     originalSize: job.originalSize,
 
-                    // [VERSION 3.6.6-GOLDEN-STABLE] 엔진의 독자적인 축소/맞춤 로직을 원천 차단하고 프론트엔드 배율을 강제함
-                    keepRatio: true,
-                    stretch: false,
-                    forceStretch: false,
+                    // [VERSION 3.6.6-FINAL-GOLDEN] 3.5.0에서 검증된 '엔진의 독자 비율 계산 차단' 설정을 도입합니다.
+                    keepRatio: false,
+                    stretch: true,
+                    forceStretch: true,
                     aspectRatioMode: 'None',
-                    fillMode: 'None',
-                    IsStretch: false,
+                    fillMode: 'Stretch',
+                    IsStretch: true,
                     MaintainAspectRatio: false,
-                    StretchContent: false
+                    StretchContent: true
                 };
 
                 for (let b = 0; b < totalBatches; b++) {
@@ -225,13 +225,22 @@ export const usePdfExport = (
                             
                             return {
                                 ...slot,
+                                // [VERSION 3.6.6-FINAL-GOLDEN] 3.5.0 방식: 엔진이 독자적으로 비율을 계산하지 못하도록 originalSize를 숨기고 강제 채우기를 적용함
+                                originalSize: undefined, 
                                 rotation: finalRotation,
                                 Rotation: finalRotation, // Duplicate for engine compatibility
-                                originalSize: slot.originalSize,
                                 trimBox: slot.trimBox,
                                 contentBox: slot.contentBox,
                                 width: slot.contentBox.width,
                                 height: slot.contentBox.height,
+                                keepRatio: false,
+                                stretch: true,
+                                forceStretch: true,
+                                aspectRatioMode: 'None',
+                                IsStretch: true,
+                                MaintainAspectRatio: false,
+                                StretchContent: true
+                            };
                                 
                                 // [RESTORED] 프론트엔드에서 계산된 실제 증폭률(Scale Ratio)을 전달
                                 scaleX: slot.scaleX,
