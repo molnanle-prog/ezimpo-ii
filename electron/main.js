@@ -1905,3 +1905,37 @@ ipcMain.on('window-minimize', () => mainWindow.minimize());
 ipcMain.on('window-maximize', () => mainWindow.isMaximized() ? mainWindow.unmaximize() : mainWindow.maximize());
 ipcMain.on('window-close', () => app.quit());
 ipcMain.on('clear-temp-files', () => { try { if (fs.existsSync(TEMP_DIR)) { fs.readdirSync(TEMP_DIR).forEach(f => { try { fs.unlinkSync(path.join(TEMP_DIR, f)); } catch (e) { } }); } } catch (e) { } });
+
+// [NEW] PDF 유틸리티 전용: 폴더 열기 핸들러
+ipcMain.handle('open-folder', async (event, { folderPath }) => {
+    try {
+        if (!fs.existsSync(folderPath)) {
+            // 폴더가 없으면 생성 시도
+            fs.mkdirSync(folderPath, { recursive: true });
+        }
+        await shell.openPath(folderPath);
+        return { success: true };
+    } catch (e) {
+        console.error("[OpenFolder] Failed:", e);
+        return { success: false, error: e.message };
+    }
+});
+
+// [NEW] PDF 유틸리티 전용: 파일 저장 및 즉시 열기
+ipcMain.handle('save-pdf-and-open', async (event, { pdfData, fileName }) => {
+    try {
+        const desktopPath = path.join(os.homedir(), 'Desktop', 'EzImpo_Output');
+        if (!fs.existsSync(desktopPath)) fs.mkdirSync(desktopPath, { recursive: true });
+        
+        const safeName = fileName.replace(/[\\\/]/g, '_');
+        const outputPath = path.join(desktopPath, `${Date.now()}_${safeName}`);
+        
+        await fs.promises.writeFile(outputPath, Buffer.from(pdfData));
+        await shell.showItemInFolder(outputPath); // 파일 선택 상태로 폴더 열기
+        
+        return { success: true, path: outputPath };
+    } catch (e) {
+        console.error("[SaveAndOpen] Failed:", e);
+        return { success: false, error: e.message };
+    }
+});

@@ -12,10 +12,10 @@ interface PdfUtilitySidebarProps {
   fileInputRef: React.RefObject<HTMLInputElement>;
   openAccordion: string | null;
   setOpenAccordion: (id: string | null) => void;
-  activeTab: 'combine' | 'split' | 'edit' | null;
-  setActiveTab: (tab: 'combine' | 'split' | 'edit' | null) => void;
-  mode: MergeMode;
-  setMode: (mode: MergeMode) => void;
+  activeTab: 'combine' | 'split' | 'edit' | 'size' | null;
+  setActiveTab: (tab: 'combine' | 'split' | 'edit' | 'size' | null) => void;
+  mode: MergeMode | null;
+  setMode: (mode: MergeMode | null) => void;
   handleApplyMergeMode: (mode: MergeMode) => void;
   handleMerge: (shouldLoad: boolean) => void;
   splitMode: 'horizontal' | 'vertical' | 'saddle' | 'none';
@@ -27,8 +27,8 @@ interface PdfUtilitySidebarProps {
   pushHistory: () => void;
   setVisualPages: React.Dispatch<React.SetStateAction<VisualPageItem[]>>;
   setSelectedIndices: (indices: Set<number>) => void;
-  batchMode: 'extract' | 'delete';
-  setBatchMode: (mode: 'extract' | 'delete') => void;
+  batchMode: 'extract' | 'delete' | null;
+  setBatchMode: (mode: 'extract' | 'delete' | null) => void;
   extractRange: string;
   setExtractRange: (val: string) => void;
   deleteRange: string;
@@ -44,8 +44,8 @@ interface PdfUtilitySidebarProps {
   setMargins: React.Dispatch<React.SetStateAction<{ top: number; bottom: number; left: number; right: number }>>;
   isMarginSync: boolean;
   setIsMarginSync: (val: boolean) => void;
-  insertPos: 'before' | 'after';
-  setInsertPos: (val: 'before' | 'after') => void;
+  insertPos: 'before' | 'after' | null;
+  setInsertPos: (val: 'before' | 'after' | null) => void;
   insertCount: number;
   setInsertCount: (val: number) => void;
   handleInsertBlank: () => void;
@@ -59,7 +59,6 @@ export const PdfUtilitySidebar: React.FC<PdfUtilitySidebarProps> = ({
   setOpenAccordion,
   setActiveTab,
   mode,
-  setMode,
   handleApplyMergeMode,
   handleMerge,
   splitMode,
@@ -95,6 +94,29 @@ export const PdfUtilitySidebar: React.FC<PdfUtilitySidebarProps> = ({
   handleInsertBlank
 }) => {
 
+  // [NEW] 설정 변경 감지 (Dirty State) - 모든 메뉴 초기 선택 없음 통일
+  const isMergeDirty = mode !== null; 
+  const isSplitDirty = splitMode !== 'none';
+  const isSizeDirty = targetWidth > 0 || targetHeight > 0 || margins.top > 0 || margins.bottom > 0 || margins.left > 0 || margins.right > 0;
+  const isBatchDirty = batchMode !== null && (extractRange.trim() !== '' || deleteRange.trim() !== '' || selectedIndices.size > 0);
+
+  const renderApplyButton = (onClick: () => void, text: string, isDirty: boolean, icon: React.ReactNode, disabled?: boolean) => (
+    <button 
+      onClick={onClick}
+      disabled={disabled || !isDirty}
+      className={`w-full h-[44px] flex items-center justify-center space-x-3 rounded-[16px] transition-all font-extrabold text-[12px] border active:scale-95 group/apply ${
+        isDirty 
+          ? 'bg-blue-600/10 border-blue-500/40 text-blue-400 shadow-[0_0_15px_rgba(37,99,235,0.1)] cursor-pointer' 
+          : 'bg-zinc-900/50 border-zinc-800/50 text-zinc-600 opacity-60 cursor-not-allowed'
+      }`}
+    >
+      <div className={`${isDirty ? 'text-blue-500 animate-pulse' : 'text-zinc-700'}`}>
+        {icon}
+      </div>
+      <span>{text}</span>
+    </button>
+  );
+
   const renderAccordionItem = (id: string, title: string, icon: React.ReactNode, children: React.ReactNode) => {
     const isOpen = openAccordion === id;
 
@@ -106,8 +128,8 @@ export const PdfUtilitySidebar: React.FC<PdfUtilitySidebarProps> = ({
         <button
           onClick={() => {
             setOpenAccordion(isOpen ? null : id);
-            if (id === 'combine' || id === 'split' || id === 'edit') {
-              setActiveTab(id);
+            if (id === 'combine' || id === 'split' || id === 'edit' || id === 'size' || id === 'blank') {
+              setActiveTab(id as any);
             }
           }}
           className={`w-full h-[62px] px-5 flex items-center justify-between group transition-colors ${isOpen ? 'text-white' : 'text-zinc-400'}`}
@@ -188,10 +210,7 @@ export const PdfUtilitySidebar: React.FC<PdfUtilitySidebarProps> = ({
                   <span className="text-[12px] font-extrabold uppercase tracking-tight">페이지 셔플</span>
                 </button>
               </div>
-              <button onClick={() => handleMerge(true)} className="w-full flex items-center justify-center space-x-3 py-4 bg-zinc-800/80 hover:bg-zinc-800 text-zinc-300 hover:text-white rounded-[16px] transition-all text-[13px] font-extrabold border border-white/5 hover:border-zinc-700 shadow-lg active:scale-[0.98] group/preview">
-                <RefreshCw size={18} className="group-hover/preview:rotate-180 transition-transform duration-500" />
-                <span>병합 적용 미리보기에 반영</span>
-              </button>
+              {renderApplyButton(() => handleMerge(true), "병합 옵션 현재 상태에 반영", isMergeDirty, <RefreshCw size={18} />)}
             </div>
           ))}
 
@@ -223,14 +242,7 @@ export const PdfUtilitySidebar: React.FC<PdfUtilitySidebarProps> = ({
                 </div>
               </div>
 
-              <button 
-                onClick={handleSplitExecution}
-                disabled={selectedIndices.size === 0}
-                className="w-full h-[40px] flex items-center justify-center space-x-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl transition-all font-extrabold text-[12px] shadow-[0_4px_15px_rgba(37,99,235,0.3)] active:scale-95 group/slex"
-              >
-                <Scissors size={14} className="group-hover/slex:rotate-12 transition-transform" />
-                <span>설정 적용으로 페이지 분할 실행</span>
-              </button>
+              {renderApplyButton(handleSplitExecution, "이 가로/세로 분할을 현재 상태에 반영", isSplitDirty, <Scissors size={18} />, selectedIndices.size === 0 || !isSplitDirty)}
             </div>
           ))}
 
@@ -239,11 +251,11 @@ export const PdfUtilitySidebar: React.FC<PdfUtilitySidebarProps> = ({
               <div className="grid grid-cols-2 gap-2">
                 <button onClick={() => { pushHistory(); setVisualPages(prev => prev.map((p, i) => selectedIndices.has(i) ? { ...p, rotation: (p.rotation + 90) % 360 } : p)); }} disabled={selectedIndices.size === 0} className="flex flex-col items-center justify-center py-3.5 bg-zinc-900 border border-zinc-800 rounded-2xl hover:bg-zinc-800 hover:border-zinc-700 text-zinc-300 disabled:opacity-20 transition-all group/edit">
                   <RotateCw size={18} className="mb-1.5 text-blue-500 group-hover/edit:rotate-90 transition-transform duration-500" />
-                  <span className="text-[10px] font-extrabold uppercase tracking-tight">90° 회전</span>
+                  <span className="text-[10px] font-extrabold uppercase tracking-tight">90° 회전하기</span>
                 </button>
-                <button onClick={() => { pushHistory(); setVisualPages(prev => prev.filter((_, i) => !selectedIndices.has(i))); setSelectedIndices(new Set()); }} disabled={selectedIndices.size === 0} className="flex flex-col items-center justify-center py-3.5 bg-zinc-900 border border-zinc-800 rounded-2xl hover:bg-red-950/20 hover:border-red-900/50 text-zinc-300 disabled:opacity-20 transition-all group/del">
+                <button onClick={() => { if(window.confirm("선택한 페이지를 삭제하시겠습니까?")) { pushHistory(); setVisualPages(prev => prev.filter((_, i) => !selectedIndices.has(i))); setSelectedIndices(new Set()); } }} disabled={selectedIndices.size === 0} className="flex flex-col items-center justify-center py-3.5 bg-zinc-900 border border-zinc-800 rounded-2xl hover:bg-red-950/20 hover:border-red-900/50 text-zinc-300 disabled:opacity-20 transition-all group/del">
                   <Trash2 size={18} className="mb-1.5 text-red-500 group-hover/del:scale-110 transition-transform" />
-                  <span className="text-[11px] font-extrabold uppercase tracking-tight">선택 삭제</span>
+                  <span className="text-[11px] font-extrabold uppercase tracking-tight">선택 삭제하기</span>
                 </button>
               </div>
 
@@ -251,8 +263,8 @@ export const PdfUtilitySidebar: React.FC<PdfUtilitySidebarProps> = ({
 
               <div className="space-y-3">
                 <div className="flex bg-zinc-950 p-1.5 rounded-2xl border border-white/5 shadow-inner">
-                  <button onClick={() => setBatchMode('extract')} className={`flex-1 py-1.5 text-[11px] font-extrabold rounded-xl transition-all ${batchMode === 'extract' ? 'bg-blue-600 text-white shadow-lg' : 'text-zinc-500 hover:text-zinc-300'}`}>추출 모드</button>
-                  <button onClick={() => setBatchMode('delete')} className={`flex-1 py-1.5 text-[11px] font-extrabold rounded-xl transition-all ${batchMode === 'delete' ? 'bg-red-600 text-white shadow-lg' : 'text-zinc-500 hover:text-zinc-300'}`}>삭제 모드</button>
+                  <button onClick={() => setBatchMode(batchMode === 'extract' ? null : 'extract')} className={`flex-1 py-1.5 text-[11px] font-extrabold rounded-xl transition-all ${batchMode === 'extract' ? 'bg-blue-600 text-white shadow-lg' : 'text-zinc-500 hover:text-zinc-300'}`}>추출 모드</button>
+                  <button onClick={() => setBatchMode(batchMode === 'delete' ? null : 'delete')} className={`flex-1 py-1.5 text-[11px] font-extrabold rounded-xl transition-all ${batchMode === 'delete' ? 'bg-red-600 text-white shadow-lg' : 'text-zinc-500 hover:text-zinc-300'}`}>삭제 모드</button>
                 </div>
                 <div className="relative group/input">
                   <textarea
@@ -261,15 +273,9 @@ export const PdfUtilitySidebar: React.FC<PdfUtilitySidebarProps> = ({
                     placeholder="예: 1-5, 8 (전체는 비워두기)"
                     className="w-full bg-zinc-900/50 border border-zinc-800 rounded-2xl p-3 pt-4 text-[13px] font-mono resize-none h-18 text-zinc-200 focus:outline-none focus:border-blue-500/50 transition-all placeholder:text-zinc-700"
                   />
-                  <div className="absolute right-3 top-2 text-[10px] font-extrabold text-zinc-600 uppercase tracking-widest">{batchMode === 'extract' ? '추출 범위' : '삭제 범위'}</div>
+                  <div className="absolute right-3 top-2 text-[10px] font-extrabold text-zinc-600 uppercase tracking-widest">{batchMode === 'extract' ? '추출 범위' : (batchMode === 'delete' ? '삭제 범위' : '범위 선택')}</div>
                 </div>
-                <button 
-                  onClick={handleBatchExecution}
-                  className={`w-full flex items-center justify-center space-x-3 py-3 rounded-[16px] transition-all text-[12px] font-extrabold active:scale-[0.98] shadow-lg ${batchMode === 'extract' ? 'bg-zinc-800 text-blue-400 border border-blue-900/30' : 'bg-red-950/30 text-red-400 border border-red-900/30'}`}
-                >
-                  {batchMode === 'extract' ? <ExternalLink size={16} /> : <Trash2 size={16} />}
-                  <span>범위 {batchMode === 'extract' ? '추출' : '삭제'} 실행</span>
-                </button>
+                {renderApplyButton(handleBatchExecution, `${!batchMode ? '범위 추출 또는 삭제' : (batchMode === 'extract' ? '추출' : '삭제')} 범위를 현재 상태에 반영`, isBatchDirty, batchMode === 'extract' ? <ExternalLink size={16} /> : <Trash2 size={16} />)}
               </div>
             </div>
           ))}
@@ -329,7 +335,6 @@ export const PdfUtilitySidebar: React.FC<PdfUtilitySidebarProps> = ({
                 </div>
 
                 <div className="flex flex-col items-center space-y-1 relative py-1 container-tight">
-                  {/* Row 1: TOP */}
                   <div className="flex flex-col items-center">
                     <span className="text-[10px] text-zinc-500 font-bold mb-0.5 uppercase tracking-tighter">TOP</span>
                     <div className="w-[60px] h-[32px] bg-zinc-900 border border-zinc-800 rounded-lg flex items-center justify-center focus-within:border-emerald-500/50 transition-all shadow-inner">
@@ -347,10 +352,8 @@ export const PdfUtilitySidebar: React.FC<PdfUtilitySidebarProps> = ({
                     </div>
                   </div>
 
-                  {/* Row 2: LEFT - CENTER - RIGHT */}
                   <div className="flex items-center justify-center space-x-1 w-full px-0.5">
                     <span className="text-[10px] text-zinc-500 font-bold uppercase tracking-tighter w-8 text-right flex-shrink-0">LEFT</span>
-                    
                     <div className="w-[60px] h-[32px] bg-zinc-900 border border-zinc-800 rounded-lg flex items-center justify-center focus-within:border-emerald-500/50 transition-all shadow-inner flex-shrink-0">
                       <input 
                         type="number" 
@@ -364,15 +367,12 @@ export const PdfUtilitySidebar: React.FC<PdfUtilitySidebarProps> = ({
                         placeholder="0" 
                       />
                     </div>
-
                     <button 
                       onClick={() => setIsMarginSync(!isMarginSync)}
                       className={`w-[60px] h-[32px] flex flex-shrink-0 items-center justify-center rounded-lg border-2 transition-all relative overflow-hidden group/sync ${isMarginSync ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-400 shadow-[0_0_10px_rgba(16,185,129,0.1)]' : 'bg-zinc-900/50 border-zinc-800 text-zinc-600 hover:border-zinc-700'}`}
                     >
                       <span className="text-[9.5px] font-extrabold uppercase tracking-tighter leading-none text-center leading-tight">전체설정</span>
-                      <div className={`absolute bottom-0 left-0 right-0 h-0.5 transition-all ${isMarginSync ? 'bg-emerald-500' : 'bg-transparent'}`} />
                     </button>
-
                     <div className="w-[60px] h-[32px] bg-zinc-900 border border-zinc-800 rounded-lg flex items-center justify-center focus-within:border-emerald-500/50 transition-all shadow-inner flex-shrink-0">
                       <input 
                         type="number" 
@@ -386,11 +386,9 @@ export const PdfUtilitySidebar: React.FC<PdfUtilitySidebarProps> = ({
                         placeholder="0" 
                       />
                     </div>
-
                     <span className="text-[10px] text-zinc-500 font-bold uppercase tracking-tighter w-8 text-left flex-shrink-0">RIGHT</span>
                   </div>
 
-                  {/* Row 3: BOTTOM */}
                   <div className="flex flex-col items-center">
                     <div className="w-[60px] h-[32px] bg-zinc-900 border border-zinc-800 rounded-lg flex items-center justify-center focus-within:border-emerald-500/50 transition-all shadow-inner">
                       <input 
@@ -410,18 +408,15 @@ export const PdfUtilitySidebar: React.FC<PdfUtilitySidebarProps> = ({
                 </div>
               </div>
               
-              <button onClick={() => handleMerge(true)} className="w-full flex items-center justify-center space-x-3 py-4 bg-zinc-800/80 hover:bg-zinc-800 text-zinc-300 hover:text-white rounded-[16px] transition-all text-[13px] font-extrabold border border-white/5 hover:border-zinc-700 shadow-xl active:scale-[0.98] group/size">
-                <RefreshCw size={18} className="text-zinc-500 group-hover/size:rotate-180 transition-transform duration-500" />
-                <span>설정값 적용 및 미리보기 갱신</span>
-              </button>
+              {renderApplyButton(() => handleMerge(true), "크기 및 여백 현재 상태에 반영", isSizeDirty, <RefreshCw size={18} />)}
             </div>
           ))}
 
           {renderAccordionItem('blank', '빈 페이지 삽입', <PlusSquare size={18} />, (
             <div className="space-y-3">
               <div className="flex bg-zinc-950 p-1.5 rounded-2xl border border-white/5 shadow-inner">
-                <button onClick={() => setInsertPos('before')} className={`flex-1 py-2 text-[12px] font-extrabold rounded-xl transition-all ${insertPos === 'before' ? 'bg-blue-600 text-white shadow-lg' : 'text-zinc-500 hover:text-zinc-300'}`}>앞에 삽입</button>
-                <button onClick={() => setInsertPos('after')} className={`flex-1 py-2 text-[12px] font-extrabold rounded-xl transition-all ${insertPos === 'after' ? 'bg-blue-600 text-white shadow-lg' : 'text-zinc-500 hover:text-zinc-300'}`}>뒤에 삽입</button>
+                <button onClick={() => setInsertPos(insertPos === 'before' ? null : 'before')} className={`flex-1 py-1.5 text-[11px] font-extrabold rounded-xl transition-all ${insertPos === 'before' ? 'bg-blue-600 text-white shadow-lg' : 'text-zinc-500 hover:text-zinc-300'}`}>앞에 삽입</button>
+                <button onClick={() => setInsertPos(insertPos === 'after' ? null : 'after')} className={`flex-1 py-1.5 text-[11px] font-extrabold rounded-xl transition-all ${insertPos === 'after' ? 'bg-blue-600 text-white shadow-lg' : 'text-zinc-500 hover:text-zinc-300'}`}>뒤에 삽입</button>
               </div>
               <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-3 flex items-center justify-between px-5">
                 <span className="text-[11px] text-zinc-500 font-extrabold uppercase tracking-widest">삽입 페이지 수</span>
@@ -432,40 +427,37 @@ export const PdfUtilitySidebar: React.FC<PdfUtilitySidebarProps> = ({
                   className="w-16 bg-transparent text-lg font-extrabold text-blue-400 focus:outline-none text-right"
                 />
               </div>
-              <button
-                onClick={handleInsertBlank}
-                className="w-full flex items-center justify-center space-x-3 py-4 bg-zinc-800/80 hover:bg-zinc-800 text-blue-400 font-extrabold text-[13px] rounded-[16px] border border-white/5 shadow-2xl transition-all active:scale-[0.98] group/blank"
-              >
-                <PlusCircle size={18} />
-                <span className="group-hover/blank:scale-105 transition-transform inline-block">빈 페이지 즉시 삽입</span>
-              </button>
+              {renderApplyButton(handleInsertBlank, "빈 페이지 즉시 삽입", insertPos !== null, <PlusCircle size={18} />)}
             </div>
           ))}
         </div>
       </div>
 
-      <div className="p-5 border-t border-white/5 bg-zinc-950/80 backdrop-blur-xl space-y-2.5">
-        <button 
-          onClick={() => handleMerge(false)}
-          disabled={files.length === 0}
-          className="w-full flex items-center justify-center space-x-3 h-[52px] bg-blue-600 hover:bg-blue-500 disabled:bg-zinc-800 disabled:text-zinc-600 text-white rounded-2xl transition-all font-extrabold text-[14px] shadow-[0_8px_20px_rgba(37,99,235,0.3)] active:scale-95 group/main"
-        >
-          <Zap size={18} className="group-hover:scale-110 transition-transform" />
-          <span>최종 결과 임포즈로 보내기</span>
-        </button>
-        
-        <button 
-          onClick={() => handleMerge(false)}
-          disabled={files.length === 0}
-          className="w-full flex items-center justify-center space-x-3 h-[44px] bg-zinc-800 hover:bg-zinc-700 disabled:opacity-20 text-zinc-300 rounded-2xl transition-all font-bold text-[13px] border border-white/5 active:scale-95 group/save"
-        >
-          <Download size={16} />
-          <span>파일 저장 및 폴더 열기</span>
-        </button>
-        
-        <div className="text-center">
-          <span className="text-[10px] text-zinc-600 font-medium uppercase tracking-widest">최종 결과물 생성 및 전송</span>
+      {/* [FINAL TWO MASTER BUTTONS] */}
+      <div className="p-5 border-t border-white/5 bg-zinc-950/90 backdrop-blur-2xl space-y-3 shadow-[0_-10px_40px_rgba(0,0,0,0.4)]">
+        <div className="flex flex-col space-y-1 mb-2 px-1">
+            <span className="text-[10px] text-zinc-500 font-bold uppercase tracking-[0.2em] text-center">PDF Utility Master Action</span>
+            <div className="h-0.5 w-8 bg-blue-600 mx-auto rounded-full" />
         </div>
+
+        <button 
+          onClick={() => handleMerge(false)}
+          disabled={files.length === 0}
+          className="w-full flex items-center justify-center space-x-4 h-[60px] bg-gradient-to-r from-blue-700 to-blue-600 hover:from-blue-600 hover:to-blue-500 disabled:from-zinc-800 disabled:to-zinc-800 disabled:text-zinc-600 text-white rounded-[22px] transition-all font-black text-[15px] shadow-[0_10px_25px_rgba(37,99,235,0.4)] active:scale-[0.97] group/main relative overflow-hidden"
+        >
+          <div className="absolute inset-0 bg-white/5 translate-y-[100%] group-hover/main:translate-y-0 transition-transform duration-300" />
+          <Zap size={20} className="group-hover:scale-125 transition-transform fill-white" />
+          <span className="relative z-10">최종 결과 임포즈로 보내기</span>
+        </button>
+        
+        <button 
+          onClick={() => handleMerge(false)}
+          disabled={files.length === 0}
+          className="w-full flex items-center justify-center space-x-4 h-[48px] bg-zinc-900 hover:bg-zinc-800 disabled:opacity-20 text-zinc-300 hover:text-white rounded-[18px] transition-all font-extrabold text-[13px] border border-zinc-800 hover:border-zinc-700 active:scale-[0.97] group/save shadow-lg"
+        >
+          <Download size={18} className="group-hover:translate-y-0.5 transition-transform" />
+          <span>작업 파일 저장 및 폴더 열기</span>
+        </button>
       </div>
     </div>
   );

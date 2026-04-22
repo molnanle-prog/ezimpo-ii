@@ -29,13 +29,13 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
   const [centerBleed, setCenterBleed] = useState(0);
   const [targetPages, setTargetPages] = useState('');
   const [insertCount, setInsertCount] = useState(1);
-  const [insertPos, setInsertPos] = useState<'before' | 'after'>('after');
+  const [insertPos, setInsertPos] = useState<'before' | 'after' | null>(null);
   const [extractRange, setExtractRange] = useState('');
   const [deleteRange, setDeleteRange] = useState('');
-  const [batchMode, setBatchMode] = useState<'extract' | 'delete'>('extract');
+  const [batchMode, setBatchMode] = useState<'extract' | 'delete' | null>(null);
   const [undoStack, setUndoStack] = useState<{ visualPages: VisualPageItem[], files: FileItem[] }[]>([]);
   
-  const [mode, setMode] = useState<MergeMode>('merge');
+  const [mode, setMode] = useState<MergeMode | null>(null);
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('grid');
   const [layoutMode, setLayoutMode] = useState<'default' | 'horizontal' | 'vertical'>('vertical');
   
@@ -253,6 +253,15 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
 
   const handleApplyMergeMode = (newMode: MergeMode) => {
     pushHistory();
+    
+    // [MOD] 이미 선택된 모드를 다시 누르면 해제 (사용자 요청: 초기 선택 해제 및 토글)
+    if (mode === newMode) {
+      setMode(null);
+      // 모드 해제 시에는 원래 상태(merge - 기본 정렬)로 되돌릴지, 아니면 현재 상태 유지할지 결정
+      // 여기서는 UI의 혼란을 막기 위해 선택만 해제하고 배치는 유지합니다.
+      return;
+    }
+
     setMode(newMode);
 
     let nextPages: VisualPageItem[] = [...visualPages];
@@ -383,6 +392,10 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
   };
 
   const handleBatchExecution = async () => {
+    if (!batchMode) {
+      alert("추출 또는 삭제 모드를 선택해주세요.");
+      return;
+    }
     pushHistory();
     const indicesToProcess = new Set<number>();
     const rangeText = batchMode === 'extract' ? extractRange : deleteRange;
