@@ -15,6 +15,7 @@ import { DownloadModal } from './components/DownloadModal'; // [NEW]
 import { PreflightModal } from './components/PreflightModal'; // [NEW]
 import { FlattenProgressModal } from './components/FlattenProgressModal'; // [NEW]
 import { KeywordManagerModal } from './components/KeywordManagerModal';
+import { MixedOrientationModal } from './components/MixedOrientationModal';
 import { ImpositionMode } from './types';
 import { SettingsProvider, useSettings } from './state/AppContext';
 import { useLicense } from './hooks/useLicense';
@@ -120,6 +121,7 @@ const AppContent: React.FC = () => {
   const [downloadProgress, setDownloadProgress] = useState<any>(null); // [NEW]
   const [manualTab, setManualTab] = useState<any>('basic');
   const [showPreflightModal, setShowPreflightModal] = useState(false); // [NEW]
+  const [showMixedOrientationModal, setShowMixedOrientationModal] = useState(false); // [NEW]
 
   const openManual = (tab: any = 'basic') => {
     setManualTab(tab);
@@ -279,6 +281,25 @@ const AppContent: React.FC = () => {
     isProblematic
   );
 
+  // [NEW] Wrapper to intercept export and show warning if mixed orientation
+  const handleExportClick = () => {
+    if (ui.isMixedOrientation) {
+      // 혼합 문서인 경우 경고 모달만 먼저 띄움 (내보내기 모달은 아직 띄우지 않음)
+      setShowMixedOrientationModal(true);
+    } else {
+      // 단일 방향인 경우 바로 내보내기 모달 오픈
+      handleExport();
+    }
+  };
+
+  const handleMixedOrientationConfirm = () => {
+    setShowMixedOrientationModal(false);
+    // 경고 확인이 완료된 '후'에 내보내기 모달 오픈으로 이어짐
+    setTimeout(() => {
+      handleExport();
+    }, 100);
+  };
+
   // [NEW] Preflight Hook
   const preflight = usePreflight();
 
@@ -415,7 +436,7 @@ const AppContent: React.FC = () => {
           totalSheets={totalSheets}
           sheetNavMax={sheetNavMax}
           licenseInfo={licenseInfo}
-          onExport={handleExport}
+          onExport={handleExportClick}
           isExportDisabled={(!file && !tempPath) || isPdfProcessing || isExporting}
           onShowLicense={() => setShowLicenseModal(true)}
           onShowManual={() => setShowManual(true)}
@@ -531,11 +552,17 @@ const AppContent: React.FC = () => {
         />
         {/* [MODIFIED] Pass detailed rotation status */}
         <ExportModal
-          isOpen={showExportModal}
+          isOpen={showExportModal && !showMixedOrientationModal}
           onClose={() => setShowExportModal(false)}
           onConfirm={actualExport}
           isProblematic={isProblematic}
           twoPageLayoutMode={job.twoPageLayoutMode}
+          isMixedOrientation={ui.isMixedOrientation}
+        />
+        <MixedOrientationModal 
+          isOpen={showMixedOrientationModal}
+          onClose={() => setShowMixedOrientationModal(false)}
+          onConfirm={handleMixedOrientationConfirm}
         />
         <DownloadModal
           isOpen={!!downloadProgress}

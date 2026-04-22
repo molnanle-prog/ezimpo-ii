@@ -23,15 +23,14 @@ interface ScalingParams {
 export const calculateContentScale = (params: ScalingParams): number => {
     const { settings, pageWidth, pageHeight } = params;
 
-    // [Road A] FINAL FIDELITY PROTECTION
+    // [Road A] FINAL FIDELITY PROTECTION: Do not auto-shrink if auto-rotate is handled by engine
     const isActuallyLandscape = (pageWidth > pageHeight + 0.1);
     const isSwappedLandscape = (pageHeight > pageWidth + 0.1);
     const isOriginalLandscape = (settings.originalSize?.width || 0) > (settings.originalSize?.height || 0);
 
     const isProtectivePath = isActuallyLandscape || isSwappedLandscape || isOriginalLandscape;
-    const isExported = (settings as any).isExported === true;
 
-    if (isExported || (settings.enableAutoRotate && isProtectivePath)) {
+    if (settings.enableAutoRotate && isProtectivePath) {
         return 1.0;
     }
 

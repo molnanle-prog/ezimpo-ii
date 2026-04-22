@@ -9,6 +9,7 @@ interface ExportModalProps {
   onConfirm: (settings: ExportSettings) => void;
   isProblematic?: boolean;      
   twoPageLayoutMode?: boolean; // [UNIFIED] Name unified to match job settings
+  isMixedOrientation?: boolean; // [NEW] Added for mixed orientation warning
 }
 
 export const ExportModal: React.FC<ExportModalProps> = ({ 
@@ -16,7 +17,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     onClose, 
     onConfirm,
     isProblematic = false,
-    twoPageLayoutMode = false
+    twoPageLayoutMode = false,
+    isMixedOrientation = false
 }) => {
   const [selectedDpi, setSelectedDpi] = useState<'original' | 300 | 150>('original');
 

@@ -575,25 +575,25 @@ export const usePdfManager = () => {
             let firstW = 0, firstH = 0;
             let previewRotationDetected = false;
 
-            for (let i = 1; i <= Math.min(pdf.numPages, 10); i++) {
+            for (let i = 1; i <= pdf.numPages; i++) {
                 const pg = await pdf.getPage(i);
                 const vp = pg.getViewport({ scale: 1 });
                 const curW = Math.round(vp.width * 25.4 / 72);
                 const curH = Math.round(vp.height * 25.4 / 72);
 
-                // [DOUBLE-GUARD] 눈에 보이는 회전값이 있는데 정규화가 안 된 경우 감지
                 if (pg.rotate !== 0 && !wasNormalized) {
                     previewRotationDetected = true;
-                    console.warn(`[Bridge-Diag] PREVIEW DETECTED ROTATION (${pg.rotate}deg) on Page ${i} that Backend missed!`);
                 }
 
                 if (i === 1) {
                     firstW = curW; firstH = curH;
                 } else {
-                    const isCurLandscape = curW > curH;
-                    const isFirstLandscape = firstW > firstH;
+                    const isCurLandscape = curW > (curH + 0.5);
+                    const isFirstLandscape = firstW > (firstH + 0.5);
                     if (isCurLandscape !== isFirstLandscape) {
                         isPhysicalMixed = true;
+                        // [OPTIMIZATION] 방향 혼합이 발견되면 나머지 페이지 검사 중단
+                        break;
                     }
                 }
             }

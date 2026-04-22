@@ -442,7 +442,7 @@ const wheelTimeoutRef = useRef<number | null>(null);
                 const pNumForLabel = pageNumber || virtualPageNumber;
                 let finalLabelYOffset = 0;
 
-                const renderStatusBadges = (box: any, pNum: number, isAuto: boolean, topOffset: number = 0) => {
+                const renderStatusBadges = (box: any, pNum: number, isAuto: boolean, topOffset: number = 0, scale: number = 1) => {
                     const bW = 27, bH = 7.5, bPadding = 1.5;
                     let finalAuto = isAuto;
                     if (settings.enableAutoRotate && pNum) {
@@ -453,7 +453,14 @@ const wheelTimeoutRef = useRef<number | null>(null);
 
                     const badgeConfigs = [];
                     if (rasterizedPages.includes(pNum)) badgeConfigs.push({ text: "이미지변환", color: "#f59e0b", textColor: "#000" });
-                    if (finalAuto) badgeConfigs.push({ text: "자동회전", color: "#2563eb", textColor: "#fff" });
+                    
+                    if (finalAuto) {
+                        badgeConfigs.push({ text: "자동회전", color: "#2563eb", textColor: "#fff" });
+                    } else if (scale < 0.999) {
+                        // [NEW] 가로/세로 방향 불일치 등으로 자동축소가 발생한 경우 빨간색 박스로 표시
+                        badgeConfigs.push({ text: "자동축소", color: "#ef4444", textColor: "#fff" });
+                    }
+
                     if (badgeConfigs.length === 0) return "";
 
                     const isFlipped = slot.layoutRotation === 180;
@@ -463,7 +470,7 @@ const wheelTimeoutRef = useRef<number | null>(null);
                     let res = "";
                     badgeConfigs.forEach((b, i) => {
                         const rx = bx, ry = isFlipped ? (by - (i * (bH + 1.2))) : (by + (i * (bH + 1.2)));
-                        res += `<rect x="${rx}" y="${ry}" width="${bW}" height="${bH}" rx="1" fill="${b.color}" stroke="${b.textColor === '#fff' ? '#fff' : '#000'}" stroke-width="0.3"/><text x="${rx + bW/2}" y="${ry + bH/2}" font-size="5.2" fill="${b.textColor}" text-anchor="middle" font-weight="700" dominant-baseline="central" ${b.text === "자동회전" ? 'style="letter-spacing: -0.1mm;"' : ''}>${b.text}</text>`;
+                        res += `<rect x="${rx}" y="${ry}" width="${bW}" height="${bH}" rx="1" fill="${b.color}" stroke="${b.textColor === '#fff' ? '#fff' : '#000'}" stroke-width="0.3"/><text x="${rx + bW/2}" y="${ry + bH/2}" font-size="5.2" fill="${b.textColor}" text-anchor="middle" font-weight="700" dominant-baseline="central" ${ (b.text === "자동회전" || b.text === "자동축소") ? 'style="letter-spacing: -0.1mm;"' : ''}>${b.text}</text>`;
                     });
                     return res;
                 };
@@ -490,10 +497,10 @@ const wheelTimeoutRef = useRef<number | null>(null);
                     // 상태 배지 렌더링 (레이블 아래로 오프셋 적용)
                     if (twoPageLayout) {
                         twoPageLayout.slides.forEach((slide: any) => {
-                            badgeLayer += renderStatusBadges(slide.box, slide.sourcePage, !!slide.isAutoRotated, finalLabelYOffset);
+                            badgeLayer += renderStatusBadges(slide.box, slide.sourcePage, !!slide.isAutoRotated, finalLabelYOffset, slide.scaleX || 1);
                         });
                     } else {
-                        badgeLayer += renderStatusBadges(trimBox, pNumForLabel, !!slot.isAutoRotated, finalLabelYOffset);
+                        badgeLayer += renderStatusBadges(trimBox, pNumForLabel, !!slot.isAutoRotated, finalLabelYOffset, slot.scaleX || 1);
                     }
                 }
 
