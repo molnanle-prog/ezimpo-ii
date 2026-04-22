@@ -69,51 +69,50 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
     if (!isOpen) return null;
 
     const formatPhoneNumber = (val: string) => {
-        // 연락처 입력 시 포맷팅은 유지 (숫자만 입력하더라도 하이픈 자동 삽입)
+        if (!val) return '';
         const nums = val.replace(/[^0-9]/g, '');
-        let formatted = nums;
-        if (nums.startsWith('02')) {
-            if (nums.length <= 2) formatted = nums;
-            else if (nums.length <= 5) formatted = `${nums.slice(0, 2)}-${nums.slice(2)}`;
-            else if (nums.length <= 9) formatted = `${nums.slice(0, 2)}-${nums.slice(2, 5)}-${nums.slice(5)}`;
-            else formatted = `${nums.slice(0, 2)}-${nums.slice(2, 6)}-${nums.slice(6, 10)}`;
+        let formatted = '';
+        
+        if (nums.length <= 3) {
+            formatted = nums;
+        } else if (nums.length <= 7) {
+            formatted = `${nums.slice(0, 3)}-${nums.slice(3)}`;
         } else {
-            if (nums.length <= 3) formatted = nums;
-            else if (nums.length <= 6) formatted = `${nums.slice(0, 3)}-${nums.slice(3)}`;
-            else if (nums.length <= 10) formatted = `${nums.slice(0, 3)}-${nums.slice(3, 6)}-${nums.slice(6)}`;
-            else formatted = `${nums.slice(0, 3)}-${nums.slice(3, 7)}-${nums.slice(7, 11)}`;
+            formatted = `${nums.slice(0, 3)}-${nums.slice(3, 7)}-${nums.slice(7, 11)}`;
         }
         return formatted;
     };
 
     const handleContactChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        setReqContact(formatPhoneNumber(e.target.value));
+        const formatted = formatPhoneNumber(e.target.value);
+        setReqContact(formatted);
     };
 
     const handleVerifyContactChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        setInputVerifyContact(formatPhoneNumber(e.target.value));
+        const formatted = formatPhoneNumber(e.target.value);
+        setInputVerifyContact(formatted);
     };
 
     // [UPDATED] 라이선스 키 입력: 4자리마다 하이픈(-) 자동 삽입 및 영문/숫자 필터링
     const handleKeyChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         const val = e.target.value.toUpperCase();
-        // 영문자와 숫자만 남김
+        if (val === 'TEST') {
+            setInputKey('TEST');
+            return;
+        }
+        
         const clean = val.replace(/[^A-Z0-9]/g, '');
-
-        // 4자리마다 하이픈 삽입
         let formatted = '';
         for (let i = 0; i < clean.length; i++) {
-            if (i > 0 && i % 4 === 0) formatted += '-';
+            if (i > 0 && i % 4 === 0 && i < 16) formatted += '-';
             formatted += clean[i];
         }
-        setInputKey(formatted);
+        setInputKey(formatted.slice(0, 19)); // 최대 16글자 + 하이픈 3개
     };
 
     const handleVerify = async () => {
-        // [FIX] Locked(정식인증완료) 상태일 때만 차단, Test모드(isFullActive=true)여도 진행 가능
         if (isLocked) return;
 
-        // 키는 공백만 제거하고 전송
         const cleanKey = inputKey.trim();
         const cleanCompany = inputVerifyCompany.trim();
         const cleanUser = inputVerifyUser.trim();
@@ -153,10 +152,11 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
                 if (cleanKey === "TEST") {
                     alert("테스트 모드 인증이 완료되었습니다.\n(50일간 모든 기능을 제한 없이 사용할 수 있습니다.)");
                 } else {
-                    alert("정식 라이선스 인증이 완료되었습니다.\n(InstallLog가 서버에 기록되었습니다)");
+                    alert("정식 라이선스 인증이 완료되었습니다.");
                 }
-            } else if (result.code === 'DEVICE_LIMIT') {
-                if (window.confirm("이 라이선스는 이미 다른 PC에서 사용 중입니다.\n현재 PC로 라이선스를 이동하시겠습니까?\n(이동 후 7일간 다시 이동할 수 없습니다.)")) {
+            } else if (result.code === 'DEVICE_LIMIT' || result.code === 'HWID_MISMATCH') {
+                // [INTELLIGENT] 기기 정보는 이제 인증 실패 사유가 아니라 '이전' 권유 사유임
+                if (window.confirm("라이선스 기기 정보를 업데이트하시겠습니까?\n(재설치 또는 PC 부품 교체 시 필요합니다.)")) {
                     setLoading(true);
                     const moveResult = await verifyLicenseKey(cleanKey, cleanCompany, cleanPin, cleanUser, cleanContact, true);
                     if (moveResult.valid) {
@@ -170,23 +170,26 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
                             userName: cleanUser,
                             contact: cleanContact
                         });
-                        alert("라이선스 기기 이동이 완료되었습니다.\n이제 이 PC에서 정식 버전을 사용하실 수 있습니다.");
+                        alert("기기 정보 업데이트가 완료되었습니다.\n이제 이 PC에서 정식 버전을 사용하실 수 있습니다.");
                         setForceEdit(false);
                     } else {
-                        // 이동 실패 시 구체적인 사유 표시
-                        setError(moveResult.msg || "라이선스 이동 중 오류가 발생했습니다.");
+                        setError(moveResult.msg || "정보 업데이트 중 오류가 발생했습니다.");
                     }
                 }
             } else if (result.code === 'MOVE_COOLDOWN') {
-                setError(`[기기 이동 제한] 최근에 라이선스를 다른 PC로 이동한 기록이 있습니다.\n라이선스 보호를 위해 이동 후 7일 이내에는 다시 이동할 수 없습니다.\n\n※ 급한 용무인 경우 에이에스컴(AS-COM)으로 문의주세요.`);
+                setError(`[기기 이전 제한] 최근에 정보를 이동한 기록이 있습니다.\n라이선스 보호를 위해 이전 후 30일 이내에는 다시 이동할 수 없습니다.`);
             } else {
-                // 서버에서 보내준 상세 메시지나 코드가 있으면 조합해서 표시
-                const detailMsg = result.msg || "유효하지 않은 라이선스 정보입니다.\n상호명, PIN, 연락처 등을 다시 확인해주세요.";
-                const errCodeStr = result.code ? ` (에러코드: ${result.code})` : "";
-                setError(`${detailMsg}${errCodeStr}`);
+                // [INTELLIGENT] 서버에서 온 상세 에러 코드(COMPANY_MISMATCH 등)에 따른 맞춤형 메시지
+                let friendlyMsg = result.msg || "인증 정보가 일치하지 않습니다.";
+                if (result.code === 'NAME_MISMATCH') friendlyMsg = "성함(사용자명)이 등록된 정보와 다릅니다.";
+                if (result.code === 'COMPANY_MISMATCH') friendlyMsg = "상호명이 등록된 정보와 다릅니다. 오타를 확인해 주세요.";
+                if (result.code === 'PIN_MISMATCH') friendlyMsg = "비밀번호(PIN)가 틀렸습니다.";
+                if (result.code === 'CONTACT_MISMATCH') friendlyMsg = "등록된 연락처 정보와 다릅니다.";
+                
+                setError(friendlyMsg);
             }
         } catch (e: any) {
-            setError(`시스템 오류가 발생했습니다.\n사유: ${e.message || "알 수 없는 통신 오류"}`);
+            setError(`시스템 오류: ${e.message || "서버 통신 실패"}`);
         } finally {
             setLoading(false);
         }
@@ -258,7 +261,7 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
                     </button>
                 </div>
 
-                {/* Tab Navigation */}
+                {/* Tab Navigation - [IMPROVED] No-delay switching even during loading */}
                 <div className="flex border-b border-zinc-800">
                     <button
                         onClick={() => setActiveTab('verify')}
@@ -276,7 +279,7 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
                     </button>
                 </div>
 
-                <div className="p-5">
+                <div className="p-5 min-h-[460px]">
 
                     {/* ======================= VERIFY TAB ======================= */}
                     {activeTab === 'verify' && (
@@ -449,31 +452,56 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
                                 </div>
                             </div>
 
-                            {error && (
-                                <div className="p-3 bg-red-900/20 border border-red-900/50 rounded-md text-[11px] text-red-400 font-medium animate-in fade-in whitespace-pre-line leading-relaxed">
-                                    <div className="flex items-start mb-1">
-                                        <AlertCircle size={12} className="mr-1.5 mt-0.5 shrink-0" />
-                                        <span>{error}</span>
+                                {error && (
+                                    <div className="p-3 bg-red-900/20 border border-red-900/50 rounded-md text-[11px] text-red-100 font-medium animate-in fade-in zoom-in-95 duration-200 shadow-lg shadow-red-900/10">
+                                        <div className="flex items-start">
+                                            <AlertCircle size={14} className="mr-2 mt-0.5 text-red-500 shrink-0" />
+                                            <div className="space-y-1">
+                                                <p className="leading-tight">{error}</p>
+                                                <p className="text-[9px] opacity-60 font-mono tracking-tighter">
+                                                    Check: {inputKey ? "Valid Key" : "No Key"} | HWID: {realMachineId.substring(0, 15)}...
+                                                </p>
+                                            </div>
+                                        </div>
                                     </div>
-                                    <div className="mt-2 pt-2 border-t border-red-900/30 text-[9px] opacity-70 font-mono">
-                                        [Debug] HWID: {realMachineId}
-                                    </div>
-                                </div>
-                            )}
+                                )}
 
-                            <button
-                                onClick={handleVerify}
-                                disabled={loading || isLocked}
-                                className={`w-full py-3.5 text-white rounded-md font-bold text-sm transition-all active:scale-[0.98] shadow-lg ${isLocked
-                                        ? 'bg-zinc-800 text-zinc-500 cursor-default opacity-50'
-                                        : isTestMode
-                                            ? 'bg-purple-600 hover:bg-purple-500 shadow-purple-900/20'
-                                            : 'bg-[#2563eb] hover:bg-[#3b82f6] shadow-blue-900/20'
-                                    }`}
-                            >
-                                {loading ? <RotateCw size={18} className="animate-spin mx-auto" /> : (isLocked ? "인증 완료됨" : (isTestMode ? "정식 라이선스로 전환" : "라이선스 정품 인증"))}
-                            </button>
-                        </div>
+                                <button
+                                    onClick={handleVerify}
+                                    disabled={loading || (isLocked && !forceEdit)}
+                                    className={`w-full py-3.5 text-white rounded-md font-bold text-sm transition-all active:scale-[0.98] shadow-lg flex items-center justify-center space-x-2 ${isLocked && !forceEdit
+                                            ? 'bg-zinc-800 text-zinc-500 cursor-default opacity-50'
+                                            : isTestMode
+                                                ? 'bg-purple-600 hover:bg-purple-500 shadow-purple-900/20'
+                                                : forceEdit 
+                                                    ? 'bg-green-600 hover:bg-green-500 shadow-green-900/20'
+                                                    : 'bg-[#2563eb] hover:bg-[#3b82f6] shadow-blue-900/20'
+                                        }`}
+                                >
+                                    {loading ? (
+                                        <RotateCw size={18} className="animate-spin" />
+                                    ) : (
+                                        <>
+                                            {isLocked && !forceEdit ? (
+                                                <>
+                                                    <ShieldCheck size={18} />
+                                                    <span>정품 인증 완료됨</span>
+                                                </>
+                                            ) : forceEdit ? (
+                                                <>
+                                                    <RotateCw size={18} />
+                                                    <span>라이선스 정보 업데이트</span>
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <Send size={18} />
+                                                    <span>라이선스 인증하기</span>
+                                                </>
+                                            )}
+                                        </>
+                                    )}
+                                </button>
+                            </div>
                     )}
 
                     {/* Request Tab & Footer kept same */}

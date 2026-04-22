@@ -79,7 +79,9 @@ const migrateLicenseIfNeeded = () => {
             path.join(app.getPath('appData'), 'EzImpo', 'ez_license_v1.json'),
             path.join(app.getPath('appData'), 'ezimpo-studio', 'ez_license_v1.json'),
             path.join(app.getPath('appData'), 'ezimpo', 'ez_license_v1.json'),
-            path.join(os.homedir(), 'AppData', 'Roaming', 'EzImpo', 'ez_license_v1.json')
+            path.join(os.homedir(), 'AppData', 'Roaming', 'EzImpo', 'ez_license_v1.json'),
+            path.join(os.homedir(), 'AppData', 'Local', 'ezimpo-desktop', 'ez_license_v1.json'),
+            path.join(process.cwd(), 'ez_license_v1.json') // [NEW] Portable mode support
         ];
 
         for (const legacyPath of candidates) {
@@ -293,8 +295,15 @@ const activateLicense = async (inputKey, companyName, userName, pin, contact, fo
             fs.writeFileSync(savePath, JSON.stringify(fileContainer, null, 2));
             return { success: true, valid: true, data: licensePayload };
         } else {
-            const errorMsg = json.message || json.msg || "유효하지 않은 라이선스 정보입니다.\n상호명, PIN, 연락처를 다시 확인해주세요.";
-            return { success: false, valid: false, msg: `[Build-V3.6.6-FINAL] ${errorMsg}`, code: json.code || 'AUTH_FAILED' };
+            // [VERSION 3.6.6-INTELLIGENT] Support granular error codes from GAS v5.3
+            const errorMsg = json.message || json.msg || "유효하지 않은 라이선스 정보입니다.";
+            return { 
+                success: false, 
+                valid: false, 
+                msg: errorMsg, 
+                code: json.code || 'AUTH_FAILED',
+                detail: json.detail // e.g., 'company', 'name', 'pin'
+            };
         }
     } catch (e) {
         return { success: false, msg: `[Build-V3.6.6-FINAL] 통신 오류: ${e.message}` };
