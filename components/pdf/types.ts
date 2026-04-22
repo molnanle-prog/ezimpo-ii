@@ -1,4 +1,4 @@
-export type MergeMode = 'merge' | 'interleave' | 'reverse' | 'shuffle';
+export type MergeMode = 'merge' | 'interleave' | 'reverse' | 'shuffle' | 'booklet' | 'standard';
 
 export interface FileItem {
   file: File;
@@ -23,5 +23,5 @@ export interface VisualPageItem {
 export interface PdfMergeModalProps {
   onClose: () => void;
   onFileLoad: (file: File, isReplacement: boolean) => void;
-  initialTab?: 'combine' | 'split' | 'edit';
+  initialTab?: 'combine' | 'split' | 'edit' | 'size';
 }

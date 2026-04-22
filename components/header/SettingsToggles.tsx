@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Hash, Binary, MonitorPlay, FilePlus, Layers } from 'lucide-react';
 import { useSettings } from '../../state/AppContext';
 import { ImpositionMode } from '../../types';
-import { PdfMergeModal } from '../PdfMergeModal';
+import { PdfUtilityContainer } from '../../features/pdf-utility/PdfUtilityContainer';
 
 interface SettingsTogglesProps {
   onFileLoad: (file: File, isReplacement: boolean) => void;
@@ -158,9 +158,9 @@ export const SettingsToggles: React.FC<SettingsTogglesProps> = ({ onFileLoad }) 
         </button>
       </div>
 
-      <div style={{ display: showMergeModal ? 'block' : 'none' }}>
-        <PdfMergeModal onClose={() => setShowMergeModal(false)} onFileLoad={onFileLoad} />
-      </div>
+      {showMergeModal && (
+        <PdfUtilityContainer onClose={() => setShowMergeModal(false)} onFileLoad={onFileLoad} />
+      )}
     </>
   );
 };

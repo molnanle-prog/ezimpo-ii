@@ -6,6 +6,7 @@ import { initPdfEngine } from '../App';
 // Types & Utils
 import { PdfMergeModalProps, FileItem, VisualPageItem, MergeMode } from './pdf/types';
 import { formatRangeDisplay, parseRange } from './pdf/utils';
+import { useSettings } from '../state/AppContext';
 
 // Sub-components
 import { PdfUtilityHeader } from './pdf/PdfUtilityHeader';
@@ -17,6 +18,7 @@ import { ExportConfirmModal } from './pdf/ExportConfirmModal';
 const pdfjs = (pdfjsLib as any).default || pdfjsLib;
 
 export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoad, initialTab }) => {
+  const { dispatch } = useSettings();
   // --- States ---
   const [files, setFiles] = useState<FileItem[]>([]);
   const [visualPages, setVisualPages] = useState<VisualPageItem[]>([]);
@@ -24,7 +26,7 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
   const [showSelectMenu, setShowSelectMenu] = useState(false);
   const selectMenuRef = useRef<HTMLDivElement>(null);
 
-  const [activeTab, setActiveTab] = useState<'combine' | 'split' | 'edit' | null>(initialTab || null);
+  const [activeTab, setActiveTab] = useState<'combine' | 'split' | 'edit' | 'size' | null>(initialTab || null);
   const [splitMode, setSplitMode] = useState<'horizontal' | 'vertical' | 'saddle' | 'none'>('none');
   const [centerBleed, setCenterBleed] = useState(0);
   const [targetPages, setTargetPages] = useState('');
@@ -57,6 +59,14 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
   const [engineReady, setEngineReady] = useState(false);
 
   // --- Effects ---
+
+  // [NEW] v1.9.36 - PDF 유틸리티 작업 시 메인 엔진 일시정지 및 복구 로직
+  useEffect(() => {
+    dispatch({ type: 'SET_ENGINE_PAUSED', payload: true });
+    return () => {
+      dispatch({ type: 'SET_ENGINE_PAUSED', payload: false });
+    };
+  }, [dispatch]);
 
   // [NEW] Ensure PDF Engine is initialized with correct worker paths
   useEffect(() => {

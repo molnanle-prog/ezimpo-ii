@@ -5,9 +5,7 @@ import {
 } from 'lucide-react';
 import { SizeControl } from './utility/SizeControl';
 import { MarginControl } from './utility/MarginControl';
-
-// [v1.9.8] 상위 컴포넌트와 일치시키기 위한 타입 정의
-export type MergeMode = 'merge' | 'interleave' | 'reverse' | 'shuffle' | 'booklet' | 'standard';
+import { MergeMode } from './types';
 
 interface PdfUtilitySidebarProps {
   files: any[];

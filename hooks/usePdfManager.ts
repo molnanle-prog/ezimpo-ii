@@ -697,7 +697,7 @@ export const usePdfManager = () => {
     const handleForceRescue = async () => { handleFlatten(); };
 
     useEffect(() => {
-        if (!pdfDoc || isProcessing) return;
+        if (!pdfDoc || isProcessing || ui.isEnginePaused) return; // [MOD] v1.9.36 - 엔진 일시정지 시 연산 건너뜀
         const controller = new AbortController();
         renderAbortControllerRef.current = controller;
         const signal = controller.signal;
@@ -783,7 +783,7 @@ export const usePdfManager = () => {
 
         const timer = setTimeout(startSmartScan, 100);
         return () => { clearTimeout(timer); controller.abort(); };
-    }, [pdfDoc, backPdfDoc, ui.currentSheet, isProcessing, job.rows, job.cols, job.mode, job.doubleSided, job.twoPageLayoutMode, job.backFilePath]);
+    }, [pdfDoc, backPdfDoc, ui.currentSheet, isProcessing, ui.isEnginePaused, job.rows, job.cols, job.mode, job.doubleSided, job.twoPageLayoutMode, job.backFilePath]);
 
     useEffect(() => {
         const electronAPI = (window as any).electronAPI;

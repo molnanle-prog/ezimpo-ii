@@ -48,6 +48,7 @@ export type Action =
   | { type: 'OPEN_PDF_MERGE'; payload?: 'combine' | 'split' | 'edit' }
   | { type: 'CLOSE_PDF_MERGE' }
   | { type: 'SET_PRIVACY_AGREE'; payload: boolean }
+  | { type: 'SET_ENGINE_PAUSED'; payload: boolean }
   | { type: 'RESET_STATE' }
   | { type: 'UPDATE_USER_KEYWORD'; payload: { oldKeyword: string; newKeyword: UserKeyword } };
 
@@ -267,7 +268,8 @@ export const initialState: AppState = {
     isMixedOrientation: false,
     showPdfMergeModal: false,
     pdfMergeModalTab: 'combine',
-    privacyAgreed: getPrivacyAgreed()
+    privacyAgreed: getPrivacyAgreed(),
+    isEnginePaused: false
   },
   past: [],
   future: [],
@@ -618,6 +620,9 @@ function rawReducer(state: AppState, action: Action): AppState {
     case 'SET_PRIVACY_AGREE': {
       localStorage.setItem(PRIVACY_AGREED_KEY, String(action.payload));
       return { ...state, ui: { ...state.ui, privacyAgreed: action.payload } };
+    }
+    case 'SET_ENGINE_PAUSED': {
+      return { ...state, ui: { ...state.ui, isEnginePaused: action.payload } };
     }
     case 'RESET_STATE': return { ...initialState, ui: { ...initialState.ui, privacyAgreed: state.ui.privacyAgreed } };
     default: return state;

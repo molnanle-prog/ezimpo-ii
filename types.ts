@@ -87,6 +87,7 @@ export interface UIState {
   showPdfMergeModal?: boolean; // [NEW] PDF 병합/나누기 모달
   pdfMergeModalTab?: 'combine' | 'split' | 'edit'; // [NEW] 오픈 시 활성화 탭
   privacyAgreed?: boolean; // [NEW] 개인정보 동의 여부
+  isEnginePaused?: boolean; // [NEW] PDF 유틸리티 작업 시 엔진 연산 일시정지 플래그
 }
 
 export type JobSettingField = keyof Omit<JobSettings, 'numbering' | 'pageNumbering' | 'blankPageConfig'>;
