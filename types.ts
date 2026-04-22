@@ -86,6 +86,7 @@ export interface UIState {
   showKeywordManager?: boolean; // [NEW] 스마트 키워드 관리 모달
   showPdfMergeModal?: boolean; // [NEW] PDF 병합/나누기 모달
   pdfMergeModalTab?: 'combine' | 'split' | 'edit'; // [NEW] 오픈 시 활성화 탭
+  privacyAgreed?: boolean; // [NEW] 개인정보 동의 여부
 }
 
 export type JobSettingField = keyof Omit<JobSettings, 'numbering' | 'pageNumbering' | 'blankPageConfig'>;

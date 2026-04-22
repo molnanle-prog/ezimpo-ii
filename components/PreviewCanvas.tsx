@@ -113,7 +113,18 @@ const wheelTimeoutRef = useRef<number | null>(null);
             setTransform(calculateFitTransform());
             setHasInitialized(true);
         }
-    }, [hasInitialized, effectiveWidth, effectiveHeight]);
+    }, [hasInitialized, effectiveWidth, effectiveHeight, calculateFitTransform]);
+
+    // [v1.9.11] 창 크기 변경 시 미리보기 자동 맞춤 기능 복구 (ResizeObserver)
+    useEffect(() => {
+        if (!containerRef.current) return;
+        const observer = new ResizeObserver(() => {
+            // 창 크기가 변할 때마다 초기화 상태를 해제하여 다시 Fit 되도록 유도
+            setHasInitialized(false);
+        });
+        observer.observe(containerRef.current);
+        return () => observer.disconnect();
+    }, []);
 
     // [RESIZE FIX] 사용자가 명시적으로 'FIT' 버튼을 누르거나 용지 사이즈가 변할 때만 FIT 실행
     // ResizeObserver와 window resize 리스너를 제거하여 수동 줌 상태가 갑자기 초기화되는 현상을 수정했습니다.

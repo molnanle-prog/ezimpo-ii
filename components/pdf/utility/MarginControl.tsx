@@ -1,0 +1,218 @@
+import React from 'react';
+import { Shuffle, RotateCcw } from 'lucide-react';
+
+interface MarginControlProps {
+  margins: { top: number; bottom: number; left: number; right: number };
+  setMargins: React.Dispatch<React.SetStateAction<{ top: number; bottom: number; left: number; right: number }>>;
+  isMarginSync: boolean;
+  setIsMarginSync: (val: boolean) => void;
+  isMirrorMargin: boolean;
+  setIsMirrorMargin: (val: boolean) => void;
+  isFixedSize: boolean;
+  setIsFixedSize: (val: boolean) => void;
+  targetWidth: number;
+  targetHeight: number;
+  isAutoScale: boolean;
+}
+
+export const MarginControl: React.FC<MarginControlProps> = ({
+  margins, setMargins, isMarginSync, setIsMarginSync,
+  isMirrorMargin, setIsMirrorMargin, isFixedSize, setIsFixedSize,
+  targetWidth, targetHeight, isAutoScale
+}) => {
+  return (
+    <div className="bg-zinc-900/60 rounded-xl border border-white/5 p-3 relative overflow-hidden group">
+      <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center space-x-2">
+          <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.5)]" />
+          <span className="text-[12px] font-black text-zinc-300 uppercase tracking-wider">여백 설정 (MARGIN)</span>
+        </div>
+        
+        <div className="flex items-center space-x-2">
+          <button 
+            onClick={() => setIsMirrorMargin(!isMirrorMargin)}
+            className={`min-w-[85px] flex items-center justify-center space-x-1 px-2 py-1 rounded-lg border transition-all ${isMirrorMargin ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400' : 'bg-zinc-900 border-zinc-800 text-zinc-600 hover:border-zinc-700'}`}
+            title="양면 대칭 모드"
+          >
+            <Shuffle size={14} className={isMirrorMargin ? 'animate-pulse' : ''} />
+            <span className="text-[10px] font-black uppercase tracking-tighter whitespace-nowrap">양면정합</span>
+          </button>
+
+          <button 
+            onClick={() => setMargins({ top: 0, bottom: 0, left: 0, right: 0 })}
+            className="min-w-[85px] flex items-center justify-center space-x-1 px-2 py-1 rounded-lg border bg-zinc-900 border-zinc-800 text-zinc-600 hover:border-zinc-700 hover:text-emerald-400 transition-all"
+            title="여백 초기화 (0mm)"
+          >
+            <RotateCcw size={14} />
+            <span className="text-[10px] font-black uppercase tracking-tighter whitespace-nowrap">Reset</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="flex bg-zinc-950 p-1 rounded-xl border border-white/5 mb-1 shadow-inner">
+        <button 
+          onClick={() => setIsFixedSize(false)}
+          className={`flex-1 py-1.5 text-[11px] font-black rounded-lg transition-all ${!isFixedSize ? 'bg-emerald-600 text-white shadow-lg' : 'text-zinc-600 hover:text-zinc-400'}`}
+        >
+          가산 방식 (확장)
+        </button>
+        <button 
+          onClick={() => setIsFixedSize(true)}
+          className={`flex-1 py-1.5 text-[11px] font-black rounded-lg transition-all ${isFixedSize ? 'bg-blue-600 text-white shadow-lg' : 'text-zinc-600 hover:text-zinc-400'}`}
+        >
+          고정 방식 (축소)
+        </button>
+      </div>
+      
+      <div className="flex flex-col items-center space-y-0.5 mt-0">
+        <div className="flex flex-col items-center">
+          <span className="text-[11px] text-zinc-500 font-black uppercase tracking-tighter">TOP</span>
+          <div className="w-[60px] h-[32px] bg-zinc-900 border border-zinc-800 rounded-lg flex items-center justify-center focus-within:border-emerald-500/50 transition-all shadow-inner">
+            <input 
+              type="number" 
+              value={margins.top || ''} 
+              onChange={(e) => {
+                const val = parseFloat(e.target.value) || 0;
+                if (isMarginSync) setMargins({ top: val, bottom: val, left: val, right: val });
+                else setMargins(prev => ({ ...prev, top: val }));
+              }} 
+              onFocus={(e) => e.target.select()}
+              className="w-full bg-transparent text-[13px] font-extrabold text-emerald-400 focus:outline-none text-center" 
+              placeholder="0" 
+            />
+          </div>
+        </div>
+
+        <div className="flex items-center justify-center space-x-2 w-full">
+          <span className="text-[11px] text-zinc-500 font-black uppercase tracking-tighter w-10 text-right flex-shrink-0">LEFT</span>
+          <div className="w-[60px] h-[32px] bg-zinc-900 border border-zinc-800 rounded-lg flex items-center justify-center focus-within:border-emerald-500/50 transition-all shadow-inner">
+            <input 
+              type="number" 
+              value={margins.left || ''} 
+              onChange={(e) => {
+                const val = parseFloat(e.target.value) || 0;
+                if (isMarginSync) setMargins({ top: val, bottom: val, left: val, right: val });
+                else setMargins(prev => ({ ...prev, left: val }));
+              }} 
+              onFocus={(e) => e.target.select()}
+              className="w-full bg-transparent text-[13px] font-extrabold text-emerald-400 focus:outline-none text-center" 
+              placeholder="0" 
+            />
+          </div>
+
+          <button 
+            onClick={() => setIsMarginSync(!isMarginSync)}
+            className={`min-w-[48px] py-1.5 rounded-lg border-2 text-[11px] font-black transition-all ${isMarginSync ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400 shadow-[0_0_15px_rgba(16,185,129,0.2)]' : 'bg-zinc-950 border-zinc-800 text-zinc-600 hover:border-zinc-700'}`}
+          >
+            <div className="flex flex-col leading-tight items-center justify-center">
+              <span className="whitespace-nowrap">전체</span>
+              <span className="whitespace-nowrap">설정</span>
+            </div>
+          </button>
+
+          <div className="w-[60px] h-[32px] bg-zinc-900 border border-zinc-800 rounded-lg flex items-center justify-center focus-within:border-emerald-500/50 transition-all shadow-inner">
+            <input 
+              type="number" 
+              value={margins.right || ''} 
+              onChange={(e) => {
+                const val = parseFloat(e.target.value) || 0;
+                if (isMarginSync) setMargins({ top: val, bottom: val, left: val, right: val });
+                else setMargins(prev => ({ ...prev, right: val }));
+              }} 
+              onFocus={(e) => e.target.select()}
+              className="w-full bg-transparent text-[13px] font-extrabold text-emerald-400 focus:outline-none text-center" 
+              placeholder="0" 
+            />
+          </div>
+          <span className="text-[11px] text-zinc-500 font-black uppercase tracking-tighter w-10 text-left flex-shrink-0">RIGHT</span>
+        </div>
+
+        <div className="flex flex-col items-center">
+          <div className="w-[60px] h-[32px] bg-zinc-900 border border-zinc-800 rounded-lg flex items-center justify-center focus-within:border-emerald-500/50 transition-all shadow-inner">
+            <input 
+              type="number" 
+              value={margins.bottom || ''} 
+              onChange={(e) => {
+                const val = parseFloat(e.target.value) || 0;
+                if (isMarginSync) setMargins({ top: val, bottom: val, left: val, right: val });
+                else setMargins(prev => ({ ...prev, bottom: val }));
+              }} 
+              onFocus={(e) => e.target.select()}
+              className="w-full bg-transparent text-[13px] font-extrabold text-emerald-400 focus:outline-none text-center" 
+              placeholder="0" 
+            />
+          </div>
+          <span className="text-[11px] text-zinc-500 font-black uppercase tracking-tighter">BOTTOM</span>
+        </div>
+      </div>
+
+      {(targetWidth > 0 || targetHeight > 0 || margins.top > 0 || margins.bottom > 0 || margins.left > 0 || margins.right > 0) && (
+        <div className="mt-4 pt-4 border-t border-zinc-800/50 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] text-zinc-500 font-black uppercase tracking-widest block">최종 결과 크기 산출식:</span>
+            <span className={`text-[11px] font-black px-1.5 py-0.5 rounded ${isFixedSize ? 'bg-blue-500/20 text-blue-400' : 'bg-emerald-500/20 text-emerald-400'}`}>
+              {isFixedSize ? '고정 방식 (축소)' : '가산 방식 (확장)'}
+            </span>
+          </div>
+          
+          {(() => {
+            const baseW = Number(targetWidth || 0);
+            const baseH = Number(targetHeight || 0);
+            const availW = baseW - margins.left - margins.right;
+            const availH = baseH - margins.top - margins.bottom;
+            
+            let displayScaleX = baseW > 0 ? availW / baseW : 1;
+            let displayScaleY = baseH > 0 ? availH / baseH : 1;
+            
+            const effectiveScale = isAutoScale ? Math.min(displayScaleX, displayScaleY) : 1;
+            
+            const derivedVMargin = isAutoScale ? (baseH - (baseH * effectiveScale)) / 2 : 0;
+            const derivedHMargin = isAutoScale ? (baseW - (baseW * effectiveScale)) / 2 : 0;
+ 
+            return !isMirrorMargin ? (
+              <div className="space-y-1">
+                <div className="flex justify-between items-center text-[12px] font-black">
+                  <span className="text-zinc-400 font-medium">가로: {isFixedSize ? `${baseW}(고정)` : `${baseW} + ${margins.left} + ${margins.right}`}</span>
+                  <span className="text-blue-400">= {isFixedSize ? baseW.toFixed(1) : (baseW + margins.left + margins.right).toFixed(1)} mm</span>
+                </div>
+                {isFixedSize && isAutoScale && derivedHMargin > 0.1 && (
+                   <div className="text-[10px] text-emerald-500 italic text-right">비율 유지로 좌우 각 {derivedHMargin.toFixed(1)}mm 자동 추가됨</div>
+                )}
+                <div className="flex justify-between items-center text-[12px] font-black">
+                  <span className="text-zinc-400 font-medium">세로: {isFixedSize ? `${baseH}(고정)` : `${baseH} + ${margins.top} + ${margins.bottom}`}</span>
+                  <span className="text-blue-400">= {isFixedSize ? baseH.toFixed(1) : (baseH + margins.top + margins.bottom).toFixed(1)} mm</span>
+                </div>
+                {isFixedSize && isAutoScale && derivedVMargin > 0.1 && (
+                   <div className="text-[10px] text-emerald-500 italic text-right">비율 유지로 상하 각 {derivedVMargin.toFixed(1)}mm 자동 추가됨</div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div className={`p-2 rounded-lg border ${isFixedSize ? 'bg-blue-500/5 border-blue-500/10' : 'bg-emerald-500/5 border-emerald-500/10'}`}>
+                  <span className={`text-[11px] font-black uppercase block mb-1 ${isFixedSize ? 'text-blue-500' : 'text-emerald-500'}`}>홀수 페이지 (ODD)</span>
+                  <div className="flex justify-between items-center text-[11px]">
+                    <span className="text-zinc-400">가로: {isFixedSize ? `${baseW}(고정)` : `${baseW} + ${margins.left}L + ${margins.right}R`}</span>
+                    <span className={`${isFixedSize ? 'text-blue-400' : 'text-emerald-400'} font-black`}>= {(isFixedSize ? baseW : baseW + margins.left + margins.right).toFixed(1)} mm</span>
+                  </div>
+                  {isFixedSize && isAutoScale && derivedVMargin > 0.1 && (
+                     <div className="text-[10px] text-emerald-500 italic text-right mt-1">상하 각 {derivedVMargin.toFixed(1)}mm 여백 자동 발생</div>
+                  )}
+                </div>
+                <div className="p-2 rounded-lg border bg-blue-500/5 border-blue-500/10">
+                  <span className="text-[11px] font-black text-blue-400 uppercase block mb-1">짝수 페이지 (EVEN)</span>
+                  <div className="flex justify-between items-center text-[11px]">
+                    <span className="text-zinc-400">가로: {isFixedSize ? `${baseW}(고정)` : `${baseW} + ${margins.right}L + ${margins.left}R`}</span>
+                    <span className="text-blue-400 font-black">= {(isFixedSize ? baseW : baseW + margins.left + margins.right).toFixed(1)} mm</span>
+                  </div>
+                  {isFixedSize && isAutoScale && derivedVMargin > 0.1 && (
+                     <div className="text-[10px] text-blue-400 italic text-right mt-1">상하 각 {derivedVMargin.toFixed(1)}mm 여백 자동 발생</div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+        </div>
+      )}
+    </div>
+  );
+};

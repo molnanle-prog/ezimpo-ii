@@ -83,6 +83,13 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
     }
   }, [selectedIndices, batchMode]);
 
+  // [v1.9.7] 사용자가 설정한 크기에 맞춰 미리보기 비율 실시간 동기화
+  useEffect(() => {
+    if (targetWidth > 0 && targetHeight > 0) {
+      setDocAspectRatio(targetWidth / targetHeight);
+    }
+  }, [targetWidth, targetHeight]);
+
   const pushHistory = () => {
     setUndoStack((prev: { visualPages: VisualPageItem[], files: FileItem[] }[]) => [...prev.slice(-19), {
       visualPages: [...visualPages],
