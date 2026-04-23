@@ -118,6 +118,10 @@ const AppContent: React.FC = () => {
   const initialTab = searchParams.get('tab') as any;
 
   useEffect(() => {
+    initPdfEngine().catch(err => {
+      console.warn("PDF 엔진 초기화 경고:", err.message);
+    });
+    
     if (isUtilityMode) {
       document.body.style.backgroundColor = 'transparent';
     }
@@ -159,9 +163,6 @@ const AppContent: React.FC = () => {
   useResourceLoader();
 
   useEffect(() => {
-    initPdfEngine().catch(err => {
-      console.warn("PDF 엔진 초기화 경고:", err.message);
-    });
 
     // injectFontsToCSS(); // [REMOVED] Moved to userFonts effect below
 

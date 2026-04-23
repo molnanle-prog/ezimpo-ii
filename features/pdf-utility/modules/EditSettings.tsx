@@ -1,121 +1,146 @@
 import React from 'react';
-import { Trash2, ExternalLink, PlusSquare } from 'lucide-react';
+import { Trash2, ExternalLink, PlusSquare, Eraser, FilePlus, Zap, CheckCircle2 } from 'lucide-react';
 
 interface EditSettingsProps {
-  batchMode: 'extract' | 'delete' | null;
-  setBatchMode: (mode: 'extract' | 'delete' | null) => void;
-  extractRange: string;
-  setExtractRange: (val: string) => void;
-  deleteRange: string;
-  setDeleteRange: (val: string) => void;
-  handleBatchExecution: () => void;
-  insertPos: 'before' | 'after' | null;
-  setInsertPos: (pos: 'before' | 'after' | null) => void;
+  targetPages: string;
+  setTargetPages: (val: string) => void;
   insertCount: number;
   setInsertCount: (val: number) => void;
-  handleInsertBlank: () => void;
+  handleBatchExecution: (mode: 'extract' | 'delete') => void;
+  handleInsertBlank: (pos: 'before' | 'after') => void;
+  handleClearDeleted: () => void;
+  hasDeletedPages: boolean;
+  deleteAfterExtract: boolean;
+  setDeleteAfterExtract: (val: boolean) => void;
 }
 
 export const EditSettings: React.FC<EditSettingsProps> = ({
-  batchMode, setBatchMode, extractRange, setExtractRange, deleteRange, setDeleteRange, handleBatchExecution,
-  insertPos, setInsertPos, insertCount, setInsertCount, handleInsertBlank
+  targetPages, setTargetPages, insertCount, setInsertCount,
+  handleBatchExecution, handleInsertBlank, handleClearDeleted, hasDeletedPages,
+  deleteAfterExtract, setDeleteAfterExtract
 }) => {
   return (
     <div className="space-y-4">
-      {/* Batch Operations */}
-      <div className="space-y-2">
+      {/* 1. Action Selection */}
+      <div className="space-y-3">
         <div className="flex items-center space-x-2 mb-1">
-          <Trash2 size={14} className="text-zinc-500" />
-          <span className="text-[11px] font-black text-zinc-400 uppercase tracking-wider">일괄 작업 (Batch)</span>
+          <Zap size={14} className="text-zinc-500" />
+          <span className="text-[11px] font-black text-zinc-400 uppercase tracking-wider">페이지 작업 실행</span>
         </div>
-        
+
+        {/* Extraction & Deletion */}
         <div className="grid grid-cols-2 gap-2">
           <button
-            onClick={() => setBatchMode('extract')}
-            className={`py-1.5 rounded-lg border-2 text-[11px] font-black transition-all ${
-              batchMode === 'extract' ? 'bg-blue-600/10 border-blue-500 text-blue-400' : 'bg-zinc-900 border-zinc-800 text-zinc-600'
-            }`}
+            onClick={() => handleBatchExecution('extract')}
+            className="flex items-center justify-center space-x-2 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-black text-[11px] shadow-lg transition-all active:scale-95"
           >
-            선택 추출
+            <ExternalLink size={14} />
+            <span>선택 추출</span>
           </button>
           <button
-            onClick={() => setBatchMode('delete')}
-            className={`py-1.5 rounded-lg border-2 text-[11px] font-black transition-all ${
-              batchMode === 'delete' ? 'bg-red-600/10 border-red-500 text-red-400' : 'bg-zinc-900 border-zinc-800 text-zinc-600'
-            }`}
+            onClick={() => handleBatchExecution('delete')}
+            className="flex items-center justify-center space-x-2 py-2.5 bg-red-600 hover:bg-red-500 text-white rounded-xl font-black text-[11px] shadow-lg transition-all active:scale-95"
           >
-            선택 삭제
+            <Trash2 size={14} />
+            <span>선택 삭제</span>
           </button>
         </div>
 
-        {batchMode && (
-          <div className="space-y-2 animate-in fade-in slide-in-from-top-1">
-            <input 
-              className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1.5 text-[12px] font-bold text-white placeholder:text-zinc-700 focus:outline-none focus:border-blue-500"
-              placeholder={batchMode === 'extract' ? "추출할 범위 (예: 1,3,5-10)" : "삭제할 범위 (예: 2,4,6)"}
-              value={batchMode === 'extract' ? extractRange : deleteRange}
-              onChange={(e) => batchMode === 'extract' ? setExtractRange(e.target.value) : setDeleteRange(e.target.value)}
-              onFocus={(e) => e.target.select()}
-            />
+        {/* Blank Page Insertion & Options */}
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-2">
             <button
-              onClick={handleBatchExecution}
-              className={`w-full py-2 rounded-lg font-black text-[12px] transition-all flex items-center justify-center space-x-2 ${
-                batchMode === 'extract' ? 'bg-blue-600 hover:bg-blue-500 text-white' : 'bg-red-600 hover:bg-red-500 text-white'
-              }`}
+              onClick={() => handleInsertBlank('before')}
+              className="flex items-center justify-center space-x-2 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 rounded-xl font-black text-[11px] transition-all border border-white/5 active:scale-95"
             >
-              {batchMode === 'extract' ? <ExternalLink size={14} /> : <Trash2 size={14} />}
-              <span>{batchMode === 'extract' ? '범위 추출 실행' : '범위 삭제 실행'}</span>
+              <FilePlus size={14} />
+              <span>앞에 빈페이지</span>
+            </button>
+            <button
+              onClick={() => handleInsertBlank('after')}
+              className="flex items-center justify-center space-x-2 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 rounded-xl font-black text-[11px] transition-all border border-white/5 active:scale-95"
+            >
+              <FilePlus size={14} />
+              <span>뒤에 빈페이지</span>
             </button>
           </div>
-        )}
+          
+          <div className="flex items-center space-x-2">
+            <div className="flex-1 flex items-center bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 transition-all focus-within:border-blue-500">
+              <span className="text-[11px] font-black text-zinc-500 uppercase mr-2 whitespace-nowrap">삽입 페이지</span>
+              <input 
+                type="number"
+                min={1}
+                className="w-full bg-transparent text-[13px] font-bold text-white focus:outline-none"
+                value={insertCount}
+                onChange={(e) => setInsertCount(Math.max(1, Number(e.target.value)))}
+                onFocus={(e) => e.target.select()}
+              />
+            </div>
+            <div 
+              className={`flex-1 flex items-center justify-center bg-zinc-950 border rounded-xl px-3 py-2.5 cursor-pointer transition-all ${
+                deleteAfterExtract ? 'border-red-500/50 bg-red-500/5' : 'border-zinc-800 hover:border-zinc-700'
+              }`}
+              onClick={() => setDeleteAfterExtract(!deleteAfterExtract)}
+            >
+              <div className={`w-4 h-4 rounded border flex items-center justify-center mr-2 transition-all ${
+                deleteAfterExtract ? 'bg-red-500 border-red-500' : 'border-zinc-700'
+              }`}>
+                {deleteAfterExtract && <CheckCircle2 size={12} className="text-white" />}
+              </div>
+              <span className={`text-[11px] font-black uppercase transition-colors ${deleteAfterExtract ? 'text-red-400' : 'text-zinc-500'}`}>추출 후 원본 삭제</span>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div className="h-px bg-white/5" />
 
-      {/* Blank Page Insertion */}
+      {/* 2. Unified Range Display (Below Actions) */}
       <div className="space-y-2">
-        <div className="flex items-center space-x-2 mb-1">
-          <PlusSquare size={14} className="text-zinc-500" />
-          <span className="text-[11px] font-black text-zinc-400 uppercase tracking-wider">빈 페이지 삽입</span>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            onClick={() => setInsertPos('before')}
-            className={`py-1.5 rounded-lg border-2 text-[11px] font-black transition-all ${
-              insertPos === 'before' ? 'bg-blue-600/10 border-blue-500 text-blue-400' : 'bg-zinc-900 border-zinc-800 text-zinc-600'
-            }`}
-          >
-            앞에 삽입
-          </button>
-          <button
-            onClick={() => setInsertPos('after')}
-            className={`py-1.5 rounded-lg border-2 text-[11px] font-black transition-all ${
-              insertPos === 'after' ? 'bg-blue-600/10 border-blue-500 text-blue-400' : 'bg-zinc-900 border-zinc-800 text-zinc-600'
-            }`}
-          >
-            뒤에 삽입
-          </button>
-        </div>
-
-        {insertPos && (
-          <div className="flex items-center space-x-2 animate-in fade-in slide-in-from-top-1">
-            <input 
-              type="number"
-              className="flex-1 bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1.5 text-[12px] font-bold text-white focus:outline-none focus:border-blue-500"
-              value={insertCount}
-              onChange={(e) => setInsertCount(Number(e.target.value))}
-              onFocus={(e) => e.target.select()}
-            />
-            <button
-              onClick={handleInsertBlank}
-              className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-white rounded-lg font-black text-[12px] transition-all"
-            >
-              실행
-            </button>
+        <div className="flex items-center justify-between mb-1">
+          <div className="flex items-center space-x-2">
+            <CheckCircle2 size={14} className="text-zinc-500" />
+            <span className="text-[11px] font-black text-zinc-400 uppercase tracking-wider">대상 페이지 범위</span>
           </div>
-        )}
+          <span className="text-[10px] text-zinc-600 font-bold">{targetPages ? '입력됨' : '선택 없음'}</span>
+        </div>
+        
+        <div className="relative group">
+          <textarea 
+            className="w-full bg-zinc-950 border-2 border-zinc-800 group-hover:border-zinc-700 focus:border-blue-500 rounded-2xl px-4 py-4 text-[14px] font-black text-white placeholder:text-zinc-700 focus:outline-none transition-all shadow-inner resize-none min-h-[100px]"
+            placeholder="예: 1, 3, 5-10"
+            value={targetPages}
+            onChange={(e) => setTargetPages(e.target.value)}
+            onFocus={(e) => e.target.select()}
+            rows={3}
+          />
+          {targetPages && (
+            <button 
+              onClick={() => setTargetPages('')}
+              className="absolute right-3 top-3 p-1 text-zinc-600 hover:text-white"
+            >
+              <Eraser size={14} />
+            </button>
+          )}
+        </div>
+        <p className="text-[10px] text-zinc-600 font-medium px-1">
+          그리드에서 페이지를 클릭하거나 범위를 직접 입력하세요.
+        </p>
       </div>
+
+      {/* 3. Utility Actions */}
+      {hasDeletedPages && (
+        <div className="pt-4 animate-in slide-in-from-bottom-2 duration-500">
+          <button
+            onClick={handleClearDeleted}
+            className="w-full py-3 bg-red-600/10 hover:bg-red-600 border border-red-500/30 hover:border-red-500 text-red-500 hover:text-white rounded-2xl font-black text-[12px] transition-all flex items-center justify-center space-x-2 shadow-lg"
+          >
+            <Trash2 size={16} />
+            <span>지워진 페이지 완전히 삭제 (휴지통 비우기)</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 };

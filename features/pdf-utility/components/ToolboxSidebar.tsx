@@ -23,18 +23,16 @@ interface ToolboxSidebarProps {
   setCenterBleed: (val: number) => void;
   handleSplitExecution: () => void;
   // Edit Props
-  batchMode: 'extract' | 'delete' | null;
-  setBatchMode: (mode: 'extract' | 'delete' | null) => void;
-  extractRange: string;
-  setExtractRange: (val: string) => void;
-  deleteRange: string;
-  setDeleteRange: (val: string) => void;
-  handleBatchExecution: () => void;
-  insertPos: 'before' | 'after' | null;
-  setInsertPos: (pos: 'before' | 'after' | null) => void;
+  targetPages: string;
+  setTargetPages: (val: string) => void;
   insertCount: number;
   setInsertCount: (val: number) => void;
-  handleInsertBlank: () => void;
+  handleBatchExecution: (mode: 'extract' | 'delete') => void;
+  handleInsertBlank: (pos: 'before' | 'after') => void;
+  handleClearDeleted: () => void;
+  hasDeletedPages: boolean;
+  deleteAfterExtract: boolean;
+  setDeleteAfterExtract: (val: boolean) => void;
   // Transform Props
   targetWidth: number;
   setTargetWidth: (val: number) => void;
@@ -103,7 +101,7 @@ export const ToolboxSidebar: React.FC<ToolboxSidebarProps> = (props) => {
   };
 
   return (
-    <div className="w-[400px] h-full flex flex-col border-r border-white/5 bg-gradient-to-b from-zinc-900 to-black overflow-y-auto custom-scrollbar relative">
+    <div className="w-[320px] h-full flex flex-col border-r border-white/5 bg-gradient-to-b from-zinc-900 to-black overflow-y-auto custom-scrollbar relative">
       <div className="absolute inset-0 bg-blue-500/5 pointer-events-none" />
       {renderAccordionItem('combine', '파일 병합 설정', <Files size={14} />, 
         <CombineSettings mode={props.mode} setMode={props.setMode} handleApplyMergeMode={props.handleApplyMergeMode} />
@@ -121,13 +119,16 @@ export const ToolboxSidebar: React.FC<ToolboxSidebarProps> = (props) => {
 
       {renderAccordionItem('edit', '페이지 편집 도구', <Trash2 size={14} />, 
         <EditSettings 
-          batchMode={props.batchMode} setBatchMode={props.setBatchMode}
-          extractRange={props.extractRange} setExtractRange={props.setExtractRange}
-          deleteRange={props.deleteRange} setDeleteRange={props.setDeleteRange}
+          targetPages={props.targetPages}
+          setTargetPages={props.setTargetPages}
+          insertCount={props.insertCount}
+          setInsertCount={props.setInsertCount}
           handleBatchExecution={props.handleBatchExecution}
-          insertPos={props.insertPos} setInsertPos={props.setInsertPos}
-          insertCount={props.insertCount} setInsertCount={props.setInsertCount}
           handleInsertBlank={props.handleInsertBlank}
+          handleClearDeleted={props.handleClearDeleted}
+          hasDeletedPages={props.hasDeletedPages}
+          deleteAfterExtract={props.deleteAfterExtract}
+          setDeleteAfterExtract={props.setDeleteAfterExtract}
         />
       )}
 

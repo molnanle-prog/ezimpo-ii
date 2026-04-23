@@ -6,7 +6,7 @@ interface ToolboxPageItemProps {
   page: ToolboxVisualPageItem;
   index: number;
   isSelected: boolean;
-  onToggleSelect: (index: number, multi: boolean) => void;
+  onToggleSelect: (index: number, multi: { shift: boolean, ctrl: boolean }) => void;
   onRotate: (index: number) => void;
   onDelete: (index: number) => void;
   aspectRatio: number;
@@ -20,7 +20,7 @@ export const ToolboxPageItem: React.FC<ToolboxPageItemProps> = ({
       className={`group relative flex flex-col items-center p-2 rounded-xl transition-all duration-300 cursor-pointer ${
         isSelected ? 'bg-blue-600/10 scale-[1.02]' : 'hover:bg-white/5'
       }`}
-      onClick={(e) => onToggleSelect(index, e.shiftKey || e.metaKey || e.ctrlKey)}
+      onClick={(e) => onToggleSelect(index, { shift: e.shiftKey, ctrl: e.metaKey || e.ctrlKey })}
     >
       <div 
         className={`relative overflow-hidden rounded-lg border-2 shadow-lg transition-all duration-300 ${
@@ -36,7 +36,7 @@ export const ToolboxPageItem: React.FC<ToolboxPageItemProps> = ({
           <img 
             src={page.thumbUrl} 
             alt={`Page ${index + 1}`}
-            className="w-full h-full object-contain transition-transform duration-500"
+            className={`w-full h-full object-contain transition-all duration-500 ${page.isDeleted ? 'opacity-20 grayscale scale-95' : ''}`}
             style={{ transform: `rotate(${page.rotation}deg)` }}
           />
         ) : (
@@ -45,33 +45,43 @@ export const ToolboxPageItem: React.FC<ToolboxPageItemProps> = ({
           </div>
         )}
 
-        {/* Status Badges */}
-        <div className="absolute top-2 right-2 flex space-x-1">
-          {isSelected && (
-            <div className="bg-blue-600 text-white p-1 rounded-full shadow-lg">
-              <CheckCircle2 size={12} />
+        {/* Deleted Overlay */}
+        {page.isDeleted && (
+          <div className="absolute inset-0 flex items-center justify-center bg-red-950/20 pointer-events-none">
+            <div className="p-4 rounded-full bg-red-600/20 border border-red-500/50 backdrop-blur-sm animate-pulse">
+              <Trash2 size={32} className="text-red-500 opacity-50" />
             </div>
-          )}
-          {page.isDeleted && (
-            <div className="bg-red-600 text-white p-1 rounded-full shadow-lg">
-              <Trash2 size={12} />
+          </div>
+        )}
+
+        {/* Status Badges */}
+        <div className="absolute top-2 left-2 flex space-x-1">
+          {isSelected && (
+            <div className="bg-blue-600 text-white p-1 rounded-full shadow-lg border border-white/20 animate-in zoom-in duration-300">
+              <CheckCircle2 size={12} />
             </div>
           )}
         </div>
 
-        {/* Quick Action Overlay */}
-        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center space-x-2">
+        {/* Quick Action Overlay (Now in corners to prevent accidental clicks) */}
+        <div className="absolute top-2 right-2 flex flex-col space-y-1.5 opacity-0 group-hover:opacity-100 transition-all duration-300 transform translate-x-2 group-hover:translate-x-0">
           <button 
             onClick={(e) => { e.stopPropagation(); onRotate(index); }}
-            className="p-2 bg-zinc-900/90 hover:bg-white text-zinc-400 hover:text-black rounded-lg transition-all"
+            className="w-8 h-8 flex items-center justify-center bg-zinc-900/90 hover:bg-white text-zinc-400 hover:text-black rounded-full shadow-xl border border-white/10 transition-all hover:scale-110 active:scale-90"
+            title="회전"
           >
             <RotateCw size={14} />
           </button>
           <button 
             onClick={(e) => { e.stopPropagation(); onDelete(index); }}
-            className="p-2 bg-red-600/90 hover:bg-red-500 text-white rounded-lg transition-all"
+            className={`w-8 h-8 flex items-center justify-center rounded-full shadow-xl border transition-all hover:scale-110 active:scale-90 ${
+              page.isDeleted 
+                ? 'bg-blue-600 text-white border-blue-400 hover:bg-blue-500' 
+                : 'bg-red-600/90 text-white border-red-400 hover:bg-red-500'
+            }`}
+            title={page.isDeleted ? "삭제 취소" : "삭제"}
           >
-            <Trash2 size={14} />
+            <Trash2 size={14} className={page.isDeleted ? 'rotate-180' : ''} />
           </button>
         </div>
       </div>

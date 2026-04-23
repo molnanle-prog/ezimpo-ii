@@ -6,7 +6,7 @@ import { ToolboxVisualPageItem } from '../types/utility.types';
 interface ToolboxPageGridProps {
   pages: ToolboxVisualPageItem[];
   selectedIndices: Set<number>;
-  onToggleSelect: (index: number, multi: boolean) => void;
+  onToggleSelect: (index: number, multi: { shift: boolean, ctrl: boolean }) => void;
   onRotate: (index: number) => void;
   onDelete: (index: number) => void;
   aspectRatio: number;
