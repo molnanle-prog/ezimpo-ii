@@ -266,6 +266,80 @@ function createWindows() {
     rasterizerWindow.loadFile(path.join(app.getAppPath(), 'electron', 'rasterizer.html'));
 }
 
+let utilityWindow = null;
+ipcMain.on('open-pdf-utility', (event, initialTab) => {
+    if (utilityWindow) {
+        utilityWindow.focus();
+        return;
+    }
+
+    // [NEW] 창 크기 저장 및 복원 로직
+    const boundsFile = path.join(app.getPath('userData'), 'utility-bounds.json');
+    let savedBounds = { width: 1800, height: 1280 };
+    
+    try {
+        if (fs.existsSync(boundsFile)) {
+            savedBounds = JSON.parse(fs.readFileSync(boundsFile, 'utf8'));
+        }
+    } catch (err) {
+        console.error('Failed to load utility bounds:', err);
+    }
+
+    const mainBounds = mainWindow.getBounds();
+    const x = Math.round(mainBounds.x + (mainBounds.width - savedBounds.width) / 2);
+    const y = Math.round(mainBounds.y + (mainBounds.height - savedBounds.height) / 2);
+
+    utilityWindow = new BrowserWindow({
+        width: savedBounds.width,
+        height: savedBounds.height,
+        x: x,
+        y: y,
+        frame: false,
+        transparent: true,
+        backgroundColor: '#00000000',
+        webPreferences: {
+            nodeIntegration: false,
+            contextIsolation: true,
+            preload: path.join(app.getAppPath(), 'electron', 'preload.js'),
+            sandbox: true,
+            webSecurity: false,
+        },
+        resizable: true, // 사용자가 조절 가능하도록 허용
+        minWidth: 800,
+        minHeight: 600,
+        show: false // [NEW] 처음 로딩 시 깜빡임 방지
+    });
+
+    // 창 크기 변경 시 저장
+    const saveBounds = () => {
+        if (!utilityWindow) return;
+        const b = utilityWindow.getBounds();
+        fs.writeFileSync(boundsFile, JSON.stringify({ width: b.width, height: b.height }));
+    };
+
+    utilityWindow.on('resize', saveBounds);
+    utilityWindow.on('resized', saveBounds); // Windows에서 크기 조절 완료 시 명시적으로 저장
+
+    utilityWindow.once('ready-to-show', () => {
+        utilityWindow.show();
+    });
+
+    const baseUrl = isDev ? 'http://localhost:5173' : `file://${path.join(app.getAppPath(), 'dist', 'index.html')}`;
+    const utilityUrl = `${baseUrl}?mode=utility${initialTab ? `&tab=${initialTab}` : ''}`;
+    
+    utilityWindow.loadURL(utilityUrl);
+
+    utilityWindow.on('closed', () => {
+        utilityWindow = null;
+    });
+});
+
+ipcMain.on('close-pdf-utility', () => {
+    if (utilityWindow) {
+        utilityWindow.close();
+    }
+});
+
 function handleCustomProtocol(urlStr) {
     try {
         const urlObj = new URL(urlStr);

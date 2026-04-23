@@ -21,17 +21,17 @@ export const MarginControl: React.FC<MarginControlProps> = ({
   targetWidth, targetHeight, isAutoScale
 }) => {
   return (
-    <div className="bg-zinc-900/60 rounded-xl border border-white/5 p-3 relative overflow-hidden group">
-      <div className="flex items-center justify-between mb-4">
-        <div className="flex items-center space-x-2">
-          <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.5)]" />
-          <span className="text-[12px] font-black text-zinc-300 uppercase tracking-wider">여백 설정 (MARGIN)</span>
+    <div className="bg-zinc-950/40 rounded-2xl border border-white/5 p-5 relative overflow-hidden group backdrop-blur-md shadow-2xl">
+      <div className="flex items-center justify-between mb-5">
+        <div className="flex items-center space-x-2.5">
+          <div className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_12px_rgba(16,185,129,0.8)] animate-pulse" />
+          <span className="text-[13px] font-black text-zinc-200 uppercase tracking-widest">여백 설정 (MARGIN)</span>
         </div>
         
         <div className="flex items-center space-x-2">
           <button 
             onClick={() => setIsMirrorMargin(!isMirrorMargin)}
-            className={`min-w-[85px] flex items-center justify-center space-x-1 px-2 py-1 rounded-lg border transition-all ${isMirrorMargin ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400' : 'bg-zinc-900 border-zinc-800 text-zinc-600 hover:border-zinc-700'}`}
+            className={`min-w-[100px] flex items-center justify-center space-x-1 px-2 py-1 rounded-lg border transition-all ${isMirrorMargin ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400' : 'bg-zinc-900 border-zinc-800 text-zinc-600 hover:border-zinc-700'}`}
             title="양면 대칭 모드"
           >
             <Shuffle size={14} className={isMirrorMargin ? 'animate-pulse' : ''} />
@@ -40,7 +40,7 @@ export const MarginControl: React.FC<MarginControlProps> = ({
 
           <button 
             onClick={() => setMargins({ top: 0, bottom: 0, left: 0, right: 0 })}
-            className="min-w-[85px] flex items-center justify-center space-x-1 px-2 py-1 rounded-lg border bg-zinc-900 border-zinc-800 text-zinc-600 hover:border-zinc-700 hover:text-emerald-400 transition-all"
+            className="min-w-[100px] flex items-center justify-center space-x-1 px-2 py-1 rounded-lg border bg-zinc-900 border-zinc-800 text-zinc-600 hover:border-zinc-700 hover:text-emerald-400 transition-all"
             title="여백 초기화 (0mm)"
           >
             <RotateCcw size={14} />
@@ -49,16 +49,16 @@ export const MarginControl: React.FC<MarginControlProps> = ({
         </div>
       </div>
 
-      <div className="flex bg-zinc-950 p-1 rounded-xl border border-white/5 mb-1 shadow-inner">
+      <div className="flex bg-zinc-900 p-1 rounded-xl border border-zinc-800/50 mb-3 shadow-inner relative z-10">
         <button 
           onClick={() => setIsFixedSize(false)}
-          className={`flex-1 py-1.5 text-[11px] font-black rounded-lg transition-all ${!isFixedSize ? 'bg-emerald-600 text-white shadow-lg' : 'text-zinc-600 hover:text-zinc-400'}`}
+          className={`flex-1 py-2 text-[11px] font-black rounded-lg transition-all duration-300 ${!isFixedSize ? 'bg-emerald-600 text-white shadow-[0_4px_15px_rgba(16,185,129,0.3)]' : 'text-zinc-600 hover:text-zinc-400 hover:bg-white/5'}`}
         >
           가산 방식 (확장)
         </button>
         <button 
           onClick={() => setIsFixedSize(true)}
-          className={`flex-1 py-1.5 text-[11px] font-black rounded-lg transition-all ${isFixedSize ? 'bg-blue-600 text-white shadow-lg' : 'text-zinc-600 hover:text-zinc-400'}`}
+          className={`flex-1 py-2 text-[11px] font-black rounded-lg transition-all duration-300 ${isFixedSize ? 'bg-blue-600 text-white shadow-[0_4px_15px_rgba(37,99,235,0.3)]' : 'text-zinc-600 hover:text-zinc-400 hover:bg-white/5'}`}
         >
           고정 방식 (축소)
         </button>
@@ -66,8 +66,8 @@ export const MarginControl: React.FC<MarginControlProps> = ({
       
       <div className="flex flex-col items-center space-y-0.5 mt-0">
         <div className="flex flex-col items-center">
-          <span className="text-[11px] text-zinc-500 font-black uppercase tracking-tighter">TOP</span>
-          <div className="w-[60px] h-[32px] bg-zinc-900 border border-zinc-800 rounded-lg flex items-center justify-center focus-within:border-emerald-500/50 transition-all shadow-inner">
+          <span className="text-[11px] text-zinc-500 font-black uppercase tracking-widest">TOP</span>
+          <div className="w-[70px] h-[32px] bg-zinc-950/80 border border-zinc-700/50 rounded-lg flex items-center justify-center focus-within:border-emerald-500/50 transition-all shadow-inner">
             <input 
               type="number" 
               value={margins.top || ''} 
@@ -84,8 +84,8 @@ export const MarginControl: React.FC<MarginControlProps> = ({
         </div>
 
         <div className="flex items-center justify-center space-x-2 w-full">
-          <span className="text-[11px] text-zinc-500 font-black uppercase tracking-tighter w-10 text-right flex-shrink-0">LEFT</span>
-          <div className="w-[60px] h-[32px] bg-zinc-900 border border-zinc-800 rounded-lg flex items-center justify-center focus-within:border-emerald-500/50 transition-all shadow-inner">
+          <span className="text-[11px] text-zinc-500 font-black uppercase tracking-widest w-10 text-right flex-shrink-0">LEFT</span>
+          <div className="w-[70px] h-[32px] bg-zinc-950/80 border border-zinc-700/50 rounded-lg flex items-center justify-center focus-within:border-emerald-500/50 transition-all shadow-inner">
             <input 
               type="number" 
               value={margins.left || ''} 
@@ -102,7 +102,7 @@ export const MarginControl: React.FC<MarginControlProps> = ({
 
           <button 
             onClick={() => setIsMarginSync(!isMarginSync)}
-            className={`min-w-[48px] py-1.5 rounded-lg border-2 text-[11px] font-black transition-all ${isMarginSync ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400 shadow-[0_0_15px_rgba(16,185,129,0.2)]' : 'bg-zinc-950 border-zinc-800 text-zinc-600 hover:border-zinc-700'}`}
+            className={`min-w-[64px] py-1.5 rounded-lg border-2 text-[11px] font-black transition-all ${isMarginSync ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400 shadow-[0_0_15px_rgba(16,185,129,0.2)]' : 'bg-zinc-950 border-zinc-800 text-zinc-600 hover:border-zinc-700'}`}
           >
             <div className="flex flex-col leading-tight items-center justify-center">
               <span className="whitespace-nowrap">전체</span>
@@ -110,7 +110,7 @@ export const MarginControl: React.FC<MarginControlProps> = ({
             </div>
           </button>
 
-          <div className="w-[60px] h-[32px] bg-zinc-900 border border-zinc-800 rounded-lg flex items-center justify-center focus-within:border-emerald-500/50 transition-all shadow-inner">
+          <div className="w-[70px] h-[32px] bg-zinc-950/80 border border-zinc-700/50 rounded-lg flex items-center justify-center focus-within:border-emerald-500/50 transition-all shadow-inner">
             <input 
               type="number" 
               value={margins.right || ''} 
@@ -124,11 +124,11 @@ export const MarginControl: React.FC<MarginControlProps> = ({
               placeholder="0" 
             />
           </div>
-          <span className="text-[11px] text-zinc-500 font-black uppercase tracking-tighter w-10 text-left flex-shrink-0">RIGHT</span>
+          <span className="text-[11px] text-zinc-500 font-black uppercase tracking-widest w-10 text-left flex-shrink-0">RIGHT</span>
         </div>
 
         <div className="flex flex-col items-center">
-          <div className="w-[60px] h-[32px] bg-zinc-900 border border-zinc-800 rounded-lg flex items-center justify-center focus-within:border-emerald-500/50 transition-all shadow-inner">
+          <div className="w-[70px] h-[32px] bg-zinc-950/80 border border-zinc-700/50 rounded-lg flex items-center justify-center focus-within:border-emerald-500/50 transition-all shadow-inner">
             <input 
               type="number" 
               value={margins.bottom || ''} 
@@ -142,7 +142,7 @@ export const MarginControl: React.FC<MarginControlProps> = ({
               placeholder="0" 
             />
           </div>
-          <span className="text-[11px] text-zinc-500 font-black uppercase tracking-tighter">BOTTOM</span>
+          <span className="text-[11px] text-zinc-500 font-black uppercase tracking-widest">BOTTOM</span>
         </div>
       </div>
 

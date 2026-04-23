@@ -22,8 +22,8 @@ interface TransformSettingsProps {
 
 export const TransformSettings: React.FC<TransformSettingsProps> = (props) => {
   return (
-    <div className="space-y-6">
-      <div className="space-y-3">
+    <div className="space-y-4">
+      <div className="space-y-2">
         <div className="flex items-center space-x-2 mb-2">
           <Maximize size={14} className="text-zinc-500" />
           <span className="text-[11px] font-black text-zinc-400 uppercase tracking-wider">사이즈 조정 (Resize)</span>

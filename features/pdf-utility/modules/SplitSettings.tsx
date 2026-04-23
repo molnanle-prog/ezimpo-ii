@@ -13,29 +13,29 @@ export const SplitSettings: React.FC<SplitSettingsProps> = ({
   splitMode, setSplitMode, centerBleed, setCenterBleed, handleSplitExecution
 }) => {
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <div className="grid grid-cols-2 gap-2">
         <button
           onClick={() => setSplitMode('vertical')}
-          className={`flex flex-col items-center justify-center p-3 rounded-xl border-2 transition-all ${
+          className={`flex flex-col items-center justify-center p-2 rounded-xl border-2 transition-all ${
             splitMode === 'vertical' ? 'bg-blue-600/10 border-blue-500 text-blue-400' : 'bg-zinc-900/50 border-zinc-800 text-zinc-600'
           }`}
         >
-          <Layout size={18} className="mb-2" />
+          <Layout size={18} className="mb-1" />
           <span className="text-[11px] font-black">좌우 분할</span>
         </button>
         <button
           onClick={() => setSplitMode('saddle')}
-          className={`flex flex-col items-center justify-center p-3 rounded-xl border-2 transition-all ${
+          className={`flex flex-col items-center justify-center p-2 rounded-xl border-2 transition-all ${
             splitMode === 'saddle' ? 'bg-blue-600/10 border-blue-500 text-blue-400' : 'bg-zinc-900/50 border-zinc-800 text-zinc-600'
           }`}
         >
-          <BookOpen size={18} className="mb-2" />
+          <BookOpen size={18} className="mb-1" />
           <span className="text-[11px] font-black">중철 자르기</span>
         </button>
       </div>
 
-      <div className="bg-zinc-900/80 p-4 rounded-xl border border-white/5 space-y-3">
+      <div className="bg-zinc-900/80 p-3 rounded-xl border border-white/5 space-y-2">
         <div className="flex items-center justify-between">
           <label className="text-[11px] font-black text-zinc-500 uppercase tracking-wider">중앙 도련 (Bleed)</label>
           <div className="flex items-center space-x-2">
@@ -53,7 +53,7 @@ export const SplitSettings: React.FC<SplitSettingsProps> = ({
 
       <button
         onClick={handleSplitExecution}
-        className="w-full py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-black text-[13px] transition-all shadow-lg shadow-blue-900/20 active:scale-[0.98] flex items-center justify-center space-x-2"
+        className="w-full py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-black text-[13px] transition-all shadow-lg shadow-blue-900/20 active:scale-[0.98] flex items-center justify-center space-x-2"
       >
         <Scissors size={16} />
         <span>페이지 즉시 분할 실행</span>

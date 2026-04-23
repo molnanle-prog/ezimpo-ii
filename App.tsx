@@ -37,6 +37,7 @@ import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.js?url';
 import { loadLibraryLocal } from './utils/fontDb';
 import { resetLocalLicense } from './utils/licenseManager';
+import { PdfUtilityContainer } from './features/pdf-utility/PdfUtilityContainer';
 
 const pdfjs = (pdfjsLib as any).default || pdfjsLib;
 
@@ -110,6 +111,33 @@ const isNewerVersion = (current: string, latest: string) => {
 // EzImpo Studio App Content
 const AppContent: React.FC = () => {
   const { state: { job, ui, userFonts }, dispatch } = useSettings();
+  
+  // [NEW] PDF 유틸리티 독립 창 모드 체크
+  const searchParams = new URLSearchParams(window.location.search);
+  const isUtilityMode = searchParams.get('mode') === 'utility';
+  const initialTab = searchParams.get('tab') as any;
+
+  useEffect(() => {
+    if (isUtilityMode) {
+      document.body.style.backgroundColor = 'transparent';
+    }
+  }, [isUtilityMode]);
+
+  if (isUtilityMode) {
+    const electronAPI = (window as any).electronAPI;
+    return (
+      <div className="w-screen h-screen bg-transparent p-0 overflow-hidden">
+        <PdfUtilityContainer 
+          onClose={() => electronAPI?.closePdfUtility()} 
+          onFileLoad={(file, isReplacement) => {
+            console.log("Utility window file loaded:", file.name);
+          }}
+          initialTab={initialTab}
+        />
+      </div>
+    );
+  }
+
   const { licenseInfo, updateLicense } = useLicense();
   const [showLicenseModal, setShowLicenseModal] = useState(false);
   const [showManual, setShowManual] = useState(false);

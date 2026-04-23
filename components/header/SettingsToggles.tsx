@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { Hash, Binary, MonitorPlay, FilePlus, Layers } from 'lucide-react';
 import { useSettings } from '../../state/AppContext';
 import { ImpositionMode } from '../../types';
-import { PdfUtilityContainer } from '../../features/pdf-utility/PdfUtilityContainer';
 
 interface SettingsTogglesProps {
   onFileLoad: (file: File, isReplacement: boolean) => void;
@@ -10,7 +9,6 @@ interface SettingsTogglesProps {
 
 export const SettingsToggles: React.FC<SettingsTogglesProps> = ({ onFileLoad }) => {
   const { state: { job: settings, ui }, dispatch } = useSettings();
-  const [showMergeModal, setShowMergeModal] = useState(false);
 
   const toggleInspector = (field: 'showNumberingInspector' | 'showPageNumberingInspector' | 'showTwoPageInspector' | 'showBlankPageInspector') => {
     dispatch({
@@ -51,7 +49,7 @@ export const SettingsToggles: React.FC<SettingsTogglesProps> = ({ onFileLoad }) 
 
         {/* PDF 유틸리티 버튼 (블루 테마) */}
         <button
-          onClick={() => setShowMergeModal(true)}
+          onClick={() => (window as any).electronAPI?.openPdfUtility('combine')}
           className="flex items-center space-x-2 px-3 py-1.5 rounded-full border transition-all text-xs font-black uppercase tracking-tight whitespace-nowrap bg-blue-500/10 border-blue-500/50 text-blue-400 hover:bg-blue-500/20 hover:text-white"
           title="PDF 유틸리티 (병합/교차/회전)"
         >
@@ -158,9 +156,6 @@ export const SettingsToggles: React.FC<SettingsTogglesProps> = ({ onFileLoad }) 
         </button>
       </div>
 
-      {showMergeModal && (
-        <PdfUtilityContainer onClose={() => setShowMergeModal(false)} onFileLoad={onFileLoad} />
-      )}
     </>
   );
 };

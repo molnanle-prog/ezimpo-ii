@@ -85,5 +85,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   addUserFonts: () => ipcRenderer.invoke('add-user-fonts'),
   addUserFontsByPaths: (filePaths) => ipcRenderer.invoke('add-user-fonts-by-paths', filePaths),
   openFontsFolder: () => ipcRenderer.invoke('open-fonts-folder'),
-  deleteUserFonts: (fileNames) => ipcRenderer.invoke('delete-user-fonts', fileNames)
+  deleteUserFonts: (fileNames) => ipcRenderer.invoke('delete-user-fonts', fileNames),
+
+  // [New] PDF Utility Multi-Window Control
+  openPdfUtility: (initialTab) => ipcRenderer.send('open-pdf-utility', initialTab),
+  closePdfUtility: () => ipcRenderer.send('close-pdf-utility')
 });

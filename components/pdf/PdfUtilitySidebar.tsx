@@ -114,7 +114,7 @@ export const PdfUtilitySidebar: React.FC<PdfUtilitySidebarProps> = (props) => {
   );
 
   return (
-    <div className="w-[360px] h-full flex flex-col bg-zinc-950 border-r border-white/5 shadow-2xl relative z-10 overflow-y-auto custom-scrollbar">
+    <div className="w-[380px] h-full flex flex-col bg-zinc-950 border-r border-white/5 shadow-2xl relative z-10 overflow-y-auto custom-scrollbar">
       <div className="p-4 pb-1">
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center space-x-2.5">

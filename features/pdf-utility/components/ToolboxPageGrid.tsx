@@ -1,4 +1,5 @@
 import React from 'react';
+import { Files, Zap, Upload } from 'lucide-react';
 import { ToolboxPageItem } from './ToolboxPageItem';
 import { ToolboxVisualPageItem } from '../types/utility.types';
 
@@ -9,28 +10,49 @@ interface ToolboxPageGridProps {
   onRotate: (index: number) => void;
   onDelete: (index: number) => void;
   aspectRatio: number;
+  onUploadClick: () => void;
+  gridColumns: number;
 }
 
 export const ToolboxPageGrid: React.FC<ToolboxPageGridProps> = ({
-  pages, selectedIndices, onToggleSelect, onRotate, onDelete, aspectRatio
+  pages, selectedIndices, onToggleSelect, onRotate, onDelete, aspectRatio, onUploadClick, gridColumns
 }) => {
   if (pages.length === 0) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center space-y-4 opacity-50">
-        <div className="w-20 h-20 rounded-full border-4 border-dashed border-zinc-800 flex items-center justify-center">
-          <div className="w-10 h-10 bg-zinc-800 rounded-lg animate-pulse" />
-        </div>
-        <div className="text-center">
-          <p className="text-[14px] font-black text-zinc-500 uppercase tracking-widest">파일을 대기 중입니다</p>
-          <p className="text-[11px] text-zinc-700 font-bold">왼쪽 사이드바에서 파일을 추가하거나 불러오세요.</p>
+      <div className="flex-1 flex items-center justify-center p-8 bg-zinc-900/30 overflow-hidden">
+        <div 
+          className="relative w-full h-full border-2 border-dashed border-zinc-800 rounded-[1rem] bg-zinc-950/20 flex flex-col items-center justify-center cursor-pointer group/upload transition-all hover:bg-blue-500/5 hover:border-blue-500/40"
+          onClick={onUploadClick}
+        >
+          <div className="mb-6 p-5 bg-zinc-900 rounded-2xl border border-white/5 shadow-2xl group-hover/upload:bg-blue-600 group-hover/upload:border-blue-500 transition-all duration-500 group-hover/upload:scale-110 group-hover/upload:shadow-[0_8px_30px_rgba(37,99,235,0.4)]">
+            <Upload size={32} className="text-zinc-500 group-hover/upload:text-white transition-colors" />
+          </div>
+
+          <div className="text-center">
+            <h3 className="text-xl font-black text-white tracking-tight mb-2 group-hover/upload:text-blue-400 transition-colors">PDF 파일 불러오기</h3>
+            <p className="text-[12px] text-zinc-500 font-bold uppercase tracking-widest opacity-60 group-hover/upload:opacity-100 transition-opacity">
+              이곳을 클릭하거나 파일을 끌어다 놓으세요
+            </p>
+          </div>
+          
+          <div className="mt-8 flex items-center space-x-3 text-[10px] font-black text-zinc-700 uppercase tracking-widest">
+            <div className="h-[1px] w-8 bg-zinc-800" />
+            <span>Supported: PDF, JPG, PNG</span>
+            <div className="h-[1px] w-8 bg-zinc-800" />
+          </div>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="flex-1 overflow-y-auto p-6 custom-scrollbar bg-zinc-950/30">
-      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 gap-6">
+    <div className="flex-1 overflow-y-auto p-6 custom-scrollbar bg-black/20">
+      <div 
+        className="grid gap-6"
+        style={{ 
+          gridTemplateColumns: `repeat(${gridColumns}, minmax(0, 1fr))` 
+        }}
+      >
         {pages.map((page, index) => (
           <ToolboxPageItem
             key={page.id}

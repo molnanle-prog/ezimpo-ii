@@ -21,10 +21,10 @@ export const EditSettings: React.FC<EditSettingsProps> = ({
   insertPos, setInsertPos, insertCount, setInsertCount, handleInsertBlank
 }) => {
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* Batch Operations */}
-      <div className="space-y-3">
-        <div className="flex items-center space-x-2 mb-2">
+      <div className="space-y-2">
+        <div className="flex items-center space-x-2 mb-1">
           <Trash2 size={14} className="text-zinc-500" />
           <span className="text-[11px] font-black text-zinc-400 uppercase tracking-wider">일괄 작업 (Batch)</span>
         </div>
@@ -32,7 +32,7 @@ export const EditSettings: React.FC<EditSettingsProps> = ({
         <div className="grid grid-cols-2 gap-2">
           <button
             onClick={() => setBatchMode('extract')}
-            className={`py-2 rounded-lg border-2 text-[11px] font-black transition-all ${
+            className={`py-1.5 rounded-lg border-2 text-[11px] font-black transition-all ${
               batchMode === 'extract' ? 'bg-blue-600/10 border-blue-500 text-blue-400' : 'bg-zinc-900 border-zinc-800 text-zinc-600'
             }`}
           >
@@ -40,7 +40,7 @@ export const EditSettings: React.FC<EditSettingsProps> = ({
           </button>
           <button
             onClick={() => setBatchMode('delete')}
-            className={`py-2 rounded-lg border-2 text-[11px] font-black transition-all ${
+            className={`py-1.5 rounded-lg border-2 text-[11px] font-black transition-all ${
               batchMode === 'delete' ? 'bg-red-600/10 border-red-500 text-red-400' : 'bg-zinc-900 border-zinc-800 text-zinc-600'
             }`}
           >
@@ -51,7 +51,7 @@ export const EditSettings: React.FC<EditSettingsProps> = ({
         {batchMode && (
           <div className="space-y-2 animate-in fade-in slide-in-from-top-1">
             <input 
-              className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-[12px] font-bold text-white placeholder:text-zinc-700 focus:outline-none focus:border-blue-500"
+              className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1.5 text-[12px] font-bold text-white placeholder:text-zinc-700 focus:outline-none focus:border-blue-500"
               placeholder={batchMode === 'extract' ? "추출할 범위 (예: 1,3,5-10)" : "삭제할 범위 (예: 2,4,6)"}
               value={batchMode === 'extract' ? extractRange : deleteRange}
               onChange={(e) => batchMode === 'extract' ? setExtractRange(e.target.value) : setDeleteRange(e.target.value)}
@@ -59,7 +59,7 @@ export const EditSettings: React.FC<EditSettingsProps> = ({
             />
             <button
               onClick={handleBatchExecution}
-              className={`w-full py-2.5 rounded-lg font-black text-[12px] transition-all flex items-center justify-center space-x-2 ${
+              className={`w-full py-2 rounded-lg font-black text-[12px] transition-all flex items-center justify-center space-x-2 ${
                 batchMode === 'extract' ? 'bg-blue-600 hover:bg-blue-500 text-white' : 'bg-red-600 hover:bg-red-500 text-white'
               }`}
             >
@@ -73,8 +73,8 @@ export const EditSettings: React.FC<EditSettingsProps> = ({
       <div className="h-px bg-white/5" />
 
       {/* Blank Page Insertion */}
-      <div className="space-y-3">
-        <div className="flex items-center space-x-2 mb-2">
+      <div className="space-y-2">
+        <div className="flex items-center space-x-2 mb-1">
           <PlusSquare size={14} className="text-zinc-500" />
           <span className="text-[11px] font-black text-zinc-400 uppercase tracking-wider">빈 페이지 삽입</span>
         </div>
@@ -82,7 +82,7 @@ export const EditSettings: React.FC<EditSettingsProps> = ({
         <div className="grid grid-cols-2 gap-2">
           <button
             onClick={() => setInsertPos('before')}
-            className={`py-2 rounded-lg border-2 text-[11px] font-black transition-all ${
+            className={`py-1.5 rounded-lg border-2 text-[11px] font-black transition-all ${
               insertPos === 'before' ? 'bg-blue-600/10 border-blue-500 text-blue-400' : 'bg-zinc-900 border-zinc-800 text-zinc-600'
             }`}
           >
@@ -90,7 +90,7 @@ export const EditSettings: React.FC<EditSettingsProps> = ({
           </button>
           <button
             onClick={() => setInsertPos('after')}
-            className={`py-2 rounded-lg border-2 text-[11px] font-black transition-all ${
+            className={`py-1.5 rounded-lg border-2 text-[11px] font-black transition-all ${
               insertPos === 'after' ? 'bg-blue-600/10 border-blue-500 text-blue-400' : 'bg-zinc-900 border-zinc-800 text-zinc-600'
             }`}
           >
@@ -102,7 +102,7 @@ export const EditSettings: React.FC<EditSettingsProps> = ({
           <div className="flex items-center space-x-2 animate-in fade-in slide-in-from-top-1">
             <input 
               type="number"
-              className="flex-1 bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-[12px] font-bold text-white focus:outline-none focus:border-blue-500"
+              className="flex-1 bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1.5 text-[12px] font-bold text-white focus:outline-none focus:border-blue-500"
               value={insertCount}
               onChange={(e) => setInsertCount(Number(e.target.value))}
               onFocus={(e) => e.target.select()}

@@ -25,21 +25,26 @@ export const CombineSettings: React.FC<CombineSettingsProps> = ({
           <button
             key={m.id}
             onClick={() => handleApplyMergeMode(m.id as ToolboxMergeMode)}
-            className={`flex flex-col p-3 rounded-xl border-2 transition-all text-left ${
+            className={`group flex flex-col p-3 rounded-2xl border-2 transition-all duration-300 text-left relative overflow-hidden ${
               mode === m.id 
-                ? 'bg-blue-600/10 border-blue-500 shadow-[0_0_15px_rgba(37,99,235,0.1)]' 
-                : 'bg-zinc-900/50 border-zinc-800/50 hover:border-zinc-700'
+                ? 'bg-blue-600/10 border-blue-500 shadow-[0_8px_25px_rgba(37,99,235,0.2)] scale-[1.02]' 
+                : 'bg-zinc-950/40 border-zinc-800/80 hover:border-zinc-600 hover:bg-zinc-800/40'
             }`}
           >
-            <div className="flex items-center space-x-2 mb-1">
-              <div className={mode === m.id ? 'text-blue-400' : 'text-zinc-500'}>
+            {mode === m.id && (
+              <div className="absolute top-0 right-0 w-16 h-16 bg-blue-500/10 blur-2xl rounded-full -mr-8 -mt-8 animate-pulse" />
+            )}
+            <div className="flex items-center space-x-3 mb-1 relative z-10">
+              <div className={`p-1.5 rounded-lg transition-all duration-300 ${
+                mode === m.id ? 'bg-blue-500 text-white shadow-lg shadow-blue-500/40' : 'bg-zinc-800 text-zinc-500 group-hover:text-zinc-300'
+              }`}>
                 {m.icon}
               </div>
-              <span className={`text-[12px] font-black ${mode === m.id ? 'text-white' : 'text-zinc-400'}`}>
+              <span className={`text-[13px] font-black tracking-tight ${mode === m.id ? 'text-white' : 'text-zinc-400 group-hover:text-zinc-200'}`}>
                 {m.label}
               </span>
             </div>
-            <p className="text-[10px] text-zinc-600 font-medium leading-relaxed">
+            <p className="text-[10px] text-zinc-600 font-bold leading-tight relative z-10 group-hover:text-zinc-500 transition-colors">
               {m.desc}
             </p>
           </button>
