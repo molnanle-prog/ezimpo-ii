@@ -1,7 +1,7 @@
 
 import React from 'react';
 import { JobSettings, ImpositionMode, JobSettingField } from '../../../types';
-import { Scissors, AlertTriangle, ArrowLeftRight, Maximize } from 'lucide-react';
+import { Scissors, AlertTriangle, ArrowLeftRight, Maximize, Link, Unlink } from 'lucide-react';
 import { DebouncedNumberInput } from '../../ui/DebouncedNumberInput';
 
 interface TrimBleedSectionUIProps {
@@ -82,10 +82,10 @@ export const TrimBleedSectionUI: React.FC<TrimBleedSectionUIProps> = ({ settings
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-1.5 mb-[clamp(2px,0.4vh,6px)]">
-        <div>
+      <div className="flex items-end space-x-1 mb-[clamp(2px,0.4vh,6px)]">
+        <div className="flex-1">
           <label className={`block text-[clamp(8px,1vh,10px)] mb-0.5 uppercase font-black tracking-tighter ${isDiffLarge ? 'text-red-400' : (isCreepActive ? 'text-amber-200/50' : 'text-blue-200/70')}`}>재단 너비 (W)</label>
-          <div className={`flex items-stretch bg-zinc-900 border rounded-md h-[clamp(20px,2.8vh,30px)] overflow-hidden transition-all ${isDiffLarge ? 'border-red-500/80 ring-1 ring-red-500/30 animate-pulse-warning' : (isCreepActive ? 'border-amber-700/50' : 'border-blue-700/50')}`}>
+          <div className={`flex items-stretch bg-zinc-900 border rounded-md h-[clamp(20px,2.8vh,30px)] overflow-hidden transition-all ${isDiffLarge ? 'border-red-500/80 ring-1 ring-red-500/30' : (isCreepActive ? 'border-amber-700/50' : 'border-blue-700/50')}`}>
             <DebouncedNumberInput
               className="w-full px-1 py-0 text-[clamp(11px,1.3vh,15px)] bg-transparent text-white outline-none font-bold text-right"
               value={settings.trimWidth}
@@ -93,14 +93,30 @@ export const TrimBleedSectionUI: React.FC<TrimBleedSectionUIProps> = ({ settings
               onFocus={() => setIsEditing(true)}
               onBlur={() => setIsEditing(false)}
             />
-            <div className={`px-1.5 flex items-center border-l ${isDiffLarge ? 'bg-red-900/30 border-red-800/50' : (isCreepActive ? 'bg-amber-900/20 border-amber-800/50' : 'bg-blue-900/20 border-blue-800/50')}`}>
+            <div className={`px-1 flex items-center border-l ${isDiffLarge ? 'bg-red-900/30 border-red-800/50' : (isCreepActive ? 'bg-amber-900/20 border-amber-800/50' : 'bg-blue-900/20 border-blue-800/50')}`}>
               <span className="text-[9px] text-zinc-500 font-bold">mm</span>
             </div>
           </div>
         </div>
-        <div>
+
+        {/* 비율 고정 버튼: 입력칸과 높이를 완벽하게 일치시킴 */}
+        <div className="flex flex-col shrink-0">
+            <button 
+                onClick={() => onSettingChange('trimAspectRatioLocked', !settings.trimAspectRatioLocked)}
+                className={`w-[clamp(18px,2.2vh,24px)] h-[clamp(20px,2.8vh,30px)] rounded-md flex items-center justify-center transition-all border ${
+                    settings.trimAspectRatioLocked 
+                        ? 'bg-blue-600/20 border-blue-500/50 text-blue-400 shadow-[0_0_12px_rgba(59,130,246,0.15)]' 
+                        : 'bg-zinc-800/50 border-zinc-700 text-zinc-500 hover:text-zinc-300'
+                }`}
+                title="재단 사이즈 비율 고정/해제"
+            >
+                {settings.trimAspectRatioLocked ? <Link size={11} strokeWidth={3} /> : <Unlink size={11} strokeWidth={3} />}
+            </button>
+        </div>
+
+        <div className="flex-1">
           <label className={`block text-[clamp(8px,1vh,10px)] mb-0.5 uppercase font-black tracking-tighter ${isDiffLarge ? 'text-red-400' : (isCreepActive ? 'text-amber-200/50' : 'text-blue-200/70')}`}>재단 높이 (H)</label>
-          <div className={`flex items-stretch bg-zinc-900 border rounded-md h-[clamp(20px,2.8vh,30px)] overflow-hidden transition-all ${isDiffLarge ? 'border-red-500/80 ring-1 ring-red-500/30 animate-pulse-warning' : (isCreepActive ? 'border-amber-700/50' : 'border-blue-700/50')}`}>
+          <div className={`flex items-stretch bg-zinc-900 border rounded-md h-[clamp(20px,2.8vh,30px)] overflow-hidden transition-all ${isDiffLarge ? 'border-red-500/80 ring-1 ring-red-500/30' : (isCreepActive ? 'border-amber-700/50' : 'border-blue-700/50')}`}>
             <DebouncedNumberInput
               className="w-full px-1 py-0 text-[clamp(11px,1.3vh,15px)] bg-transparent text-white outline-none font-bold text-right"
               value={settings.trimHeight}
@@ -108,7 +124,7 @@ export const TrimBleedSectionUI: React.FC<TrimBleedSectionUIProps> = ({ settings
               onFocus={() => setIsEditing(true)}
               onBlur={() => setIsEditing(false)}
             />
-            <div className={`px-1.5 flex items-center border-l ${isDiffLarge ? 'bg-red-900/30 border-red-800/50' : (isCreepActive ? 'bg-amber-900/20 border-amber-800/50' : 'bg-blue-900/20 border-blue-800/50')}`}>
+            <div className={`px-1 flex items-center border-l ${isDiffLarge ? 'bg-red-900/30 border-red-800/50' : (isCreepActive ? 'bg-amber-900/20 border-amber-800/50' : 'bg-blue-900/20 border-blue-800/50')}`}>
               <span className="text-[9px] text-zinc-500 font-bold">mm</span>
             </div>
           </div>

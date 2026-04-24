@@ -1,4 +1,3 @@
-
 import React from 'react';
 import { JobTemplate, JobSettings, JobSettingField } from '../../../types';
 import { FileText, Save, Wrench, Trash2, X, Check, AlertTriangle, Scale, Link, Unlink, RotateCw } from 'lucide-react';
@@ -200,6 +199,9 @@ export const TemplateSectionUI: React.FC<TemplateSectionUIProps> = ({
                     value={jobSettings.contentScaleX}
                     onChange={(val) => onScaleChange('contentScaleX', val)}
                 />
+                <div className="px-1 flex items-center border-l border-zinc-700/50 bg-black/10">
+                    <span className="text-[8px] text-zinc-500 font-bold">mm</span>
+                </div>
             </div>
 
             {/* Link Button */}
@@ -226,6 +228,9 @@ export const TemplateSectionUI: React.FC<TemplateSectionUIProps> = ({
                     value={jobSettings.contentScaleY}
                     onChange={(val) => onScaleChange('contentScaleY', val)}
                 />
+                <div className="px-1 flex items-center border-l border-zinc-700/50 bg-black/10">
+                    <span className="text-[8px] text-zinc-500 font-bold">mm</span>
+                </div>
             </div>
 
             {/* Divider */}

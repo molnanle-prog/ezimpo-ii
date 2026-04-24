@@ -11,30 +11,18 @@ interface ScalingParams {
     isAutoRotated?: boolean;
 }
 
-/**
- * [Zero-Metadata isolated Scaling Logic]
- * 사용자의 요청에 따라 특정 조건에서만 자동 축소가 작동하도록 별도로 분리된 로직입니다.
- * 
- * 조건:
- * 1. 가로/세로 문서가 섞여 있음 (isMixedOrientation)
- * 2. 자동 회전 기능이 꺼져 있음 (enableAutoRotate === false)
- * 3. 무선제본(PerfectBinding) + 마주보기(Two-Page) 모드
- */
 export const calculateContentScale = (params: ScalingParams): number => {
-    const { settings, pageWidth, pageHeight } = params;
+    const { isMixedOrientation, settings } = params;
 
-    // [Road A] FINAL FIDELITY PROTECTION: Do not auto-shrink if auto-rotate is handled by engine
-    const isActuallyLandscape = (pageWidth > pageHeight + 0.1);
-    const isSwappedLandscape = (pageHeight > pageWidth + 0.1);
-    const isOriginalLandscape = (settings.originalSize?.width || 0) > (settings.originalSize?.height || 0);
-
-    const isProtectivePath = isActuallyLandscape || isSwappedLandscape || isOriginalLandscape;
-
-    if (settings.enableAutoRotate && isProtectivePath) {
-        return 1.0;
+    // [FINAL-LOCK] 재단선과 이미지 크기를 완벽하게 분리합니다.
+    // '이미지 자동 축소' 옵션이 켜져 있고, 가로/세로 혼합 작업인 경우에만 예외적으로 축소를 허용합니다.
+    if (settings.autoShrinkEnabled && isMixedOrientation) {
+        return calculateStandardFit(params);
     }
 
-    return calculateStandardFit(params);
+    // [2] 그 외 모든 일반적인 상황 (재단 사이즈 조절 등)에서는 무조건 100% 원본 스케일을 유지합니다.
+    // 이미지가 슬롯보다 크더라도 축소하지 않고 '재단(Crop)' 하는 것이 원칙입니다.
+    return 1.0;
 };
 
 /**
@@ -58,4 +46,3 @@ const calculateStandardFit = (params: ScalingParams): number => {
 
     return 1.0;
 };
-

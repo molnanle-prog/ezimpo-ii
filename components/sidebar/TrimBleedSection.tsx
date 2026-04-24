@@ -16,10 +16,20 @@ export const TrimBleedSection: React.FC = React.memo(() => {
       // [USER REQUEST] 제본 여백은 (도련 x 2 - 1mm) 범위를 초과할 수 없음 (최소 1mm 안전 여백 확보)
       const maxGutter = Math.max(0, (job.bleed * 2) - 1);
       if (Math.abs(val) > maxGutter) {
-          alert(`제본 여백(Gutter)의 절대값은 (도련값 x 2 - 1mm)인 ${maxGutter.toFixed(1)}mm를 초과할 수 없습니다.`);
           val = val > 0 ? maxGutter : -maxGutter;
       }
       dispatch({ type: 'SET_JOB_SETTING', payload: { field, value: val } });
+    } else if (job.trimAspectRatioLocked && (field === 'trimWidth' || field === 'trimHeight')) {
+        const val = Number(value);
+        if (field === 'trimWidth') {
+            const ratio = job.trimHeight / job.trimWidth;
+            dispatch({ type: 'SET_JOB_SETTING', payload: { field: 'trimWidth', value: val } });
+            dispatch({ type: 'SET_JOB_SETTING', payload: { field: 'trimHeight', value: Math.round(val * ratio * 100) / 100 } });
+        } else {
+            const ratio = job.trimWidth / job.trimHeight;
+            dispatch({ type: 'SET_JOB_SETTING', payload: { field: 'trimHeight', value: val } });
+            dispatch({ type: 'SET_JOB_SETTING', payload: { field: 'trimWidth', value: Math.round(val * ratio * 100) / 100 } });
+        }
     } else {
       dispatch({ type: 'SET_JOB_SETTING', payload: { field, value } });
     }

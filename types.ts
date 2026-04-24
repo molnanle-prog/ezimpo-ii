@@ -104,6 +104,8 @@ export interface JobSettings {
   contentScaleX?: number;
   contentScaleY?: number;
   keepRatio: boolean; // [NEW] 원본 비율 유지 여부
+  trimAspectRatioLocked: boolean; // [NEW] 재단 사이즈 비율 유지 여부
+  autoShrinkEnabled: boolean; // [NEW] 이미지 자동 축소 허용 여부
   contentRotation: 0 | 90 | 180 | 270; // [NEW] 원본 회전 (0, 90, 180, 270)
   isContentScaleUserDefined?: boolean; // [NEW] 사용자가 원본 스케일을 직접 설정했는지 여부
   mode: ImpositionMode;
@@ -181,7 +183,7 @@ export interface JobTemplate {
 export type StorableJobSettings = Pick<JobSettings,
   'paperWidth' | 'paperHeight' | 'paperName' | 'rotatePaper' |
   'trimWidth' | 'trimHeight' |
-  'keepRatio' | 'contentRotation' | 'contentScaleX' | 'contentScaleY' | 'isContentScaleUserDefined' |
+  'keepRatio' | 'trimAspectRatioLocked' | 'autoShrinkEnabled' | 'contentRotation' | 'contentScaleX' | 'contentScaleY' | 'isContentScaleUserDefined' |
   'mode' | 'autoFlow' | 'rows' | 'cols' |
   'nUpStackOrder' | 'nUpReverseOrder' | // [NEW]
   'twoPageLayoutMode' | 'twoPageSlideWidth' | 'twoPageGap' | 'twoPageVerticalOffset' | 'twoPageHorizontalOffset' | 'twoPageBorderEnabled' | 'twoPageBorderThickness' | 'twoPageBorderColor' |

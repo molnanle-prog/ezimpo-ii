@@ -50,6 +50,8 @@ interface PdfUtilitySidebarProps {
   setIsFixedSize: (val: boolean) => void;
   insertPos: 'before' | 'after' | null;
   setInsertPos: React.Dispatch<React.SetStateAction<'before' | 'after' | null>>;
+  targetPages: string;
+  setTargetPages: (val: string) => void;
   insertCount: number;
   setInsertCount: (val: number) => void;
   handleInsertBlank: () => void;
@@ -62,6 +64,7 @@ export const PdfUtilitySidebar: React.FC<PdfUtilitySidebarProps> = (props) => {
     targetWidth, setTargetWidth, targetHeight, setTargetHeight, isAutoScale, setIsAutoScale,
     margins, setMargins, isMarginSync, setIsMarginSync, isMirrorMargin, setIsMirrorMargin,
     isFixedSize, setIsFixedSize, insertPos, setInsertPos, insertCount, setInsertCount,
+    targetPages, setTargetPages,
     handleInsertBlank, onClose, mode, setMode, handleApplyMergeMode, splitMode, setSplitMode,
     centerBleed, setCenterBleed, handleSplitExecution, batchMode, setBatchMode,
     extractRange, setExtractRange, deleteRange, setDeleteRange
@@ -227,7 +230,7 @@ export const PdfUtilitySidebar: React.FC<PdfUtilitySidebarProps> = (props) => {
               <div className="space-y-3">
                 <div className="flex bg-zinc-950 p-1 rounded-xl border border-white/5">
                   {['before', 'after'].map((p) => (
-                    <button key={p} onClick={() => setInsertPos(p === 'before' ? 0 : 1)} className={`flex-1 py-1.5 text-[11px] font-black rounded-lg transition-all ${insertPos === (p === 'before' ? 0 : 1) ? 'bg-blue-600 text-white shadow-lg' : 'text-zinc-600 hover:text-zinc-400'}`}>
+                    <button key={p} onClick={() => setInsertPos(p as 'before' | 'after')} className={`flex-1 py-1.5 text-[11px] font-black rounded-lg transition-all ${insertPos === p ? 'bg-blue-600 text-white shadow-lg' : 'text-zinc-600 hover:text-zinc-400'}`}>
                       {p === 'before' ? '앞에 삽입' : '뒤에 삽입'}
                     </button>
                   ))}
@@ -235,7 +238,7 @@ export const PdfUtilitySidebar: React.FC<PdfUtilitySidebarProps> = (props) => {
                 <div className="flex items-center space-x-2">
                   <div className="flex-1 space-y-1">
                     <span className="text-[10px] text-zinc-600 font-bold uppercase tracking-tighter ml-1">위치</span>
-                    <input type="number" value={insertPos || ''} onChange={(e) => setInsertPos(parseInt(e.target.value) || 0)} onFocus={(e) => e.target.select()} className="w-full h-[38px] bg-zinc-950 border border-zinc-800 rounded-lg px-3 text-[13px] font-extrabold text-blue-400 focus:outline-none focus:border-blue-500/50" />
+                    <input type="text" value={targetPages} onChange={(e) => setTargetPages(e.target.value)} onFocus={(e) => e.target.select()} className="w-full h-[38px] bg-zinc-950 border border-zinc-800 rounded-lg px-3 text-[13px] font-extrabold text-blue-400 focus:outline-none focus:border-blue-500/50" placeholder="예: 1, 3-5" />
                   </div>
                   <div className="flex-1 space-y-1">
                     <span className="text-[10px] text-zinc-600 font-bold uppercase tracking-tighter ml-1">매수</span>

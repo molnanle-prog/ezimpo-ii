@@ -31,9 +31,10 @@ export const calculateFinalRotation = (params: RotationParams): { angle: number;
   const isSlotLandscape = slotWidth > (slotHeight + 0.1);
 
   // [VERSION 3.6.6-FINAL-SUCCESS] 
-  // 만약 문서의 방향과 슬롯의 방향이 서로 다르다면 ( mismatch ), 
-  // 자동회전이 켜져있을 때 무조건 270도 회전시켜서 방향을 일치시킵니다.
-  if (settings.enableAutoRotate && (isPageLandscape !== isSlotLandscape)) {
+  // [REFINED] 재단선(Slot)의 방향에 상관없이, 원본이 가로 문서(Landscape)라면 
+  // '가로 문서 자동 회전' 설정이 켜져 있을 때 무조건 회전시킵니다.
+  // 이를 통해 재단 사이즈를 조절하더라도 갑자기 회전이 풀리거나 축소되는 현상을 방지합니다.
+  if (settings.enableAutoRotate && isPageLandscape) {
       autoRotateAngle = 270;
       isAutoRotated = true;
   }

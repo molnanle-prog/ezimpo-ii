@@ -467,9 +467,6 @@ const wheelTimeoutRef = useRef<number | null>(null);
                     
                     if (finalAuto) {
                         badgeConfigs.push({ text: "자동회전", color: "#2563eb", textColor: "#fff" });
-                    } else if (scale < 0.999) {
-                        // [NEW] 가로/세로 방향 불일치 등으로 자동축소가 발생한 경우 빨간색 박스로 표시
-                        badgeConfigs.push({ text: "자동축소", color: "#ef4444", textColor: "#fff" });
                     }
 
                     if (badgeConfigs.length === 0) return "";

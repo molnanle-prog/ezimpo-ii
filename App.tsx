@@ -306,8 +306,7 @@ const AppContent: React.FC = () => {
     file,
     totalSheets,
     licenseInfo,
-    tempPath,
-    isProblematic
+    tempPath
   );
 
   // [NEW] Wrapper to intercept export and show warning if mixed orientation

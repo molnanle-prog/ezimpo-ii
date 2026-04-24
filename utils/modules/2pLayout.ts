@@ -26,12 +26,15 @@ export const calculate2pLayout = (
         trimHeight
     } = settings;
     
-    // 1. 비율(Ratio) 결정: 원본 스케일에 입력된 mm 수치 기반
-    const baseW = (contentScaleX || 0) > 0 ? (contentScaleX || 210) : 210;
-    const baseH = (contentScaleY || 0) > 0 ? (contentScaleY || 297) : 297;
+    // 1. 비율(Ratio) 결정: 원본 스케일에 입력된 mm 수치 혹은 파일의 원본 크기 기반
+    const defaultW = settings.originalSize?.width || 210;
+    const defaultH = settings.originalSize?.height || 297;
+    const baseW = (contentScaleX || 0) > 0 ? (contentScaleX || defaultW) : defaultW;
+    const baseH = (contentScaleY || 0) > 0 ? (contentScaleY || defaultH) : defaultH;
     const shapeRatio = baseH / baseW;
 
-    // 2. 최종 크기 결정: 2P 슬라이드 기본값은 '원본 크기'를 유지합니다. (기존 180mm 강제 축소 제거)
+    // 2. 최종 크기 결정: 2P 슬라이드 기본값은 '원본 크기'를 유지합니다.
+    // [FIX] 하드코딩된 180mm 대신 원본 이미지 너비(baseW)를 기본값으로 사용하여 자동 축소를 방지합니다.
     const baseTargetW = twoPageSlideWidth || baseW;
     const baseTargetH = (baseTargetW || 0) * shapeRatio;
 

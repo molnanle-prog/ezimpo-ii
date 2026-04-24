@@ -100,9 +100,13 @@ export const calculateSheetContext = (settings: JobSettings & UIState): SheetCon
     // 이를 통해 프리뷰에서 가로 상태 그대로 축소(Fit)되는 모습을 볼 수 있습니다.
     const totalSwap = isRotated90or270_manual || (isPageLandscape && settings.enableAutoRotate);
 
-    // [REFINED] Calculate target dimensions based on keepRatio setting
-    let safeScaleX = (contentScaleX && !isNaN(contentScaleX) && contentScaleX > 0) ? contentScaleX : (trimWidth || 210);
-    let safeScaleY = (contentScaleY && !isNaN(contentScaleY) && contentScaleY > 0) ? contentScaleY : (trimHeight || 297);
+    // [FINAL-LOCK] 사용자가 스케일을 명시적으로 설정하지 않은 경우, 재단 사이즈(trimWidth)가 아닌
+    // '원본 이미지 크기(originalSize)'를 기본 스케일 기준으로 삼습니다.
+    // 이를 통해 재단선을 줄이더라도 이미지가 함께 축소되는 현상을 원천적으로 차단합니다.
+    const defaultW = originalSize?.width || 210;
+    const defaultH = originalSize?.height || 297;
+    let safeScaleX = (contentScaleX && !isNaN(contentScaleX) && contentScaleX > 0) ? contentScaleX : defaultW;
+    let safeScaleY = (contentScaleY && !isNaN(contentScaleY) && contentScaleY > 0) ? contentScaleY : defaultH;
 
     const targetWidth = totalSwap ? safeScaleY : safeScaleX;
     const targetHeight = totalSwap ? safeScaleX : safeScaleY;
@@ -302,9 +306,8 @@ export const getSlotGeometry = (
         sX = sY = scale;
     }
 
-    // [TWIN-MODEL] 내보내기 모드일 때는 엔진이 요구하는 '이미 돌아간 물리적 상자' 크기를 전달하고,
-    // 미리보기 모드일 때는 SVG 엔진이 요구하는 '돌지 않은 상자' 크기를 전달합니다.
-    // 이것이 미리보기의 찌그러짐을 해결하면서 내보내기 피델리티를 유지하는 핵심입니다.
+    // [TWIN-MODEL] 미리보기(SVG)는 그룹 회전 기능을 사용하므로 원본 차원을 그대로 유지해야 찌그러지지 않습니다.
+    // 내보내기(PDF) 엔진의 경우에만 물리적 차원을 스왑하여 좌표계를 맞춥니다.
     const bboxWidth = (totalSwap && isExportMode) ? (pageSize.height * sY) : (pageSize.width * sX);
     const bboxHeight = (totalSwap && isExportMode) ? (pageSize.width * sX) : (pageSize.height * sY);
 

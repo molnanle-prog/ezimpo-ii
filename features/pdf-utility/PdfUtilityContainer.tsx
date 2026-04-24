@@ -70,6 +70,25 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
     setTimeout(() => { isInternalChange.current = false; }, 0);
   };
 
+  // [NEW] 비율 고정(isAutoScale) 로직이 포함된 사이즈 변경 핸들러
+  const handleWidthChange = (val: number) => {
+    const oldWidth = targetWidth;
+    setTargetWidth(val);
+    if (isAutoScale && oldWidth > 0 && targetHeight > 0) {
+      const ratio = oldWidth / targetHeight;
+      setTargetHeight(Math.round((val / ratio) * 100) / 100);
+    }
+  };
+
+  const handleHeightChange = (val: number) => {
+    const oldHeight = targetHeight;
+    setTargetHeight(val);
+    if (isAutoScale && targetWidth > 0 && oldHeight > 0) {
+      const ratio = targetWidth / oldHeight;
+      setTargetWidth(Math.round((val * ratio) * 100) / 100);
+    }
+  };
+
   // --- Keyboard Shortcuts ---
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -200,6 +219,13 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
     processor.executeMerge(files, visualPages, false, targetWidth, targetHeight, isAutoScale, margins, centerBleed);
   };
 
+  const handleRemoveFile = (fileId: string) => {
+    pushHistory();
+    setFiles(prev => prev.filter(f => f.id !== fileId));
+    setVisualPages(prev => prev.filter(p => p.fileId !== fileId));
+    setSelectedIndices(new Set());
+  };
+
   // --- File & Thumbnail Logic ---
   const generateThumbnails = async (file: File, fileId: string, pageCount: number) => {
     let retryCount = 0;
@@ -240,6 +266,26 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
           const buffer = await file.arrayBuffer();
           const pdf = await PDFDocument.load(buffer, { ignoreEncryption: true });
           const pageCount = pdf.getPageCount();
+
+          // [NEW] 문서 사이즈 자동 감지 및 설정 (첫 번째 파일 로드 시 기본값으로 세팅)
+          if (files.length === 0 && targetWidth === 0 && targetHeight === 0) {
+            const pages = pdf.getPages();
+            if (pages.length > 0) {
+              const firstPage = pages[0];
+              const { width, height } = firstPage.getSize();
+              const rotation = firstPage.getRotation().angle;
+
+              // 회전 값에 따른 너비/높이 스왑 처리 (90도, 270도 회전 시 시각적 크기 반영)
+              const isRotated = (rotation / 90) % 2 !== 0;
+              const finalW = isRotated ? height : width;
+              const finalH = isRotated ? width : height;
+
+              // point -> mm 변환 (1pt = 25.4/72 mm) 및 반올림
+              setTargetWidth(Math.round(finalW * 25.4 / 72));
+              setTargetHeight(Math.round(finalH * 25.4 / 72));
+            }
+          }
+
           const newFile: ToolboxFileItem = { file, id: fileId, pageCount, rotation: 0 };
           const newPages: ToolboxVisualPageItem[] = Array.from({ length: pageCount }, (_, j) => ({
             id: `${fileId}-${j}-${Math.random().toString(36).substring(2, 5)}`,
@@ -301,6 +347,9 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
             gridColumns={gridColumns} setGridColumns={setGridColumns}
             onSelectAll={handleSelectAll} onSelectOdd={handleSelectOdd} onSelectEven={handleSelectEven} onClearSelection={handleClearSelection}
             onUndo={handleUndo} hasUndo={hasUndo}
+            onAddFile={() => fileInputRef.current?.click()}
+            files={files}
+            onRemoveFile={handleRemoveFile}
           />
         </div>
         <div className="flex-1 flex overflow-hidden">
@@ -313,7 +362,7 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
             handleClearDeleted={handleClearDeleted} hasDeletedPages={visualPages.some(p => p.isDeleted)}
             deleteAfterExtract={deleteAfterExtract}
             setDeleteAfterExtract={setDeleteAfterExtract}
-            targetWidth={targetWidth} setTargetWidth={setTargetWidth} targetHeight={targetHeight} setTargetHeight={setTargetHeight}
+            targetWidth={targetWidth} setTargetWidth={handleWidthChange} targetHeight={targetHeight} setTargetHeight={handleHeightChange}
             isAutoScale={isAutoScale} setIsAutoScale={setIsAutoScale} margins={margins} setMargins={setMargins}
             isMarginSync={isMarginSync} setIsMarginSync={setIsMarginSync} isMirrorMargin={isMirrorMargin} setIsMirrorMargin={setIsMirrorMargin}
             isFixedSize={isFixedSize} setIsFixedSize={setIsFixedSize} handleApplyToPreview={handleApplyToPreview} handleFinalSave={handleFinalSave}

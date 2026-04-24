@@ -62,7 +62,9 @@ export class PdfUtilityEngine {
    */
   async insertBlankPages(pos: 'before' | 'after', targetIdx: number, count: number) {
     if (!this.pdfDoc) return;
-    const { width, height } = this.pdfDoc.getPages()[0] || { width: 595, height: 842 };
+    const pages = this.pdfDoc.getPages();
+    const firstPage = pages[0];
+    const { width, height } = firstPage ? firstPage.getSize() : { width: 595, height: 842 };
     for (let i = 0; i < count; i++) {
       const actualIdx = pos === 'before' ? targetIdx : targetIdx + 1;
       this.pdfDoc.insertPage(actualIdx, [width, height]);

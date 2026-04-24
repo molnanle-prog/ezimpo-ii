@@ -46,6 +46,8 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
   const [isAutoScale, setIsAutoScale] = useState<boolean>(true);
   const [margins, setMargins] = useState({ top: 0, bottom: 0, left: 0, right: 0 });
   const [isMarginSync, setIsMarginSync] = useState(true);
+  const [isMirrorMargin, setIsMirrorMargin] = useState(false);
+  const [isFixedSize, setIsFixedSize] = useState(false);
 
   const [isProcessing, setIsProcessing] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -549,7 +551,8 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
             } : handleBatchExecution}
             targetWidth={targetWidth} setTargetWidth={setTargetWidth} targetHeight={targetHeight} setTargetHeight={setTargetHeight} isAutoScale={isAutoScale} setIsAutoScale={setIsAutoScale}
             margins={margins} setMargins={setMargins} isMarginSync={isMarginSync} setIsMarginSync={setIsMarginSync}
-            insertPos={insertPos} setInsertPos={setInsertPos} insertCount={insertCount} setInsertCount={setInsertCount} 
+            isMirrorMargin={isMirrorMargin} setIsMirrorMargin={setIsMirrorMargin} isFixedSize={isFixedSize} setIsFixedSize={setIsFixedSize}
+            insertPos={insertPos} setInsertPos={setInsertPos} targetPages={targetPages} setTargetPages={setTargetPages} insertCount={insertCount} setInsertCount={setInsertCount} 
             handleInsertBlank={handleInsertBlank} onClose={onClose}
           />
           <PdfPageGrid 
