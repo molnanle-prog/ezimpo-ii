@@ -462,7 +462,7 @@ function rawReducer(state: AppState, action: Action): AppState {
       if (field === 'fixPageGeometry') localStorage.setItem(FIX_GEOMETRY_KEY, JSON.stringify(value));
       
       let nextJob = { ...state.job, [field]: value };
-      const manualIntentFields = ['contentRotation', 'trimWidth', 'trimHeight', 'contentScaleX', 'contentScaleY'];
+      const manualIntentFields = ['contentRotation', 'contentScaleX', 'contentScaleY'];
       if (manualIntentFields.includes(field)) {
           nextJob.enableAutoRotate = false;
       }
@@ -523,7 +523,7 @@ function rawReducer(state: AppState, action: Action): AppState {
     case 'RESET_TO_ORIGINAL_SIZE': {
       if (!state.job.originalSize) return state;
       const { width, height } = state.job.originalSize;
-      return { ...state, job: { ...state.job, trimWidth: width, trimHeight: height, contentScaleX: width, contentScaleY: height, isContentScaleUserDefined: false } };
+      return { ...state, job: { ...state.job, trimWidth: width, trimHeight: height, referenceWidth: width, referenceHeight: height, contentScaleX: width, contentScaleY: height, isContentScaleUserDefined: false } };
     }
     case 'TOGGLE_TWO_PAGE_LAYOUT': {
       const { enabled } = action.payload;

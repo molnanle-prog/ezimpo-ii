@@ -468,6 +468,11 @@ const wheelTimeoutRef = useRef<number | null>(null);
                     if (finalAuto) {
                         badgeConfigs.push({ text: "자동회전", color: "#2563eb", textColor: "#fff" });
                     }
+                    
+                    // [FIX] 실제 축소가 발생했다면 '자동축소' 배지를 표시합니다. (빨간색으로 강조)
+                    if (scale < 0.999) {
+                        badgeConfigs.push({ text: "자동축소", color: "#ef4444", textColor: "#fff" });
+                    }
 
                     if (badgeConfigs.length === 0) return "";
 

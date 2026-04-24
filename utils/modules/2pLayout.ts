@@ -46,6 +46,8 @@ export const calculate2pLayout = (
         pageHeight: baseTargetH,
         slotWidth: trimBox.width, // 2P는 슬롯 폭에 맞추는 것이 목적
         slotHeight: trimBox.height / 2, // 상하 분할이므로 절반 기준
+        referenceWidth: settings.referenceWidth || settings.originalSize?.width,
+        referenceHeight: (settings.referenceHeight ? settings.referenceHeight / 2 : (settings.originalSize ? settings.originalSize.height / 2 : trimHeight / 2)),
         isMixedOrientation
     });
 

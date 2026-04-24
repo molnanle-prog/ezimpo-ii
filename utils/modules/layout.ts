@@ -300,6 +300,8 @@ export const getSlotGeometry = (
             pageHeight: visH,
             slotWidth: trimWidth,
             slotHeight: trimHeight,
+            referenceWidth: settings.referenceWidth || settings.originalSize?.width,
+            referenceHeight: settings.referenceHeight || settings.originalSize?.height,
             isMixedOrientation: isMixedOrientation,
             isAutoRotated: rotationResult.isAutoRotated
         });

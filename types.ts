@@ -106,6 +106,8 @@ export interface JobSettings {
   keepRatio: boolean; // [NEW] 원본 비율 유지 여부
   trimAspectRatioLocked: boolean; // [NEW] 재단 사이즈 비율 유지 여부
   autoShrinkEnabled: boolean; // [NEW] 이미지 자동 축소 허용 여부
+  referenceWidth?: number; // [NEW] 자동 축소 계산용 기준 슬롯 너비
+  referenceHeight?: number; // [NEW] 자동 축소 계산용 기준 슬롯 높이
   contentRotation: 0 | 90 | 180 | 270; // [NEW] 원본 회전 (0, 90, 180, 270)
   isContentScaleUserDefined?: boolean; // [NEW] 사용자가 원본 스케일을 직접 설정했는지 여부
   mode: ImpositionMode;
@@ -183,7 +185,7 @@ export interface JobTemplate {
 export type StorableJobSettings = Pick<JobSettings,
   'paperWidth' | 'paperHeight' | 'paperName' | 'rotatePaper' |
   'trimWidth' | 'trimHeight' |
-  'keepRatio' | 'trimAspectRatioLocked' | 'autoShrinkEnabled' | 'contentRotation' | 'contentScaleX' | 'contentScaleY' | 'isContentScaleUserDefined' |
+  'keepRatio' | 'trimAspectRatioLocked' | 'autoShrinkEnabled' | 'referenceWidth' | 'referenceHeight' | 'contentRotation' | 'contentScaleX' | 'contentScaleY' | 'isContentScaleUserDefined' |
   'mode' | 'autoFlow' | 'rows' | 'cols' |
   'nUpStackOrder' | 'nUpReverseOrder' | // [NEW]
   'twoPageLayoutMode' | 'twoPageSlideWidth' | 'twoPageGap' | 'twoPageVerticalOffset' | 'twoPageHorizontalOffset' | 'twoPageBorderEnabled' | 'twoPageBorderThickness' | 'twoPageBorderColor' |
@@ -216,6 +218,8 @@ export interface SlotLayout {
   layoutRotation: number; // [NEW] 레이아웃 기준 회전 각도 (자동 회전 제외)
   isRotated: boolean;
   isAutoRotated?: boolean; // [NEW] 자동 회전이 적용되었는지 여부
+  referenceWidth?: number;  // [NEW] 기준 슬롯 너비
+  referenceHeight?: number; // [NEW] 기준 슬롯 높이
   gridBox: { x: number; y: number; width: number; height: number };
   trimBox: { x: number; y: number; width: number; height: number };
   bleedClipBox: { x: number; y: number; width: number; height: number };
