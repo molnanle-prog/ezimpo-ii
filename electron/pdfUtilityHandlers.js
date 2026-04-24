@@ -59,15 +59,15 @@ function registerPdfUtilityHandlers(mainWindow, TEMP_DIR) {
                 });
             });
 
-            // 결과 저장 (targetPath가 없으면 임시 폴더 사용)
+            // 결과 저장 (targetPath가 없으면 앱 전역 임시 폴더 사용)
             let finalPath = targetPath;
             if (!finalPath) {
-                const tempFolder = path.join(os.tmpdir(), 'EzImpo');
-                if (!fs.existsSync(tempFolder)) fs.mkdirSync(tempFolder, { recursive: true });
-                finalPath = path.join(tempFolder, `output_${Date.now()}.pdf`);
+                finalPath = path.join(TEMP_DIR, `utility_output_${Date.now()}.pdf`);
             }
 
-            fs.writeFileSync(finalPath, pdfBytes);
+            // [STABILITY] Buffer로 명시적 변환 후 비동기 쓰기 수행
+            await fs.promises.writeFile(finalPath, Buffer.from(pdfBytes));
+            
             if (openFolder) shell.showItemInFolder(finalPath);
             
             event.sender.send('merge-progress', { status: '완료!', progress: 100 });

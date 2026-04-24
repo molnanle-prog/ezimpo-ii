@@ -62,7 +62,7 @@ export const ToolboxPageGrid: React.FC<ToolboxPageGridProps> = ({
             onToggleSelect={onToggleSelect}
             onRotate={onRotate}
             onDelete={onDelete}
-            aspectRatio={aspectRatio}
+            aspectRatio={page.aspectRatio || aspectRatio}
           />
         ))}
 
@@ -70,7 +70,11 @@ export const ToolboxPageGrid: React.FC<ToolboxPageGridProps> = ({
         <div 
           onClick={onUploadClick}
           className="group/add relative flex flex-col items-center justify-center bg-zinc-950/20 border-2 border-dashed border-zinc-800 rounded-2xl hover:border-blue-500/50 hover:bg-blue-500/5 transition-all cursor-pointer animate-in fade-in zoom-in duration-500"
-          style={{ aspectRatio: `${aspectRatio}` }}
+          style={{ 
+            width: '100%', 
+            aspectRatio: `${aspectRatio}`,
+            backgroundColor: '#ffffff'
+          }}
         >
           <div className="p-3 bg-zinc-900 rounded-xl border border-white/5 group-hover/add:bg-blue-600 group-hover/add:border-blue-500 transition-all duration-300 group-hover/add:scale-110 shadow-xl group-hover/add:shadow-[0_4px_15px_rgba(37,99,235,0.3)]">
             <Upload size={18} className="text-zinc-500 group-hover/add:text-white transition-colors" />

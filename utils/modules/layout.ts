@@ -96,7 +96,8 @@ export const calculateSheetContext = (settings: JobSettings & UIState): SheetCon
     const isRotated90or270_manual = contentRotation === 90 || contentRotation === 270;
     
     const isPageLandscape = (originalSize?.width || 210) > ((originalSize?.height || 297) + 0.1);
-    // [VERSION 3.6.6-FINAL-GOLDEN] 가로 문서라도 자동 회전 토글이 꺼져 있으면 차원을 스왑하지 않습니다.
+    const APP_VERSION = "3.6.7";
+    // [VERSION 3.6.7-FINAL-GOLDEN] 가로 문서라도 자동 회전 토글이 꺼져 있으면 차원을 스왑하지 않습니다.
     // 이를 통해 프리뷰에서 가로 상태 그대로 축소(Fit)되는 모습을 볼 수 있습니다.
     const totalSwap = isRotated90or270_manual || (isPageLandscape && settings.enableAutoRotate);
 

@@ -16,6 +16,18 @@ export const useToolboxProcessor = (onClose: () => void, onFileLoad: (file: File
     };
   }, [dispatch]);
 
+  // [v1.9.38] Real-time Merge Progress Listener
+  useEffect(() => {
+    const electronAPI = (window as any).electronAPI;
+    if (electronAPI?.onMergeProgress) {
+      // IPC 리스너 등록
+      electronAPI.onMergeProgress((data: any) => {
+        if (data.status) setStatusMessage(data.status);
+        if (data.progress !== undefined) setProgress(data.progress);
+      });
+    }
+  }, []);
+
   const executeMerge = async (
     files: ToolboxFileItem[], 
     visualPages: ToolboxVisualPageItem[],
@@ -25,7 +37,8 @@ export const useToolboxProcessor = (onClose: () => void, onFileLoad: (file: File
     isAutoScale: boolean,
     margins: { top: number; bottom: number; left: number; right: number },
     centerBleed: number,
-    nextPagesSource?: ToolboxVisualPageItem[]
+    nextPagesSource?: ToolboxVisualPageItem[],
+    actionName?: string
   ) => {
     const electronAPI = (window as any).electronAPI;
     if (!electronAPI) return;
@@ -40,8 +53,14 @@ export const useToolboxProcessor = (onClose: () => void, onFileLoad: (file: File
 
       const processSequence = activePages.map(p => {
         const file = files.find(f => f.id === p.fileId);
+        const filePath = (file?.file as any)?.path;
+        
+        if (!filePath) {
+          throw new Error(`파일 경로를 찾을 수 없습니다: ${file?.file?.name}. 파일을 다시 추가해 주세요.`);
+        }
+        
         return {
-          path: (file?.file as any)?.path || file?.file?.name,
+          path: filePath,
           pageIndex: p.originalPageIndex || 0,
           rotation: p.rotation || 0,
           type: p.type,
@@ -50,8 +69,20 @@ export const useToolboxProcessor = (onClose: () => void, onFileLoad: (file: File
         };
       });
 
-      const outputName = `EZ_UTILITY_${Date.now()}.pdf`;
-      const targetPath = (window as any).electronAPI.getTempPath ? await (window as any).electronAPI.getTempPath(outputName) : outputName;
+      const firstFileName = files[0]?.file?.name?.replace(/\.pdf$/i, '') || 'EZ_UTILITY';
+      const finalActionName = actionName || '편집';
+      const outputName = `${firstFileName}_유틸리티_${finalActionName}.pdf`;
+      let targetPath = undefined;
+
+      if (!shouldLoad) {
+        const dialogRes = await electronAPI.showSaveDialog(outputName);
+        if (dialogRes.canceled || !dialogRes.filePath) {
+          setIsProcessing(false);
+          setStatusMessage('');
+          return;
+        }
+        targetPath = dialogRes.filePath;
+      }
 
       const result = await electronAPI.mergePdfsNative({
         sequence: processSequence, targetPath, openFolder: false,
@@ -63,19 +94,38 @@ export const useToolboxProcessor = (onClose: () => void, onFileLoad: (file: File
       if (!result.success) throw new Error(result.error);
 
       if (shouldLoad) {
-        // ... (Logic for refreshing utility view)
+        const res = await electronAPI.readFileBuffer(result.path);
+        if (!res.success) throw new Error("결과 파일을 읽는 데 실패했습니다.");
+
+        const finalFile = new File([res.buffer], outputName, { type: 'application/pdf' });
+        Object.defineProperty(finalFile, 'path', { value: result.path });
+
         setProgress(100);
         setTimeout(() => { setIsProcessing(false); setStatusMessage(''); }, 500);
-        return result.path;
+        
+        return { path: result.path, file: finalFile, pageCount: activePages.length };
       } else {
+        // [MOD] 이미 targetPath에 저장되었으므로 다시 읽어서 File 객체 생성
         const res = await electronAPI.readFileBuffer(result.path);
         if (res.success) {
-          const finalFile = new File([res.buffer], outputName, { type: 'application/pdf' });
+          const fileName = result.path.split(/[\\\/]/).pop() || outputName;
+          const finalFile = new File([res.buffer], fileName, { type: 'application/pdf' });
           Object.defineProperty(finalFile, 'path', { value: result.path });
+          
+          setProgress(100);
+          setStatusMessage('전송 완료!');
+          
           onFileLoad(finalFile, false);
+          
+          // 전송 성공 후 약간의 대기 시간을 주어 100% 완료 상태를 사용자에게 보여줌
+          setTimeout(() => {
+            setIsProcessing(false);
+            setStatusMessage('');
+            onClose();
+          }, 800);
+        } else {
+          throw new Error(`저장된 파일을 불러오는 데 실패했습니다: ${res.error}`);
         }
-        setIsProcessing(false);
-        onClose();
       }
     } catch (error: any) {
       console.error(error);

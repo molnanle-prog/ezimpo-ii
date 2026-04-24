@@ -50,6 +50,9 @@ interface ToolboxSidebarProps {
   setIsFixedSize: (val: boolean) => void;
   handleApplyToPreview: () => void;
   handleFinalSave: () => void;
+  isProcessing?: boolean;
+  statusMessage?: string;
+  progress?: number;
 }
 
 export const ToolboxSidebar: React.FC<ToolboxSidebarProps> = (props) => {
@@ -153,9 +156,26 @@ export const ToolboxSidebar: React.FC<ToolboxSidebarProps> = (props) => {
       )}
 
       <div className="mt-auto p-6 space-y-3 bg-zinc-950/50 border-t border-white/5 backdrop-blur-md">
+        {props.isProcessing && (
+          <div className="mb-4 p-3 bg-blue-600/10 rounded-2xl border border-blue-500/20 animate-in fade-in slide-in-from-bottom-2 duration-300">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-[10px] font-black text-blue-400 animate-pulse uppercase tracking-tighter">
+                {props.statusMessage || '처리 중...'}
+              </span>
+              <span className="text-[11px] font-black text-white">{props.progress || 0}%</span>
+            </div>
+            <div className="w-full h-1.5 bg-zinc-900 rounded-full overflow-hidden border border-white/5">
+              <div 
+                className="h-full bg-gradient-to-r from-blue-600 to-blue-400 shadow-[0_0_10px_rgba(59,130,246,0.5)] transition-all duration-500" 
+                style={{ width: `${props.progress || 0}%` }}
+              />
+            </div>
+          </div>
+        )}
+
         <button
           onClick={() => props.handleApplyToPreview()}
-          className="w-full flex items-center justify-center space-x-2 h-[48px] bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-black text-[13px] rounded-2xl border border-white/5 transition-all active:scale-95"
+          className="w-full flex items-center justify-center space-x-2 h-[48px] bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-black text-[13px] rounded-3xl border border-white/5 transition-all active:scale-95"
         >
           <RefreshCw size={16} />
           <span>수정사항 미리보기 반영</span>
@@ -163,7 +183,7 @@ export const ToolboxSidebar: React.FC<ToolboxSidebarProps> = (props) => {
         
         <button
           onClick={() => props.handleFinalSave()}
-          className="w-full flex items-center justify-center space-x-2 h-[54px] bg-gradient-to-r from-blue-600 to-blue-500 hover:from-blue-500 hover:to-blue-400 text-white font-black text-[14px] rounded-2xl shadow-[0_8px_25px_rgba(37,99,235,0.3)] transition-all active:scale-95 group"
+          className="w-full flex items-center justify-center space-x-2 h-[48px] bg-gradient-to-r from-blue-600 to-blue-500 hover:from-blue-500 hover:to-blue-400 text-white font-black text-[13px] rounded-3xl shadow-[0_8px_25px_rgba(37,99,235,0.3)] transition-all active:scale-95 group"
         >
           <Zap size={18} className="group-hover:animate-pulse" />
           <span>파일 저장 및 임포즈 전송</span>

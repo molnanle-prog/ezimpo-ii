@@ -177,9 +177,17 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
     processor.executeMerge(files, nextPages, true, targetWidth, targetHeight, isAutoScale, margins, centerBleed);
   };
 
+  const getActionName = (sourcePages?: ToolboxVisualPageItem[]) => {
+    if (sourcePages) return "추출";
+    if (targetWidth > 0 || targetHeight > 0) return "크기변환";
+    if (visualPages.some(p => p.split && p.split !== 'none')) return "분할";
+    if (files.length > 1) return "병합";
+    return "편집";
+  };
+
   const handleSaveExtracted = () => {
     if (extractedPages.length === 0) return;
-    processor.executeMerge(files, extractedPages, false, targetWidth, targetHeight, isAutoScale, margins, centerBleed);
+    processor.executeMerge(files, extractedPages, false, targetWidth, targetHeight, isAutoScale, margins, centerBleed, undefined, getActionName(extractedPages));
   };
 
   const handleInsertBlank = (pos: 'before' | 'after') => {
@@ -192,10 +200,11 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
     let nextPages = [...visualPages];
     Array.from(indicesToInsert).sort((a, b) => b - a).forEach(idx => {
       for (let n = 0; n < insertCount; n++) {
-        nextPages.splice(pos === 'after' ? idx + 1 : idx, 0, { 
-          id: `blank-${Math.random().toString(36).substring(2, 9)}`, 
-          type: 'blank', rotation: 0, isDeleted: false 
-        });
+          nextPages.splice(pos === 'after' ? idx + 1 : idx, 0, { 
+            id: `blank-${Math.random().toString(36).substring(2, 9)}`, 
+            type: 'blank', rotation: 0, isDeleted: false,
+            aspectRatio: 0.707 // Default A4 ratio
+          });
       }
     });
     setVisualPages(nextPages);
@@ -211,12 +220,45 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
     processor.executeMerge(files, nextPages, true, targetWidth, targetHeight, isAutoScale, margins, centerBleed);
   };
 
-  const handleApplyToPreview = () => {
-    processor.executeMerge(files, visualPages, true, targetWidth, targetHeight, isAutoScale, margins, centerBleed);
+  const handleApplyToPreview = async () => {
+    const result = await processor.executeMerge(files, visualPages, true, targetWidth, targetHeight, isAutoScale, margins, centerBleed);
+    if (result && typeof result === 'object' && result.file) {
+      // [NEW] 분할 화면 대신 메인 작업 영역의 썸네일을 직접 업데이트
+      const fileId = `PREVIEW_${Date.now()}`;
+      const resultFile = result.file;
+      
+      try {
+        const buffer = await resultFile.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+        
+        const updatedPages = [...visualPages];
+        for (let i = 0; i < Math.min(pdf.numPages, updatedPages.length); i++) {
+          const page = await pdf.getPage(i + 1);
+          const viewport = page.getViewport({ scale: 0.4 });
+          const canvas = document.createElement('canvas');
+          const context = canvas.getContext('2d');
+          if (context) {
+            canvas.height = viewport.height;
+            canvas.width = viewport.width;
+            await page.render({ canvasContext: context, viewport }).promise;
+            
+            updatedPages[i] = {
+              ...updatedPages[i],
+              thumbUrl: canvas.toDataURL('image/webp', 0.6),
+              aspectRatio: viewport.width / viewport.height
+            };
+          }
+        }
+        setVisualPages(updatedPages);
+        setExtractedPages([]); // 혹시 떠있던 추출창은 닫음
+      } catch (err) {
+        console.error("Preview update failed:", err);
+      }
+    }
   };
 
-  const handleFinalSave = () => {
-    processor.executeMerge(files, visualPages, false, targetWidth, targetHeight, isAutoScale, margins, centerBleed);
+  const handleFinalSave = async () => {
+    await processor.executeMerge(files, visualPages, false, targetWidth, targetHeight, isAutoScale, margins, centerBleed, undefined, getActionName());
   };
 
   const handleRemoveFile = (fileId: string) => {
@@ -248,8 +290,9 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
         canvas.width = viewport.width;
         await page.render({ canvasContext: context, viewport }).promise;
         const thumbUrl = canvas.toDataURL('image/webp', 0.6);
+        const aspectRatio = viewport.width / viewport.height;
         setVisualPages(prev => prev.map(p => 
-          (p.fileId === fileId && p.originalPageIndex === i) ? { ...p, thumbUrl } : p
+          (p.fileId === fileId && p.originalPageIndex === i) ? { ...p, thumbUrl, aspectRatio } : p
         ));
       }
     } catch (err) { console.error(err); }
@@ -342,8 +385,9 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
       >
         <div onMouseDown={handleDragStart} className={`${isStandalone ? '' : 'cursor-move active:cursor-grabbing'}`} style={isStandalone ? { WebkitAppRegion: 'drag' } as any : {}}>
           <ToolboxHeader 
-            activeTab={activeTab} setActiveTab={setActiveTab} onClose={onClose}
-            isProcessing={processor.isProcessing} statusMessage={processor.statusMessage} progress={processor.progress}
+            activeTab={activeTab} setActiveTab={setActiveTab} 
+            onClose={onClose}
+            onMinimize={() => (window as any).electronAPI?.minimize()}
             gridColumns={gridColumns} setGridColumns={setGridColumns}
             onSelectAll={handleSelectAll} onSelectOdd={handleSelectOdd} onSelectEven={handleSelectEven} onClearSelection={handleClearSelection}
             onUndo={handleUndo} hasUndo={hasUndo}
@@ -366,6 +410,7 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
             isAutoScale={isAutoScale} setIsAutoScale={setIsAutoScale} margins={margins} setMargins={setMargins}
             isMarginSync={isMarginSync} setIsMarginSync={setIsMarginSync} isMirrorMargin={isMirrorMargin} setIsMirrorMargin={setIsMirrorMargin}
             isFixedSize={isFixedSize} setIsFixedSize={setIsFixedSize} handleApplyToPreview={handleApplyToPreview} handleFinalSave={handleFinalSave}
+            isProcessing={processor.isProcessing} statusMessage={processor.statusMessage} progress={processor.progress}
           />
           
           <div className="flex-1 flex overflow-hidden">

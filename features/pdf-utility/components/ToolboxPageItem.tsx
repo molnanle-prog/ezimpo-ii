@@ -28,7 +28,7 @@ export const ToolboxPageItem: React.FC<ToolboxPageItemProps> = ({
         }`}
         style={{ 
           width: '100%', 
-          aspectRatio: `${aspectRatio}`,
+          aspectRatio: `${page.aspectRatio || aspectRatio}`,
           backgroundColor: '#ffffff'
         }}
       >

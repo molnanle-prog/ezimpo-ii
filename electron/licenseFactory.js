@@ -45,7 +45,7 @@ const getAppVersion = () => {
         }
     } catch (e) { }
 
-    return "3.6.6"; // Updated to current version
+    return "3.6.7"; // Updated to current version
 };
 
 let machineIdCache = null; // [PERFORMANCE] In-memory cache for the machine ID
@@ -255,7 +255,7 @@ const activateLicense = async (inputKey, companyName, userName, pin, contact, fo
                 console.error("[License] JSON Parse Error. Raw response:", rawText);
                 return { 
                     valid: false, 
-                    msg: `[Build-V3.6.6-FINAL] 서버 데이터 분석 실패\n상세: ${rawText.substring(0, 100)}...`, 
+                    msg: `[Build-V3.6.7-FINAL] 서버 데이터 분석 실패\n상세: ${rawText.substring(0, 100)}...`, 
                     code: 'PARSE_ERROR' 
                 };
             }
@@ -306,7 +306,7 @@ const activateLicense = async (inputKey, companyName, userName, pin, contact, fo
             };
         }
     } catch (e) {
-        return { success: false, msg: `[Build-V3.6.6-FINAL] 통신 오류: ${e.message}` };
+        return { success: false, msg: `[Build-V3.6.7-FINAL] 통신 오류: ${e.message}` };
     }
 };
 

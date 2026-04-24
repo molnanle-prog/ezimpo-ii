@@ -18,6 +18,7 @@ export interface ToolboxVisualPageItem {
   centerBleed?: number;
   thumbUrl?: string;
   fileName?: string;
+  aspectRatio?: number;
 }
 
 export interface PdfToolboxProps {

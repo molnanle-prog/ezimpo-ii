@@ -89,5 +89,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // [New] PDF Utility Multi-Window Control
   openPdfUtility: (initialTab) => ipcRenderer.send('open-pdf-utility', initialTab),
-  closePdfUtility: () => ipcRenderer.send('close-pdf-utility')
+  closePdfUtility: () => ipcRenderer.send('close-pdf-utility'),
+  sendToMainWindow: (filePath) => ipcRenderer.send('send-to-main-window', filePath)
 });

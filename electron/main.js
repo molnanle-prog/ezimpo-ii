@@ -8,6 +8,7 @@ const { pathToFileURL } = require('url');
 const { PDFDocument, rgb, degrees, PDFName } = require('pdf-lib');
 const chokidar = require('chokidar');
 const { normalizePdf } = require('../pdfNormalizer_standalone');
+const { registerPdfUtilityHandlers } = require('./pdfUtilityHandlers');
 
 /** 
  * [SECURITY] Obfuscated Handshake Token Generator
@@ -180,6 +181,9 @@ function createWindows() {
         }
     });
 
+    // [NEW] PDF 유틸리티 핸들러 등록
+    registerPdfUtilityHandlers(mainWindow, TEMP_DIR);
+
     if (windowState.isMaximized) mainWindow.maximize();
 
     // Notify renderer of initial maximization state
@@ -337,6 +341,12 @@ ipcMain.on('open-pdf-utility', (event, initialTab) => {
 ipcMain.on('close-pdf-utility', () => {
     if (utilityWindow) {
         utilityWindow.close();
+    }
+});
+
+ipcMain.on('send-to-main-window', (event, filePath) => {
+    if (mainWindow && mainWindow.webContents) {
+        mainWindow.webContents.send('open-external-file', filePath);
     }
 });
 
@@ -1975,9 +1985,22 @@ ipcMain.handle('perform-preflight-scan', async (event, filePath) => {
 });
 
 
-ipcMain.on('window-minimize', () => mainWindow.minimize());
-ipcMain.on('window-maximize', () => mainWindow.isMaximized() ? mainWindow.unmaximize() : mainWindow.maximize());
-ipcMain.on('window-close', () => app.quit());
+ipcMain.on('window-minimize', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (win) win.minimize();
+});
+ipcMain.on('window-maximize', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (win) {
+        if (win.isMaximized()) win.unmaximize();
+        else win.maximize();
+    }
+});
+ipcMain.on('window-close', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (win === mainWindow) app.quit();
+    else if (win) win.close();
+});
 ipcMain.on('clear-temp-files', () => { try { if (fs.existsSync(TEMP_DIR)) { fs.readdirSync(TEMP_DIR).forEach(f => { try { fs.unlinkSync(path.join(TEMP_DIR, f)); } catch (e) { } }); } } catch (e) { } });
 
 // [NEW] PDF 유틸리티 전용: 폴더 열기 핸들러

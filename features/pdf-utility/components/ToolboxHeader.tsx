@@ -1,14 +1,11 @@
 import React from 'react';
-import { X, Zap, Scissors, Trash2, Maximize, Files, RotateCcw, Plus, FileText, ChevronDown } from 'lucide-react';
+import { X, Zap, Scissors, Trash2, Maximize, Files, RotateCcw, Plus, FileText, ChevronDown, Minus } from 'lucide-react';
 import { ToolboxFileItem } from '../types/utility.types';
 
 interface ToolboxHeaderProps {
   activeTab: 'combine' | 'split' | 'edit' | 'size' | null;
   setActiveTab: (tab: 'combine' | 'split' | 'edit' | 'size' | null) => void;
   onClose: () => void;
-  isProcessing: boolean;
-  statusMessage: string;
-  progress: number;
   gridColumns: number;
   setGridColumns: (cols: number) => void;
   onSelectAll: () => void;
@@ -20,10 +17,11 @@ interface ToolboxHeaderProps {
   onAddFile: () => void;
   files: ToolboxFileItem[];
   onRemoveFile: (id: string) => void;
+  onMinimize?: () => void;
 }
 
 export const ToolboxHeader: React.FC<ToolboxHeaderProps> = ({
-  activeTab, setActiveTab, onClose, isProcessing, statusMessage, progress,
+  activeTab, setActiveTab, onClose, onMinimize,
   gridColumns, setGridColumns,
   onSelectAll, onSelectOdd, onSelectEven, onClearSelection,
   onUndo, hasUndo, onAddFile, files, onRemoveFile
@@ -182,21 +180,14 @@ export const ToolboxHeader: React.FC<ToolboxHeaderProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center space-x-6">
-          {isProcessing && (
-            <div className="flex items-center space-x-4 px-4 py-2 bg-zinc-800/50 rounded-2xl border border-white/5">
-              <div className="flex flex-col items-end">
-                <span className="text-[10px] font-black text-blue-400 animate-pulse tracking-tighter uppercase">{statusMessage}</span>
-                <span className="text-[12px] font-black text-white">{progress}%</span>
-              </div>
-              <div className="w-32 h-1.5 bg-zinc-950 rounded-full overflow-hidden border border-white/5">
-                <div 
-                  className="h-full bg-gradient-to-r from-blue-600 to-blue-400 shadow-[0_0_10px_rgba(59,130,246,0.5)] transition-all duration-300" 
-                  style={{ width: `${progress}%` }}
-                />
-              </div>
-            </div>
-          )}
+        <div className="flex items-center space-x-2">
+          <button 
+            onClick={onMinimize}
+            className="p-2.5 hover:bg-white/5 hover:text-white rounded-2xl transition-all text-zinc-500 group"
+            style={{ WebkitAppRegion: 'no-drag' } as any}
+          >
+            <Minus size={22} />
+          </button>
           <button 
             onClick={onClose}
             className="p-2.5 hover:bg-red-500/10 hover:text-red-500 rounded-2xl transition-all text-zinc-500 group"

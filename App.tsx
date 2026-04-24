@@ -127,21 +127,6 @@ const AppContent: React.FC = () => {
     }
   }, [isUtilityMode]);
 
-  if (isUtilityMode) {
-    const electronAPI = (window as any).electronAPI;
-    return (
-      <div className="w-screen h-screen bg-transparent p-0 overflow-hidden">
-        <PdfUtilityContainer 
-          onClose={() => electronAPI?.closePdfUtility()} 
-          onFileLoad={(file, isReplacement) => {
-            console.log("Utility window file loaded:", file.name);
-          }}
-          initialTab={initialTab}
-        />
-      </div>
-    );
-  }
-
   const { licenseInfo, updateLicense } = useLicense();
   const [showLicenseModal, setShowLicenseModal] = useState(false);
   const [showManual, setShowManual] = useState(false);
@@ -430,6 +415,24 @@ const AppContent: React.FC = () => {
     };
     dispatch({ type: 'SET_NESTED_SETTING', payload: { parent: 'numbering', field: 'positions', value: newPositions } });
   };
+
+  if (isUtilityMode) {
+    const electronAPI = (window as any).electronAPI;
+    return (
+      <div className="w-screen h-screen bg-transparent p-0 overflow-hidden">
+        <PdfUtilityContainer 
+          onClose={() => electronAPI?.closePdfUtility()} 
+          onFileLoad={(file, isReplacement) => {
+            console.log("Utility window file loaded:", file.name);
+            if ((file as any).path) {
+              electronAPI?.sendToMainWindow((file as any).path);
+            }
+          }}
+          initialTab={initialTab}
+        />
+      </div>
+    );
+  }
 
   const hasAnyRightInspector = ui.showNumberingInspector || ui.showPageNumberingInspector || ui.showTwoPageInspector || ui.showBlankPageInspector;
 
