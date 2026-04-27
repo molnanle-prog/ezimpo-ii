@@ -1,6 +1,6 @@
 import React from 'react';
 import { 
-  ChevronRight, Files, Scissors, Trash2, Settings2, Maximize, RefreshCw, Zap, Layout
+  ChevronRight, Files, Scissors, Trash2, Settings2, Maximize, RefreshCw, Zap, Layout, Plus
 } from 'lucide-react';
 import { CombineSettings } from '../modules/CombineSettings';
 import { SplitSettings } from '../modules/SplitSettings';
@@ -32,7 +32,6 @@ interface ToolboxSidebarProps {
   handleClearDeleted: () => Promise<void>;
   hasDeletedPages: boolean;
   deleteAfterExtract: boolean;
-  setDeleteAfterExtract: (val: boolean) => void;
   // Transform Props
   targetWidth: number;
   setTargetWidth: (val: number) => void;
@@ -50,11 +49,13 @@ interface ToolboxSidebarProps {
   setIsFixedSize: (val: boolean) => void;
   isSizeModified?: boolean;
   isMarginModified?: boolean;
+  handleToggleDeleteAfterExtract: (val: boolean) => void;
   handleApplyToPreview: () => Promise<void>;
   handleFinalSave: () => Promise<void>;
   isProcessing?: boolean;
   statusMessage?: string;
   progress?: number;
+  onAddFile: () => void;
 }
 
 export const ToolboxSidebar: React.FC<ToolboxSidebarProps> = (props) => {
@@ -181,9 +182,9 @@ export const ToolboxSidebar: React.FC<ToolboxSidebarProps> = (props) => {
           handleClearDeleted={props.handleClearDeleted}
           hasDeletedPages={props.hasDeletedPages}
           deleteAfterExtract={props.deleteAfterExtract}
-          setDeleteAfterExtract={props.setDeleteAfterExtract}
+          setDeleteAfterExtract={props.handleToggleDeleteAfterExtract} // [MOD] 전용 핸들러로 교체
         />,
-        props.hasDeletedPages || props.targetPages !== ''
+        props.hasDeletedPages // [MOD] 단순 선택(targetPages) 시에는 깜빡이지 않고, 실제 삭제된 페이지가 있을 때만 표시
       )}
 
       {renderAccordionItem('size', '문서 사이즈 설정', <Maximize size={14} />, 
@@ -209,22 +210,13 @@ export const ToolboxSidebar: React.FC<ToolboxSidebarProps> = (props) => {
       )}
 
       <div className="mt-auto p-6 space-y-3 bg-zinc-950/50 border-t border-white/5 backdrop-blur-md">
-        {props.isProcessing && (
-          <div className="mb-4 p-3 bg-blue-600/10 rounded-2xl border border-blue-500/20 animate-in fade-in slide-in-from-bottom-2 duration-300">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[10px] font-black text-blue-400 animate-pulse uppercase tracking-tighter">
-                {props.statusMessage || '처리 중...'}
-              </span>
-              <span className="text-[11px] font-black text-white">{props.progress || 0}%</span>
-            </div>
-            <div className="w-full h-1.5 bg-zinc-900 rounded-full overflow-hidden border border-white/5">
-              <div 
-                className="h-full bg-gradient-to-r from-blue-600 to-blue-400 shadow-[0_0_10px_rgba(59,130,246,0.5)] transition-all duration-500" 
-                style={{ width: `${props.progress || 0}%` }}
-              />
-            </div>
-          </div>
-        )}
+        <button
+          onClick={props.onAddFile}
+          className="w-full flex items-center justify-center space-x-2 h-[48px] bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[13px] rounded-3xl border border-emerald-500/20 shadow-[0_8px_25px_rgba(16,185,129,0.3)] transition-all active:scale-95 mb-1"
+        >
+          <Plus size={18} />
+          <span>파일 추가하기</span>
+        </button>
 
         <button
           onClick={() => props.handleApplyToPreview()}

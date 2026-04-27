@@ -50,56 +50,45 @@ export const ToolboxHeader: React.FC<ToolboxHeaderProps> = ({
           </div>
         </div>
 
-        {/* Add File Button [NEW] */}
-        <div className="flex items-center">
-          <button
-            onClick={onAddFile}
-            style={{ WebkitAppRegion: 'no-drag' } as any}
-            className="group flex items-center space-x-2 px-5 h-[48px] bg-emerald-600 hover:bg-emerald-500 text-white rounded-2xl shadow-[0_8px_25px_rgba(16,185,129,0.3)] transition-all active:scale-95 border border-emerald-500/20"
-          >
-            <div className="p-1 bg-white/20 rounded-lg group-hover:rotate-90 transition-transform duration-300">
-              <Plus size={16} />
-            </div>
-            <span className="text-[13px] font-black tracking-tight">파일 추가하기</span>
-          </button>
-        </div>
-
-        {/* File List [NEW] */}
-        <div className="flex-1 flex items-center px-6 overflow-hidden">
-          <div className="flex items-center space-x-2 overflow-x-auto no-scrollbar py-2">
-            {files.map((file, idx) => (
-              <div 
-                key={file.id}
-                style={{ 
-                  backgroundColor: `${FILE_COLORS[idx % FILE_COLORS.length]}10`,
-                  borderColor: `${FILE_COLORS[idx % FILE_COLORS.length]}40`
-                }}
-                className="flex items-center space-x-2 px-3 py-1.5 rounded-xl border animate-in zoom-in-95 duration-300 shrink-0"
-              >
+        {/* File Management Area [MOD] - Group moved to sidebar, list remains here */}
+        <div className="flex-1 flex items-center ml-8 min-w-0">
+          {/* File List Area */}
+          <div className="flex-1 flex items-center px-2 overflow-hidden">
+            <div className="flex items-center space-x-2 overflow-x-auto no-scrollbar py-2">
+              {files.map((file, idx) => (
                 <div 
-                  className="w-5 h-5 rounded-lg flex items-center justify-center text-[10px] font-black text-white border border-white/20"
-                  style={{ backgroundColor: FILE_COLORS[idx % FILE_COLORS.length] }}
+                  key={file.id}
+                  style={{ 
+                    backgroundColor: `${FILE_COLORS[idx % FILE_COLORS.length]}10`,
+                    borderColor: `${FILE_COLORS[idx % FILE_COLORS.length]}40`
+                  }}
+                  className="flex items-center space-x-2 px-3 py-1.5 rounded-xl border animate-in zoom-in-95 duration-300 shrink-0"
                 >
-                  {idx + 1}
+                  <div 
+                    className="w-5 h-5 rounded-lg flex items-center justify-center text-[10px] font-black text-white border border-white/20"
+                    style={{ backgroundColor: FILE_COLORS[idx % FILE_COLORS.length] }}
+                  >
+                    {idx + 1}
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="text-[11px] font-black text-zinc-200 truncate max-w-[120px] leading-tight">{file.file.name}</span>
+                    <span className="text-[8px] font-bold text-zinc-500 uppercase tracking-tighter">{file.pageCount} Pages</span>
+                  </div>
+                  <button 
+                    onClick={() => onRemoveFile(file.id)}
+                    className="p-1 hover:bg-red-500/20 text-zinc-500 hover:text-red-500 rounded-lg transition-all ml-1"
+                  >
+                    <X size={12} strokeWidth={3} />
+                  </button>
                 </div>
-                <div className="flex flex-col">
-                  <span className="text-[11px] font-black text-zinc-200 truncate max-w-[120px] leading-tight">{file.file.name}</span>
-                  <span className="text-[8px] font-bold text-zinc-500 uppercase tracking-tighter">{file.pageCount} Pages</span>
+              ))}
+              {files.length === 0 && (
+                <div className="flex items-center space-x-2 px-4 py-2 bg-zinc-950/30 rounded-xl border border-dashed border-zinc-800 italic shrink-0">
+                  <FileText size={12} className="text-zinc-700" />
+                  <span className="text-[10px] font-black text-zinc-700 uppercase tracking-widest">No Files Loaded</span>
                 </div>
-                <button 
-                  onClick={() => onRemoveFile(file.id)}
-                  className="p-1 hover:bg-red-500/20 text-zinc-500 hover:text-red-500 rounded-lg transition-all ml-1"
-                >
-                  <X size={12} strokeWidth={3} />
-                </button>
-              </div>
-            ))}
-            {files.length === 0 && (
-              <div className="flex items-center space-x-2 px-4 py-2 bg-zinc-950/30 rounded-xl border border-dashed border-zinc-800 italic">
-                <FileText size={12} className="text-zinc-700" />
-                <span className="text-[10px] font-black text-zinc-700 uppercase tracking-widest">No Files Loaded</span>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
 

@@ -35,7 +35,7 @@ export const ToolboxPageItem: React.FC<ToolboxPageItemProps> = ({
         {page.thumbUrl ? (
           <img 
             src={page.thumbUrl} 
-            alt={`Page ${index + 1}`}
+            alt={`Page ${(page.displayPageIndex ?? page.originalPageIndex ?? index) + 1}`}
             className={`w-full h-full object-contain transition-all duration-500 ${page.isDeleted ? 'opacity-20 grayscale scale-95' : ''}`}
             style={{ transform: `rotate(${page.rotation}deg)` }}
           />
@@ -88,7 +88,7 @@ export const ToolboxPageItem: React.FC<ToolboxPageItemProps> = ({
 
       <div className="mt-2 flex flex-col items-center">
         <span className={`text-[11px] font-black tracking-tighter ${isSelected ? 'text-blue-400' : 'text-zinc-400'}`}>
-          PAGE {index + 1}
+          PAGE {(page.displayPageIndex ?? page.originalPageIndex ?? index) + 1}
         </span>
         {page.fileName && (
           <span className="text-[9px] text-zinc-500 font-bold truncate max-w-[120px] uppercase mt-0.5">

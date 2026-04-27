@@ -40,14 +40,11 @@ export const useToolboxProcessor = (onClose: () => void, onFileLoad: (file: File
     isMirrorMargin: boolean,
     centerBleed: number,
     nextPagesSource?: ToolboxVisualPageItem[],
-    actionName?: string
+    actionName?: string,
+    skipImpose?: boolean // [NEW] 메인 임포즈로 전송하지 않고 저장만 할지 여부
   ) => {
     const electronAPI = (window as any).electronAPI;
     if (!electronAPI) return;
-
-    setIsProcessing(true);
-    setStatusMessage('파일 병합 처리 중...');
-    setProgress(10);
 
     try {
       const activePages = (nextPagesSource || visualPages).filter(p => !p.isDeleted);
@@ -55,10 +52,11 @@ export const useToolboxProcessor = (onClose: () => void, onFileLoad: (file: File
 
       const processSequence = activePages.map(p => {
         const file = files.find(f => f.id === p.fileId);
-        const filePath = (file?.file as any)?.path;
+        // [MOD] ToolboxFileItem.path를 우선적으로 참조하여 유실 방지
+        const filePath = file?.path || (file?.file as any)?.path;
         
         if (!filePath) {
-          throw new Error(`파일 경로를 찾을 수 없습니다: ${file?.file?.name}. 파일을 다시 추가해 주세요.`);
+          throw new Error(`파일 경로를 찾을 수 없습니다: ${file?.file?.name || 'UNDEFINED'}. 파일을 다시 추가해 주세요.`);
         }
         
         return {
@@ -115,6 +113,17 @@ export const useToolboxProcessor = (onClose: () => void, onFileLoad: (file: File
         
         return { path: result.path, file: finalFile, pageCount: activePages.length };
       } else {
+        if (skipImpose) {
+          // [NEW] 단순 저장인 경우 파일을 다시 읽을 필요 없음
+          setProgress(100);
+          setStatusMessage('저장 완료!');
+          setTimeout(() => {
+            setIsProcessing(false);
+            setStatusMessage('');
+          }, 1500);
+          return;
+        }
+
         // [MOD] 이미 targetPath에 저장되었으므로 다시 읽어서 File 객체 생성
         const res = await electronAPI.readFileBuffer(result.path);
         if (res.success) {
@@ -123,10 +132,9 @@ export const useToolboxProcessor = (onClose: () => void, onFileLoad: (file: File
           Object.defineProperty(finalFile, 'path', { value: result.path });
           
           setProgress(100);
-          setStatusMessage('전송 완료!');
+          setStatusMessage('저장 완료!');
           
           onFileLoad(finalFile, false);
-          
           // 전송 성공 후 약간의 대기 시간을 주어 100% 완료 상태를 사용자에게 보여줌
           setTimeout(() => {
             setIsProcessing(false);

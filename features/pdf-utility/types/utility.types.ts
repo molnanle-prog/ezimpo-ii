@@ -5,6 +5,7 @@ export interface ToolboxFileItem {
   id: string;
   pageCount?: number;
   rotation: number;
+  path?: string; // [NEW] 실제 파일 시스템 경로 저장용
 }
 
 export interface ToolboxVisualPageItem {
@@ -12,6 +13,7 @@ export interface ToolboxVisualPageItem {
   type: 'page' | 'blank';
   fileId?: string;
   originalPageIndex?: number; // 0-indexed
+  displayPageIndex?: number; // [NEW] 화면 표시용 원본 인덱스 (불변)
   rotation: number;
   isDeleted: boolean;
   split?: 'horizontal' | 'vertical' | 'saddle' | 'none';
