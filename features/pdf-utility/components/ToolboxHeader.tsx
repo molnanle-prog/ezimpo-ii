@@ -103,6 +103,24 @@ export const ToolboxHeader: React.FC<ToolboxHeaderProps> = ({
           </div>
         </div>
 
+        {/* Undo Tool */}
+        <div className="flex items-center bg-zinc-950/50 p-1.5 rounded-2xl border border-white/5 shadow-inner mr-2">
+          <button
+            onClick={onUndo}
+            disabled={!hasUndo}
+            style={{ WebkitAppRegion: 'no-drag' } as any}
+            className={`flex items-center space-x-2 px-4 h-10 rounded-xl text-[12px] font-black transition-all ${
+              hasUndo 
+                ? 'bg-zinc-800 text-amber-500 hover:bg-amber-500/10 hover:text-amber-400 shadow-lg active:scale-95' 
+                : 'text-zinc-700 cursor-not-allowed opacity-30'
+            }`}
+            title="되돌리기 (Ctrl+Z)"
+          >
+            <RotateCcw size={14} className={hasUndo ? 'animate-in spin-in-180 duration-500' : ''} />
+            <span>되돌리기</span>
+          </button>
+        </div>
+
         {/* Selection Tools */}
         <div className="flex items-center bg-zinc-950/50 p-1.5 rounded-2xl border border-white/5 shadow-inner">
           <div className="flex items-center px-3 mr-2 border-r border-white/5">
@@ -139,24 +157,6 @@ export const ToolboxHeader: React.FC<ToolboxHeaderProps> = ({
               해제
             </button>
           </div>
-        </div>
-
-        {/* Undo Tool */}
-        <div className="flex items-center bg-zinc-950/50 p-1.5 rounded-2xl border border-white/5 shadow-inner">
-          <button
-            onClick={onUndo}
-            disabled={!hasUndo}
-            style={{ WebkitAppRegion: 'no-drag' } as any}
-            className={`flex items-center space-x-2 px-4 h-10 rounded-xl text-[12px] font-black transition-all ${
-              hasUndo 
-                ? 'bg-zinc-800 text-amber-500 hover:bg-amber-500/10 hover:text-amber-400 shadow-lg active:scale-95' 
-                : 'text-zinc-700 cursor-not-allowed opacity-30'
-            }`}
-            title="되돌리기 (Ctrl+Z)"
-          >
-            <RotateCcw size={14} className={hasUndo ? 'animate-in spin-in-180 duration-500' : ''} />
-            <span>되돌리기</span>
-          </button>
         </div>
 
         <div className="flex items-center bg-zinc-950/50 p-1.5 rounded-2xl border border-white/5 shadow-inner">

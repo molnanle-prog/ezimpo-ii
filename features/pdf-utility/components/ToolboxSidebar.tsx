@@ -27,9 +27,9 @@ interface ToolboxSidebarProps {
   setTargetPages: (val: string) => void;
   insertCount: number;
   setInsertCount: (val: number) => void;
-  handleBatchExecution: (mode: 'extract' | 'delete') => void;
-  handleInsertBlank: (pos: 'before' | 'after') => void;
-  handleClearDeleted: () => void;
+  handleBatchExecution: (mode: 'extract' | 'delete') => Promise<void>;
+  handleInsertBlank: (pos: 'before' | 'after') => Promise<void>;
+  handleClearDeleted: () => Promise<void>;
   hasDeletedPages: boolean;
   deleteAfterExtract: boolean;
   setDeleteAfterExtract: (val: boolean) => void;
@@ -48,44 +48,92 @@ interface ToolboxSidebarProps {
   setIsMirrorMargin: (val: boolean) => void;
   isFixedSize: boolean;
   setIsFixedSize: (val: boolean) => void;
-  handleApplyToPreview: () => void;
-  handleFinalSave: () => void;
+  isSizeModified?: boolean;
+  isMarginModified?: boolean;
+  handleApplyToPreview: () => Promise<void>;
+  handleFinalSave: () => Promise<void>;
   isProcessing?: boolean;
   statusMessage?: string;
   progress?: number;
 }
 
 export const ToolboxSidebar: React.FC<ToolboxSidebarProps> = (props) => {
-  const renderAccordionItem = (id: string, title: string, icon: React.ReactNode, children: React.ReactNode) => {
+  const renderAccordionItem = (id: string, title: string, icon: React.ReactNode, children: React.ReactNode, isActive: boolean = false) => {
     const isOpen = props.openAccordion === id;
     const colors: Record<string, string> = {
       combine: 'blue',
       split: 'purple',
       edit: 'red',
       size: 'emerald',
-      margin: 'orange'
+      margin: 'amber' // [MOD] orange 대신 더 선명한 amber 사용
     };
     const color = colors[id] || 'blue';
+    
+    // [FIX] 동적 rgba 변수 제거 및 표준 Tailwind 그림자 클래스 매핑
+    const shadowClass = {
+      blue: 'shadow-blue-500/50',
+      purple: 'shadow-purple-500/50',
+      red: 'shadow-red-500/50',
+      emerald: 'shadow-emerald-500/50',
+      amber: 'shadow-amber-500/50'
+    }[color] || 'shadow-blue-500/50';
+
+    const glowClass = {
+      blue: 'shadow-[0_0_15px_rgba(59,130,246,0.5)]',
+      purple: 'shadow-[0_0_15px_rgba(168,85,247,0.5)]',
+      red: 'shadow-[0_0_15px_rgba(239,68,68,0.5)]',
+      emerald: 'shadow-[0_0_15px_rgba(16,185,129,0.5)]',
+      amber: 'shadow-[0_0_15px_rgba(245,158,11,0.5)]'
+    }[color] || 'shadow-[0_0_15px_rgba(59,130,246,0.5)]';
 
     return (
-      <div className={`transition-all duration-500 ease-in-out border-b border-white/5 ${isOpen ? 'bg-white/[0.03] shadow-inner' : ''}`}>
+      <div className={`relative transition-all duration-500 ease-in-out border-b border-white/5 
+        ${isOpen ? 'bg-white/[0.03] shadow-inner' : isActive ? `bg-${color}-500/5` : ''}`}>
+        
+        {/* Active Left Indicator [NEW] */}
+        {!isOpen && isActive && (
+          <div className={`absolute left-0 top-0 bottom-0 w-1 bg-${color}-500 ${glowClass} animate-pulse`} />
+        )}
+
         <button
           onClick={() => props.setOpenAccordion(isOpen ? null : id)}
-          className="w-full flex items-center justify-between py-3.5 px-6 hover:bg-white/[0.05] transition-all group"
+          className={`w-full flex items-center justify-between py-4 px-6 hover:bg-white/[0.05] transition-all group ${!isOpen && isActive ? 'animate-in fade-in duration-700' : ''}`}
         >
           <div className="flex items-center space-x-4">
-            <div className={`p-2 rounded-xl transition-all duration-300 ${
+            <div className={`relative p-2.5 rounded-xl transition-all duration-300 ${
               isOpen 
-                ? `bg-${color}-600 text-white shadow-[0_4px_12px_rgba(var(--${color}-rgb),0.4)] scale-110` 
-                : 'bg-zinc-800 text-zinc-500 group-hover:text-zinc-300 group-hover:bg-zinc-700'
+                ? `bg-${color}-600 text-white ${shadowClass} scale-110` 
+                : isActive
+                  ? `bg-${color}-500/20 text-${color}-400 ${glowClass}`
+                  : 'bg-zinc-800 text-zinc-500 group-hover:text-zinc-300 group-hover:bg-zinc-700'
             }`}>
               {icon}
+              {/* Enhanced Active Indicator Badge [NEW] */}
+              {!isOpen && isActive && (
+                <>
+                  <span className={`absolute -top-1 -right-1 w-3.5 h-3.5 bg-${color}-500 rounded-full border-2 border-zinc-900 z-10 ${glowClass}`} />
+                  <span className={`absolute -top-1 -right-1 w-3.5 h-3.5 bg-${color}-500 rounded-full animate-ping opacity-75`} />
+                </>
+              )}
             </div>
             <div className="flex flex-col items-start">
-              <span className={`text-[13.5px] font-black tracking-tight transition-colors ${isOpen ? 'text-white' : 'text-zinc-400 group-hover:text-zinc-200'}`}>
+              <span className={`text-[14px] font-black tracking-tight transition-all duration-300 ${
+                isOpen 
+                  ? 'text-white' 
+                  : isActive 
+                    ? `text-${color}-400 drop-shadow-[0_0_8px_rgba(0,0,0,0.5)]` 
+                    : 'text-zinc-400 group-hover:text-zinc-200'
+              }`}>
                 {title}
               </span>
-              {!isOpen && <span className="text-[9px] text-zinc-600 font-bold uppercase tracking-widest">Configure Settings</span>}
+              {!isOpen && (
+                <div className="flex items-center space-x-1.5 mt-0.5">
+                  <span className={`text-[9px] font-black uppercase tracking-widest ${isActive ? `text-${color}-500/80` : 'text-zinc-600'}`}>
+                    {isActive ? '설정 활성화됨' : 'Configure Settings'}
+                  </span>
+                  {isActive && <div className={`w-1 h-1 rounded-full bg-${color}-500 animate-pulse`} />}
+                </div>
+              )}
             </div>
           </div>
           <div className={`p-1 rounded-full transition-all duration-300 ${isOpen ? 'bg-white/10 rotate-90' : 'bg-transparent'}`}>
@@ -107,7 +155,8 @@ export const ToolboxSidebar: React.FC<ToolboxSidebarProps> = (props) => {
     <div className="w-[320px] h-full flex flex-col border-r border-white/5 bg-gradient-to-b from-zinc-900 to-black overflow-y-auto custom-scrollbar relative">
       <div className="absolute inset-0 bg-blue-500/5 pointer-events-none" />
       {renderAccordionItem('combine', '파일 병합 설정', <Files size={14} />, 
-        <CombineSettings mode={props.mode} setMode={props.setMode} handleApplyMergeMode={props.handleApplyMergeMode} />
+        <CombineSettings mode={props.mode} setMode={props.setMode} handleApplyMergeMode={props.handleApplyMergeMode} />,
+        props.mode !== null
       )}
       
       {renderAccordionItem('split', '페이지 분할 설정', <Scissors size={14} />, 
@@ -117,7 +166,8 @@ export const ToolboxSidebar: React.FC<ToolboxSidebarProps> = (props) => {
           centerBleed={props.centerBleed} 
           setCenterBleed={props.setCenterBleed} 
           handleSplitExecution={props.handleSplitExecution} 
-        />
+        />,
+        props.splitMode !== 'none'
       )}
 
       {renderAccordionItem('edit', '페이지 편집 도구', <Trash2 size={14} />, 
@@ -132,7 +182,8 @@ export const ToolboxSidebar: React.FC<ToolboxSidebarProps> = (props) => {
           hasDeletedPages={props.hasDeletedPages}
           deleteAfterExtract={props.deleteAfterExtract}
           setDeleteAfterExtract={props.setDeleteAfterExtract}
-        />
+        />,
+        props.hasDeletedPages || props.targetPages !== ''
       )}
 
       {renderAccordionItem('size', '문서 사이즈 설정', <Maximize size={14} />, 
@@ -140,7 +191,8 @@ export const ToolboxSidebar: React.FC<ToolboxSidebarProps> = (props) => {
           targetWidth={props.targetWidth} setTargetWidth={props.setTargetWidth}
           targetHeight={props.targetHeight} setTargetHeight={props.setTargetHeight}
           isAutoScale={props.isAutoScale} setIsAutoScale={props.setIsAutoScale}
-        />
+        />,
+        !!props.isSizeModified // [MOD] 실제 수정이 발생했을 때만 깜빡임
       )}
 
       {renderAccordionItem('margin', '문서 여백 설정', <Layout size={14} />, 
@@ -152,7 +204,8 @@ export const ToolboxSidebar: React.FC<ToolboxSidebarProps> = (props) => {
           targetWidth={props.targetWidth}
           targetHeight={props.targetHeight}
           isAutoScale={props.isAutoScale}
-        />
+        />,
+        !!props.isMarginModified // [MOD] 실제 수정이 발생했을 때만 깜빡임
       )}
 
       <div className="mt-auto p-6 space-y-3 bg-zinc-950/50 border-t border-white/5 backdrop-blur-md">

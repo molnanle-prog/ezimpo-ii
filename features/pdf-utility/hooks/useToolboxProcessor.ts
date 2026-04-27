@@ -36,6 +36,8 @@ export const useToolboxProcessor = (onClose: () => void, onFileLoad: (file: File
     targetHeight: number,
     isAutoScale: boolean,
     margins: { top: number; bottom: number; left: number; right: number },
+    isFixedSize: boolean,
+    isMirrorMargin: boolean,
     centerBleed: number,
     nextPagesSource?: ToolboxVisualPageItem[],
     actionName?: string
@@ -71,22 +73,30 @@ export const useToolboxProcessor = (onClose: () => void, onFileLoad: (file: File
 
       const firstFileName = files[0]?.file?.name?.replace(/\.pdf$/i, '') || 'EZ_UTILITY';
       const finalActionName = actionName || '편집';
-      const outputName = `${firstFileName}_유틸리티_${finalActionName}.pdf`;
+      const outputName = `${firstFileName}_유틸${finalActionName}.pdf`;
+      
+      // [MOD] 최종 저장 시 저장 경로 선택 창 복구
       let targetPath = undefined;
-
       if (!shouldLoad) {
-        const dialogRes = await electronAPI.showSaveDialog(outputName);
-        if (dialogRes.canceled || !dialogRes.filePath) {
+        // [FIX] 메인 프로세스 핸들러 사양에 맞춰 객체가 아닌 문자열(파일명)만 전달
+        const saveRes = await electronAPI.showSaveDialog(outputName);
+        
+        if (saveRes.canceled || !saveRes.filePath) {
           setIsProcessing(false);
           setStatusMessage('');
           return;
         }
-        targetPath = dialogRes.filePath;
+        targetPath = saveRes.filePath;
       }
+
+      setIsProcessing(true);
+      setStatusMessage('파일 병합 처리 중...');
+      setProgress(10);
 
       const result = await electronAPI.mergePdfsNative({
         sequence: processSequence, targetPath, openFolder: false,
         centerBleed, targetWidth, targetHeight, isAutoScale, 
+        isFixedSize, isMirrorMargin,
         marginTop: margins.top, marginBottom: margins.bottom, 
         marginLeft: margins.left, marginRight: margins.right
       });
@@ -100,8 +110,8 @@ export const useToolboxProcessor = (onClose: () => void, onFileLoad: (file: File
         const finalFile = new File([res.buffer], outputName, { type: 'application/pdf' });
         Object.defineProperty(finalFile, 'path', { value: result.path });
 
-        setProgress(100);
-        setTimeout(() => { setIsProcessing(false); setStatusMessage(''); }, 500);
+        // [MOD] 미리보기 생성 완료 전까지 진행바를 유지하기 위해 여기서 닫지 않음
+        setStatusMessage('미리보기 이미지 생성 중...');
         
         return { path: result.path, file: finalFile, pageCount: activePages.length };
       } else {
@@ -128,9 +138,13 @@ export const useToolboxProcessor = (onClose: () => void, onFileLoad: (file: File
         }
       }
     } catch (error: any) {
-      console.error(error);
+      console.error("[Utility Error]", error);
       setStatusMessage('오류: ' + (error.message || '알 수 없는 오류'));
-      setIsProcessing(false);
+      // 에러 메시지를 3초간 표시한 후 진행바를 닫음
+      setTimeout(() => {
+        setIsProcessing(false);
+        setStatusMessage('');
+      }, 3000);
     }
   };
 
