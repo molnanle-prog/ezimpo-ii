@@ -50,10 +50,26 @@ export const useToolboxEdit = (
     setVisualPages(prev => prev.map((p, i) => i === index ? { ...p, rotation: (p.rotation + 90) % 360 } : p));
   }, [pushHistory, setVisualPages]);
 
+  const rotateSelectedPages = useCallback(() => {
+    if (selectedIndices.size === 0) return;
+    pushHistory();
+    setVisualPages(prev => prev.map((p, i) => 
+      selectedIndices.has(i) ? { ...p, rotation: (p.rotation + 90) % 360 } : p
+    ));
+  }, [pushHistory, setVisualPages, selectedIndices]);
+
   const deletePage = useCallback((index: number) => {
     pushHistory();
-    setVisualPages(prev => prev.map((p, i) => i === index ? { ...p, isDeleted: !p.isDeleted } : p));
+    setVisualPages(prev => prev.filter((_, i) => i !== index));
+    setSelectedIndices(new Set());
   }, [pushHistory, setVisualPages]);
+
+  const deleteSelectedPages = useCallback(() => {
+    if (selectedIndices.size === 0) return;
+    pushHistory();
+    setVisualPages(prev => prev.filter((_, i) => !selectedIndices.has(i)));
+    setSelectedIndices(new Set());
+  }, [pushHistory, setVisualPages, selectedIndices]);
 
   return {
     selectedIndices,
@@ -61,7 +77,9 @@ export const useToolboxEdit = (
     handleUndo,
     toggleSelect,
     rotatePage,
+    rotateSelectedPages,
     deletePage,
+    deleteSelectedPages,
     pushHistory,
     hasUndo: undoStack.length > 0
   };

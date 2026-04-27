@@ -10,13 +10,46 @@ interface ToolboxPageItemProps {
   onRotate: (index: number) => void;
   onDelete: (index: number) => void;
   aspectRatio: number;
+  onReorder: (fromIndex: number, toIndex: number) => void;
+  onContextMenu: (index: number, e: React.MouseEvent) => void;
 }
 
-export const ToolboxPageItem: React.FC<ToolboxPageItemProps> = ({
-  page, index, isSelected, onToggleSelect, onRotate, onDelete, aspectRatio
-}) => {
+export const ToolboxPageItem: React.FC<ToolboxPageItemProps> = (props) => {
+  const { page, index, isSelected, onToggleSelect, onRotate, onDelete, aspectRatio } = props;
+
+  const handleDragStart = (e: React.DragEvent) => {
+    e.dataTransfer.setData('text/plain', index.toString());
+    e.dataTransfer.effectAllowed = 'move';
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    const fromIndex = parseInt(e.dataTransfer.getData('text/plain'), 10);
+    if (props.onReorder) props.onReorder(fromIndex, index);
+  };
+
+  const handleContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    if (props.onContextMenu) props.onContextMenu(index, e);
+  };
+
+  // [NEW] 90도 또는 270도 회전 여부 판별 (원본 대비)
+  const is90Rotated = (page.rotation % 180) !== 0;
+  const originalAspectRatio = page.aspectRatio || aspectRatio;
+  const currentAspectRatio = is90Rotated ? 1 / originalAspectRatio : originalAspectRatio;
+
   return (
     <div 
+      draggable
+      onDragStart={handleDragStart}
+      onDragOver={handleDragOver}
+      onDrop={handleDrop}
+      onContextMenu={handleContextMenu}
       className={`group relative flex flex-col items-center p-2 rounded-xl transition-all duration-300 cursor-pointer ${
         isSelected ? 'bg-blue-600/10 scale-[1.02]' : 'hover:bg-white/5'
       }`}
@@ -28,7 +61,7 @@ export const ToolboxPageItem: React.FC<ToolboxPageItemProps> = ({
         }`}
         style={{ 
           width: '100%', 
-          aspectRatio: `${page.aspectRatio || aspectRatio}`,
+          aspectRatio: `${currentAspectRatio}`,
           backgroundColor: '#ffffff'
         }}
       >
@@ -37,7 +70,9 @@ export const ToolboxPageItem: React.FC<ToolboxPageItemProps> = ({
             src={page.thumbUrl} 
             alt={`Page ${(page.displayPageIndex ?? page.originalPageIndex ?? index) + 1}`}
             className={`w-full h-full object-contain transition-all duration-500 ${page.isDeleted ? 'opacity-20 grayscale scale-95' : ''}`}
-            style={{ transform: `rotate(${page.rotation}deg)` }}
+            style={{ 
+              transform: `rotate(-${page.rotation}deg) scale(${is90Rotated ? (currentAspectRatio > 1 ? currentAspectRatio : 1 / currentAspectRatio) : 1})`,
+            }}
           />
         ) : (
           <div className="w-full h-full flex items-center justify-center bg-zinc-900 text-zinc-700 text-[10px] font-black uppercase">

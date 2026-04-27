@@ -66,11 +66,10 @@ export const ToolboxSidebar: React.FC<ToolboxSidebarProps> = (props) => {
       split: 'purple',
       edit: 'red',
       size: 'emerald',
-      margin: 'amber' // [MOD] orange 대신 더 선명한 amber 사용
+      margin: 'amber'
     };
     const color = colors[id] || 'blue';
     
-    // [FIX] 동적 rgba 변수 제거 및 표준 Tailwind 그림자 클래스 매핑
     const shadowClass = {
       blue: 'shadow-blue-500/50',
       purple: 'shadow-purple-500/50',
@@ -80,45 +79,43 @@ export const ToolboxSidebar: React.FC<ToolboxSidebarProps> = (props) => {
     }[color] || 'shadow-blue-500/50';
 
     const glowClass = {
-      blue: 'shadow-[0_0_15px_rgba(59,130,246,0.5)]',
-      purple: 'shadow-[0_0_15px_rgba(168,85,247,0.5)]',
-      red: 'shadow-[0_0_15px_rgba(239,68,68,0.5)]',
-      emerald: 'shadow-[0_0_15px_rgba(16,185,129,0.5)]',
-      amber: 'shadow-[0_0_15px_rgba(245,158,11,0.5)]'
-    }[color] || 'shadow-[0_0_15px_rgba(59,130,246,0.5)]';
+      blue: 'shadow-[0_0_10px_rgba(59,130,246,0.3)]',
+      purple: 'shadow-[0_0_10px_rgba(168,85,247,0.3)]',
+      red: 'shadow-[0_0_10px_rgba(239,68,68,0.3)]',
+      emerald: 'shadow-[0_0_10px_rgba(16,185,129,0.3)]',
+      amber: 'shadow-[0_0_10px_rgba(245,158,11,0.3)]'
+    }[color] || 'shadow-[0_0_10px_rgba(59,130,246,0.3)]';
 
     return (
-      <div className={`relative transition-all duration-500 ease-in-out border-b border-white/5 
+      <div className={`relative transition-all duration-300 ease-in-out border-b border-white/5 
         ${isOpen ? 'bg-white/[0.03] shadow-inner' : isActive ? `bg-${color}-500/5` : ''}`}>
         
-        {/* Active Left Indicator [NEW] */}
         {!isOpen && isActive && (
           <div className={`absolute left-0 top-0 bottom-0 w-1 bg-${color}-500 ${glowClass} animate-pulse`} />
         )}
 
         <button
           onClick={() => props.setOpenAccordion(isOpen ? null : id)}
-          className={`w-full flex items-center justify-between py-4 px-6 hover:bg-white/[0.05] transition-all group ${!isOpen && isActive ? 'animate-in fade-in duration-700' : ''}`}
+          className={`w-full flex items-center justify-between py-3 px-3 hover:bg-white/[0.05] transition-all group ${!isOpen && isActive ? 'animate-in fade-in duration-700' : ''}`}
         >
-          <div className="flex items-center space-x-4">
-            <div className={`relative p-2.5 rounded-xl transition-all duration-300 ${
+          <div className="flex items-center space-x-2">
+            <div className={`relative p-2 rounded-lg transition-all duration-300 ${
               isOpen 
-                ? `bg-${color}-600 text-white ${shadowClass} scale-110` 
+                ? `bg-${color}-600 text-white ${shadowClass} scale-108` 
                 : isActive
                   ? `bg-${color}-500/20 text-${color}-400 ${glowClass}`
                   : 'bg-zinc-800 text-zinc-500 group-hover:text-zinc-300 group-hover:bg-zinc-700'
             }`}>
-              {icon}
-              {/* Enhanced Active Indicator Badge [NEW] */}
+              {React.cloneElement(icon as React.ReactElement, { size: 16 })}
               {!isOpen && isActive && (
                 <>
-                  <span className={`absolute -top-1 -right-1 w-3.5 h-3.5 bg-${color}-500 rounded-full border-2 border-zinc-900 z-10 ${glowClass}`} />
-                  <span className={`absolute -top-1 -right-1 w-3.5 h-3.5 bg-${color}-500 rounded-full animate-ping opacity-75`} />
+                  <span className={`absolute -top-0.5 -right-0.5 w-2.5 h-2.5 bg-${color}-500 rounded-full border border-zinc-900 z-10 ${glowClass}`} />
+                  <span className={`absolute -top-0.5 -right-0.5 w-2.5 h-2.5 bg-${color}-500 rounded-full animate-ping opacity-75`} />
                 </>
               )}
             </div>
-            <div className="flex flex-col items-start">
-              <span className={`text-[14px] font-black tracking-tight transition-all duration-300 ${
+            <div className="flex flex-col items-start min-w-0">
+              <span className={`text-[14px] font-black tracking-tighter transition-all duration-300 truncate w-full ${
                 isOpen 
                   ? 'text-white' 
                   : isActive 
@@ -128,22 +125,21 @@ export const ToolboxSidebar: React.FC<ToolboxSidebarProps> = (props) => {
                 {title}
               </span>
               {!isOpen && (
-                <div className="flex items-center space-x-1.5 mt-0.5">
-                  <span className={`text-[9px] font-black uppercase tracking-widest ${isActive ? `text-${color}-500/80` : 'text-zinc-600'}`}>
+                <div className="flex items-center space-x-1 mt-0">
+                  <span className={`text-[9px] font-black uppercase tracking-tighter ${isActive ? `text-${color}-500/80` : 'text-zinc-600'}`}>
                     {isActive ? '설정 활성화됨' : 'Configure Settings'}
                   </span>
-                  {isActive && <div className={`w-1 h-1 rounded-full bg-${color}-500 animate-pulse`} />}
                 </div>
               )}
             </div>
           </div>
-          <div className={`p-1 rounded-full transition-all duration-300 ${isOpen ? 'bg-white/10 rotate-90' : 'bg-transparent'}`}>
+          <div className={`p-0.5 rounded-full transition-all duration-300 ${isOpen ? 'bg-white/10 rotate-90' : 'bg-transparent'} shrink-0`}>
             <ChevronRight size={14} className={isOpen ? 'text-white' : 'text-zinc-700'} />
           </div>
         </button>
-        <div className={`overflow-hidden transition-all duration-500 ease-in-out ${isOpen ? 'max-h-[1200px] opacity-100' : 'max-h-0 opacity-0'}`}>
-          <div className="px-6 pb-4 pt-1 animate-in slide-in-from-top-4 duration-500">
-            <div className={`p-3 rounded-2xl bg-black/20 border border-white/5 backdrop-blur-sm shadow-xl`}>
+        <div className={`overflow-hidden transition-all duration-300 ease-in-out ${isOpen ? 'max-h-[1200px] opacity-100' : 'max-h-0 opacity-0'}`}>
+          <div className="px-2 pb-3 pt-0.5 animate-in slide-in-from-top-2 duration-300">
+            <div className={`p-2 rounded-xl bg-black/20 border border-white/5 backdrop-blur-sm shadow-xl`}>
               {children}
             </div>
           </div>
@@ -153,14 +149,14 @@ export const ToolboxSidebar: React.FC<ToolboxSidebarProps> = (props) => {
   };
 
   return (
-    <div className="w-[320px] h-full flex flex-col border-r border-white/5 bg-gradient-to-b from-zinc-900 to-black overflow-y-auto custom-scrollbar relative">
+    <div className="w-[230px] h-full flex flex-col border-r border-white/5 bg-gradient-to-b from-zinc-900 to-black overflow-y-auto custom-scrollbar relative">
       <div className="absolute inset-0 bg-blue-500/5 pointer-events-none" />
-      {renderAccordionItem('combine', '파일 병합 설정', <Files size={14} />, 
+      {renderAccordionItem('combine', '파일 병합 설정', <Files size={16} />, 
         <CombineSettings mode={props.mode} setMode={props.setMode} handleApplyMergeMode={props.handleApplyMergeMode} />,
         props.mode !== null
       )}
       
-      {renderAccordionItem('split', '페이지 분할 설정', <Scissors size={14} />, 
+      {renderAccordionItem('split', '페이지 분할 설정', <Scissors size={16} />, 
         <SplitSettings 
           splitMode={props.splitMode} 
           setSplitMode={props.setSplitMode} 
@@ -171,7 +167,7 @@ export const ToolboxSidebar: React.FC<ToolboxSidebarProps> = (props) => {
         props.splitMode !== 'none'
       )}
 
-      {renderAccordionItem('edit', '페이지 편집 도구', <Trash2 size={14} />, 
+      {renderAccordionItem('edit', '페이지 편집 도구', <Trash2 size={16} />, 
         <EditSettings 
           targetPages={props.targetPages}
           setTargetPages={props.setTargetPages}
@@ -182,21 +178,21 @@ export const ToolboxSidebar: React.FC<ToolboxSidebarProps> = (props) => {
           handleClearDeleted={props.handleClearDeleted}
           hasDeletedPages={props.hasDeletedPages}
           deleteAfterExtract={props.deleteAfterExtract}
-          setDeleteAfterExtract={props.handleToggleDeleteAfterExtract} // [MOD] 전용 핸들러로 교체
+          setDeleteAfterExtract={props.handleToggleDeleteAfterExtract}
         />,
-        props.hasDeletedPages // [MOD] 단순 선택(targetPages) 시에는 깜빡이지 않고, 실제 삭제된 페이지가 있을 때만 표시
+        props.hasDeletedPages
       )}
 
-      {renderAccordionItem('size', '문서 사이즈 설정', <Maximize size={14} />, 
+      {renderAccordionItem('size', '문서 사이즈 설정', <Maximize size={16} />, 
         <SizeSettings 
           targetWidth={props.targetWidth} setTargetWidth={props.setTargetWidth}
           targetHeight={props.targetHeight} setTargetHeight={props.setTargetHeight}
           isAutoScale={props.isAutoScale} setIsAutoScale={props.setIsAutoScale}
         />,
-        !!props.isSizeModified // [MOD] 실제 수정이 발생했을 때만 깜빡임
+        !!props.isSizeModified
       )}
 
-      {renderAccordionItem('margin', '문서 여백 설정', <Layout size={14} />, 
+      {renderAccordionItem('margin', '문서 여백 설정', <Layout size={16} />, 
         <MarginSettings 
           margins={props.margins} setMargins={props.setMargins}
           isMarginSync={props.isMarginSync} setIsMarginSync={props.setIsMarginSync}
@@ -206,37 +202,37 @@ export const ToolboxSidebar: React.FC<ToolboxSidebarProps> = (props) => {
           targetHeight={props.targetHeight}
           isAutoScale={props.isAutoScale}
         />,
-        !!props.isMarginModified // [MOD] 실제 수정이 발생했을 때만 깜빡임
+        !!props.isMarginModified
       )}
 
-      <div className="mt-auto p-6 space-y-3 bg-zinc-950/50 border-t border-white/5 backdrop-blur-md">
+      <div className="mt-auto p-3 space-y-2 bg-zinc-950/50 border-t border-white/5 backdrop-blur-md">
         <button
           onClick={props.onAddFile}
-          className="w-full flex items-center justify-center space-x-2 h-[48px] bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[13px] rounded-3xl border border-emerald-500/20 shadow-[0_8px_25px_rgba(16,185,129,0.3)] transition-all active:scale-95 mb-1"
+          className="w-full flex items-center justify-center space-x-2 h-[48px] bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[13px] rounded-2xl border border-emerald-500/20 shadow-[0_4px_15px_rgba(16,185,129,0.3)] transition-all active:scale-95 mb-0.5"
         >
-          <Plus size={18} />
+          <Plus size={16} />
           <span>파일 추가하기</span>
         </button>
 
         <button
           onClick={() => props.handleApplyToPreview()}
-          className="w-full flex items-center justify-center space-x-2 h-[48px] bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-black text-[13px] rounded-3xl border border-white/5 transition-all active:scale-95"
+          className="w-full flex items-center justify-center space-x-2 h-[48px] bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-black text-[13px] rounded-2xl border border-white/5 transition-all active:scale-95"
         >
-          <RefreshCw size={16} />
-          <span>수정사항 미리보기 반영</span>
+          <RefreshCw size={14} />
+          <span>수정사항 미리보기 적용</span>
         </button>
         
         <button
           onClick={() => props.handleFinalSave()}
-          className="w-full flex items-center justify-center space-x-2 h-[48px] bg-gradient-to-r from-blue-600 to-blue-500 hover:from-blue-500 hover:to-blue-400 text-white font-black text-[13px] rounded-3xl shadow-[0_8px_25px_rgba(37,99,235,0.3)] transition-all active:scale-95 group"
+          className="w-full flex items-center justify-center space-x-2 h-[48px] bg-gradient-to-r from-blue-600 to-blue-500 hover:from-blue-500 hover:to-blue-400 text-white font-black text-[13px] rounded-2xl shadow-[0_4px_15px_rgba(37,99,235,0.3)] transition-all active:scale-95 group"
         >
-          <Zap size={18} className="group-hover:animate-pulse" />
+          <Zap size={16} className="group-hover:animate-pulse" />
           <span>파일 저장 및 임포즈 전송</span>
         </button>
         
-        <div className="flex items-center justify-center space-x-2 text-[10px] font-black text-zinc-600 uppercase tracking-widest pt-2">
-          <Settings2 size={12} />
-          <span>Toolbox Engine v1.9.38</span>
+        <div className="flex items-center justify-center space-x-2 text-[9px] font-black text-zinc-600 uppercase tracking-widest pt-1">
+          <Settings2 size={10} />
+          <span>Toolbox v1.9.38</span>
         </div>
       </div>
     </div>

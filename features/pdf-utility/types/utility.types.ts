@@ -1,4 +1,4 @@
-export type ToolboxMergeMode = 'merge' | 'interleave' | 'reverse' | 'shuffle' | 'booklet' | 'standard';
+export type ToolboxMergeMode = 'merge' | 'interleave' | 'insert' | 'standard';
 
 export interface ToolboxFileItem {
   file: File;
@@ -21,6 +21,8 @@ export interface ToolboxVisualPageItem {
   thumbUrl?: string;
   fileName?: string;
   aspectRatio?: number;
+  width?: number;  // [NEW] 가로 크기 (mm)
+  height?: number; // [NEW] 세로 크기 (mm)
 }
 
 export interface PdfToolboxProps {

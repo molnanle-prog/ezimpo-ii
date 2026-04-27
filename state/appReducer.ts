@@ -78,6 +78,7 @@ export const FACTORY_INITIAL_JOB: JobSettings = {
   isContentScaleUserDefined: false,
   keepRatio: true,
   trimAspectRatioLocked: true,
+  autoShrinkEnabled: false,
   bleed: 3,
   cropMarkOffset: 3,
   gutterHorizontal: 0,

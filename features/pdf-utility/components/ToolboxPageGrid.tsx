@@ -9,13 +9,15 @@ interface ToolboxPageGridProps {
   onToggleSelect: (index: number, multi: { shift: boolean, ctrl: boolean }) => void;
   onRotate: (index: number) => void;
   onDelete: (index: number) => void;
+  onReorder: (fromIndex: number, toIndex: number) => void;
+  onContextMenu: (index: number, e: React.MouseEvent) => void;
   aspectRatio: number;
   onUploadClick: () => void;
   gridColumns: number;
 }
 
 export const ToolboxPageGrid: React.FC<ToolboxPageGridProps> = ({
-  pages, selectedIndices, onToggleSelect, onRotate, onDelete, aspectRatio, onUploadClick, gridColumns
+  pages, selectedIndices, onToggleSelect, onRotate, onDelete, onReorder, onContextMenu, aspectRatio, onUploadClick, gridColumns
 }) => {
   if (pages.length === 0) {
     return (
@@ -62,6 +64,8 @@ export const ToolboxPageGrid: React.FC<ToolboxPageGridProps> = ({
             onToggleSelect={onToggleSelect}
             onRotate={onRotate}
             onDelete={onDelete}
+            onReorder={onReorder}
+            onContextMenu={onContextMenu}
             aspectRatio={page.aspectRatio || aspectRatio}
           />
         ))}

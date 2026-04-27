@@ -101,7 +101,7 @@ export const ToolboxHeader: React.FC<ToolboxHeaderProps> = ({
             className={`flex items-center space-x-2 px-4 h-10 rounded-xl text-[12px] font-black transition-all ${
               hasUndo 
                 ? 'bg-zinc-800 text-amber-500 hover:bg-amber-500/10 hover:text-amber-400 shadow-lg active:scale-95' 
-                : 'text-zinc-700 cursor-not-allowed opacity-30'
+                : 'text-zinc-500 cursor-not-allowed opacity-50'
             }`}
             title="되돌리기 (Ctrl+Z)"
           >

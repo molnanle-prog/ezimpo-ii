@@ -1,5 +1,5 @@
 import React from 'react';
-import { Files, RefreshCw, Shuffle, Layout } from 'lucide-react';
+import { Files, RefreshCw, Shuffle, Layout, Plus } from 'lucide-react';
 import { ToolboxMergeMode } from '../types/utility.types';
 
 interface CombineSettingsProps {
@@ -11,12 +11,11 @@ interface CombineSettingsProps {
 export const CombineSettings: React.FC<CombineSettingsProps> = ({
   mode, setMode, handleApplyMergeMode
 }) => {
-  const modes = [
-    { id: 'standard', label: '순차 병합', icon: <Files size={14} />, desc: '파일 순서대로 정직하게 합칩니다.' },
-    { id: 'interleave', label: '교차 병합', icon: <Layout size={14} />, desc: '앞면과 뒷면 파일을 한 장씩 번갈아 합칩니다.' },
-    { id: 'booklet', label: '중철 병합', icon: <RefreshCw size={14} />, desc: '책자 형태에 맞게 페이지를 재배치합니다.' },
-    { id: 'shuffle', label: '셔플 병합', icon: <Shuffle size={14} />, desc: '불규칙한 페이지를 특정 규칙으로 섞습니다.' },
-  ] as const;
+    const modes = [
+      { id: 'standard', label: '순차 병합', icon: <Files size={14} />, desc: '파일 순서대로 정직하게 합칩니다.' },
+      { id: 'interleave', label: '교차 병합', icon: <Layout size={14} />, desc: '앞면과 뒷면 파일을 한 장씩 번갈아 합칩니다.' },
+      { id: 'insert', label: '삽입 병합', icon: <Plus size={14} />, desc: '선택한 페이지 뒤로 다른 파일들을 끼워 넣습니다.' },
+    ] as const;
 
   return (
     <div className="space-y-3">
@@ -25,7 +24,7 @@ export const CombineSettings: React.FC<CombineSettingsProps> = ({
           <button
             key={m.id}
             onClick={() => handleApplyMergeMode(m.id as ToolboxMergeMode)}
-            className={`group flex flex-col p-3 rounded-2xl border-2 transition-all duration-300 text-left relative overflow-hidden ${
+            className={`group flex flex-col py-2 px-3 rounded-2xl border-2 transition-all duration-300 text-left relative overflow-hidden ${
               mode === m.id 
                 ? 'bg-blue-600/10 border-blue-500 shadow-[0_8px_25px_rgba(37,99,235,0.2)] scale-[1.02]' 
                 : 'bg-zinc-950/40 border-zinc-800/80 hover:border-zinc-600 hover:bg-zinc-800/40'
@@ -34,7 +33,7 @@ export const CombineSettings: React.FC<CombineSettingsProps> = ({
             {mode === m.id && (
               <div className="absolute top-0 right-0 w-16 h-16 bg-blue-500/10 blur-2xl rounded-full -mr-8 -mt-8 animate-pulse" />
             )}
-            <div className="flex items-center space-x-3 mb-1 relative z-10">
+            <div className="flex items-center space-x-3 mb-0.5 relative z-10">
               <div className={`p-1.5 rounded-lg transition-all duration-300 ${
                 mode === m.id ? 'bg-blue-500 text-white shadow-lg shadow-blue-500/40' : 'bg-zinc-800 text-zinc-500 group-hover:text-zinc-300'
               }`}>

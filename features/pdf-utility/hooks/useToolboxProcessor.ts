@@ -65,7 +65,7 @@ export const useToolboxProcessor = (onClose: () => void, onFileLoad: (file: File
           rotation: p.rotation || 0,
           type: p.type,
           split: p.split || 'none',
-          centerBleed: p.centerBleed || 0
+          bleed: p.centerBleed || 0 // [FIX] 엔진은 bleed 속성명을 기대함
         };
       });
 
@@ -92,7 +92,9 @@ export const useToolboxProcessor = (onClose: () => void, onFileLoad: (file: File
       setProgress(10);
 
       const result = await electronAPI.mergePdfsNative({
-        sequence: processSequence, targetPath, openFolder: false,
+        sequence: processSequence, 
+        targetPath, 
+        openFolder: !shouldLoad, // [MOD] 파일 저장 시에만 폴더 열기 활성화
         centerBleed, targetWidth, targetHeight, isAutoScale, 
         isFixedSize, isMirrorMargin,
         marginTop: margins.top, marginBottom: margins.bottom, 
@@ -156,6 +158,24 @@ export const useToolboxProcessor = (onClose: () => void, onFileLoad: (file: File
     }
   };
 
+  const handleNativeMerge = async (activePages: ToolboxVisualPageItem[], options: any, actionName: string, openFolder = false) => {
+    return await executeMerge(
+      [], // files not needed if nextPagesSource is provided
+      [], 
+      false, // shouldLoad: false for direct saving
+      options.targetWidth,
+      options.targetHeight,
+      options.isAutoScale,
+      options.margins,
+      options.isFixedSize,
+      options.isMirrorMargin,
+      0, // centerBleed
+      activePages,
+      actionName,
+      true // skipImpose: true
+    );
+  };
+
   return {
     isProcessing,
     statusMessage,
@@ -163,6 +183,7 @@ export const useToolboxProcessor = (onClose: () => void, onFileLoad: (file: File
     setIsProcessing,
     setStatusMessage,
     setProgress,
-    executeMerge
+    executeMerge,
+    handleNativeMerge
   };
 };
