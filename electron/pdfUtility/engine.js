@@ -33,12 +33,28 @@ async function processPdfSequence(sequence, options, onProgress) {
     for (const p of uniquePaths) {
         if (onProgress) onProgress(0, sequence.length); // 준비 단계 표시
         const data = await fs.promises.readFile(p);
-        const srcPdf = await PDFDocument.load(data, { ignoreEncryption: true });
-        srcPdfCache[p] = srcPdf;
-        
-        // 해당 문서의 모든 페이지를 통째로 한 번에 임베드하여 내부 자원 공유
-        const allPages = srcPdf.getPages();
-        embeddedPagesCache[p] = await mergedPdf.embedPages(allPages);
+        const ext = p.split('.').pop().toLowerCase();
+
+        if (ext === 'pdf') {
+            const srcPdf = await PDFDocument.load(data, { ignoreEncryption: true });
+            srcPdfCache[p] = srcPdf;
+            
+            // 해당 문서의 모든 페이지를 통째로 한 번에 임베드하여 내부 자원 공유
+            const allPages = srcPdf.getPages();
+            embeddedPagesCache[p] = await mergedPdf.embedPages(allPages);
+        } else if (['jpg', 'jpeg', 'png'].includes(ext)) {
+            // 이미지 파일 처리
+            let img;
+            if (ext === 'png') img = await mergedPdf.embedPng(data);
+            else img = await mergedPdf.embedJpg(data);
+            
+            embeddedPagesCache[p] = [{ 
+                isImage: true, 
+                img, 
+                width: img.width, 
+                height: img.height 
+            }];
+        }
     }
 
     for (let i = 0; i < sequence.length; i++) {
@@ -52,15 +68,22 @@ async function processPdfSequence(sequence, options, onProgress) {
             continue;
         }
 
-        const srcPdf = srcPdfCache[item.path];
-        const srcPage = srcPdf.getPage(item.pageIndex);
-        
-        // [FIX] 개별 임베드(await mergedPdf.embedPages([srcPage])) 제거
-        // 미리 일괄 임베드하여 리소스가 공유된 객체를 가져다 씀
         const emb = embeddedPagesCache[item.path][item.pageIndex];
         
-        const { width: sW, height: sH } = srcPage.getSize();
-        const rotation = srcPage.getRotation().angle;
+        let sW, sH, rotation;
+        if (emb.isImage) {
+            sW = emb.width;
+            sH = emb.height;
+            rotation = 0;
+        } else {
+            const srcPdf = srcPdfCache[item.path];
+            const srcPage = srcPdf.getPage(item.pageIndex);
+            const size = srcPage.getSize();
+            sW = size.width;
+            sH = size.height;
+            rotation = srcPage.getRotation().angle;
+        }
+
         const totalRot = (rotation + (item.rotation || 0)) % 360;
 
         const visualSW = (totalRot === 90 || totalRot === 270) ? sH : sW;
@@ -131,11 +154,17 @@ async function processPdfSequence(sequence, options, onProgress) {
         else if (totalRot === 180) { dx += (sW * scaleX); dy += (sH * scaleY); }
         else if (totalRot === 270) dy += (sW * scaleY);
 
-        newPage.drawPage(emb, { 
+        const drawOptions = { 
             x: dx, y: dy, 
             width: sW * scaleX, height: sH * scaleY, 
             rotate: degrees(totalRot) 
-        });
+        };
+
+        if (emb.isImage) {
+            newPage.drawImage(emb.img, drawOptions);
+        } else {
+            newPage.drawPage(emb, drawOptions);
+        }
     }
 
     return await mergedPdf.save();

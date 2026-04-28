@@ -144,7 +144,7 @@ export const FACTORY_INITIAL_JOB: JobSettings = {
     position: 'bottom-center',
     color: 'black',
     bold: false,
-    offsetX: 10,
+    offsetX: 0,
     offsetY: 10,
     format: '{page}',
     excludePages: ''

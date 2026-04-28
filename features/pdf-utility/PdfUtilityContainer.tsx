@@ -11,9 +11,10 @@ import { PdfToolboxProps, ToolboxMergeMode, ToolboxVisualPageItem, ToolboxFileIt
 import { PDFDocument } from 'pdf-lib';
 import { initPdfEngine } from '../../App';
 import { formatRangeDisplay, parseRange } from './utils/range.utils';
-import { Loader2, Download } from 'lucide-react';
+import { Loader2, Download, Plus } from 'lucide-react';
 import { ToolboxContextMenu } from './components/ToolboxContextMenu';
 import { ToolboxPropertiesModal } from './components/ToolboxPropertiesModal';
+import { ToolboxFileManagementModal } from './components/ToolboxFileManagementModal';
 
 export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFileLoad, initialTab }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -39,6 +40,32 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
   // [NEW] Context Menu & Properties Modal States
   const [contextMenu, setContextMenu] = useState<{ x: number, y: number, index: number } | null>(null);
   const [propertiesPage, setPropertiesPage] = useState<ToolboxVisualPageItem | null>(null);
+  
+  // [NEW] File Manager Modal State
+  const [isFileManagerOpen, setIsFileManagerOpen] = useState(false);
+  
+  // --- Core Utility States ---
+  const [mode, setMode] = useState<ToolboxMergeMode | null>(null);
+  const [splitMode, setSplitMode] = useState<'horizontal' | 'vertical' | 'saddle' | 'none'>('none');
+  const [centerBleed, setCenterBleed] = useState(0);
+  const [targetWidth, setTargetWidth] = useState(0);
+  const [targetHeight, setTargetHeight] = useState(0);
+  const [isAutoScale, setIsAutoScale] = useState(true);
+  const [margins, setMargins] = useState({ top: 0, bottom: 0, left: 0, right: 0 });
+  const [isMarginSync, setIsMarginSync] = useState(true);
+  const [isMirrorMargin, setIsMirrorMargin] = useState(false);
+  const [isFixedSize, setIsFixedSize] = useState(false);
+  const [isSizeModified, setIsSizeModified] = useState(false);
+  const [isMarginModified, setIsMarginModified] = useState(false);
+  const [firstActionName, setFirstActionName] = useState('');
+  const [targetPages, setTargetPages] = useState('');
+  const [deleteAfterExtract, setDeleteAfterExtract] = useState(false);
+  const [extractedPages, setExtractedPages] = useState<ToolboxVisualPageItem[]>([]);
+  const [insertCount, setInsertCount] = useState(1);
+  const [gridColumns, setGridColumns] = useState(8);
+  const [hasManualChanges, setHasManualChanges] = useState(false);
+  const [customFileName, setCustomFileName] = useState('');
+  const isInternalChange = useRef(false);
 
   const handleAccordionChange = (id: string | null) => {
     setOpenAccordion(id);
@@ -61,6 +88,85 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
     setHasManualChanges(true);
   }, [pushHistory, setVisualPages]);
 
+  const handleFileReorder = useCallback((sourceIdx: number, destIdx: number) => {
+    pushHistory();
+    setFiles(prev => {
+      const origFiles = prev.filter(f => !f.id.startsWith('PREVIEW_'));
+      const previewFiles = prev.filter(f => f.id.startsWith('PREVIEW_'));
+      
+      const [removed] = origFiles.splice(sourceIdx, 1);
+      origFiles.splice(destIdx, 0, removed);
+      
+      const newFiles = [...origFiles, ...previewFiles];
+      
+      // Update visualPages based on new original file order
+      setVisualPages(prevPages => {
+        const fileGroups: Record<string, ToolboxVisualPageItem[]> = {};
+        prevPages.forEach(p => {
+          const groupId = p.sourceFileId || p.fileId || '';
+          if (!fileGroups[groupId]) fileGroups[groupId] = [];
+          fileGroups[groupId].push(p);
+        });
+        
+        const nextPages: ToolboxVisualPageItem[] = [];
+        origFiles.forEach(f => {
+          if (fileGroups[f.id]) {
+            nextPages.push(...fileGroups[f.id]);
+          }
+        });
+        // Add any pages that belong to files that somehow aren't in origFiles
+        prevPages.forEach(p => {
+            const groupId = p.sourceFileId || p.fileId || '';
+            if (!origFiles.find(f => f.id === groupId) && !nextPages.includes(p)) {
+                nextPages.push(p);
+            }
+        });
+
+        return nextPages;
+      });
+      
+      return newFiles;
+    });
+    setHasManualChanges(true);
+  }, [pushHistory, setFiles, setVisualPages]);
+
+  const handleQuickInsert = useCallback(() => {
+    if (mode !== 'insert' || files.length < 2) return;
+    
+    const baseFileId = files[0].id;
+    const sourcePages = visualPages.filter(p => p.fileId !== baseFileId && selectedIndices.has(visualPages.indexOf(p)));
+    
+    if (sourcePages.length === 0) {
+      alert("오른쪽 영역에서 삽입할 페이지를 선택해 주세요.");
+      return;
+    }
+
+    const basePages = visualPages.filter(p => p.fileId === baseFileId);
+    const lastSelectedBaseIdx = Array.from(selectedIndices)
+      .filter(idx => visualPages[idx]?.fileId === baseFileId)
+      .sort((a, b) => b - a)[0];
+    
+    const targetIdx = lastSelectedBaseIdx !== undefined 
+      ? visualPages.indexOf(visualPages[lastSelectedBaseIdx]) 
+      : visualPages.findLastIndex(p => p.fileId === baseFileId);
+
+    pushHistory();
+    setVisualPages(prev => {
+      const next = [...prev];
+      // Remove source pages from their current positions
+      const idsToRemove = new Set(sourcePages.map(p => p.id));
+      const filtered = next.filter(p => !idsToRemove.has(p.id));
+      
+      // Find new target index in the filtered array
+      const insertionPoint = filtered.findIndex(p => p.id === prev[targetIdx]?.id);
+      filtered.splice(insertionPoint + 1, 0, ...sourcePages);
+      
+      return filtered;
+    });
+    setHasManualChanges(true);
+    setSelectedIndices(new Set());
+  }, [mode, files, visualPages, selectedIndices, pushHistory, setVisualPages]);
+
   const handleContextMenu = (index: number, e: React.MouseEvent) => {
     setContextMenu({ x: e.clientX, y: e.clientY, index });
   };
@@ -68,51 +174,26 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
   const handleDirectExport = async () => {
     if (!hasUndo || visualPages.length === 0) return;
     
-    let actionName = '파일전환';
-    if (visualPages.length === files[0]?.pageCount) {
-      const hasRotations = visualPages.some(p => p.rotation !== 0);
-      const deletedCount = visualPages.filter(p => p.isDeleted).length;
-      if (deletedCount > 0) actionName = '페이지삭제';
-      else if (hasRotations) actionName = '페이지회전';
-    } else {
-      actionName = '페이지편집';
-    }
+    let actionName = '편집';
+    if (mode !== null) actionName = '병합';
+    else if (splitMode !== 'none') actionName = '분할';
+    else if (visualPages.length !== files[0]?.pageCount) actionName = '편집';
+    else if (visualPages.some(p => p.rotation !== 0)) actionName = '회전';
+    else if (visualPages.some(p => p.isDeleted)) actionName = '삭제';
+    else if (targetWidth > 0 || targetHeight > 0) actionName = '변환';
 
     await processor.handleNativeMerge(
+      files,
       visualPages.filter(p => !p.isDeleted),
       {
         targetWidth, targetHeight, isAutoScale, isFixedSize,
         margins, isMirrorMargin,
         isMarginSync
       },
-      actionName,
+      customFileName || actionName, // [MOD] 커스텀 파일명이 있으면 우선 사용
       true // openFolder: true
     );
   };
-  const [mode, setMode] = useState<ToolboxMergeMode | null>(null);
-  const [splitMode, setSplitMode] = useState<'horizontal' | 'vertical' | 'saddle' | 'none'>('none');
-  const [centerBleed, setCenterBleed] = useState(0);
-  const [targetWidth, setTargetWidth] = useState(0);
-  const [targetHeight, setTargetHeight] = useState(0);
-  const [isAutoScale, setIsAutoScale] = useState(true);
-  const [margins, setMargins] = useState({ top: 0, bottom: 0, left: 0, right: 0 });
-  const [isMarginSync, setIsMarginSync] = useState(true);
-  const [isMirrorMargin, setIsMirrorMargin] = useState(false);
-  const [isFixedSize, setIsFixedSize] = useState(false);
-  
-  // [NEW] 설정 변경 여부 추적 (깜빡임 애니메이션 제어용)
-  const [isSizeModified, setIsSizeModified] = useState(false);
-  const [isMarginModified, setIsMarginModified] = useState(false);
-  const [firstActionName, setFirstActionName] = useState(''); // [NEW] 세션 내 첫 번째 작업명 저장용
-  
-  const [targetPages, setTargetPages] = useState('');
-  const [deleteAfterExtract, setDeleteAfterExtract] = useState(false);
-  const [extractedPages, setExtractedPages] = useState<ToolboxVisualPageItem[]>([]);
-  const isInternalChange = useRef(false);
-
-  const [insertCount, setInsertCount] = useState(1);
-  const [gridColumns, setGridColumns] = useState(8);
-  const [hasManualChanges, setHasManualChanges] = useState(false); // [NEW] 실제 편집 여부 추적
 
   // [SMART SYNC] Selection -> Unified Range Text
   useEffect(() => {
@@ -238,18 +319,20 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
     if (newMode === 'interleave') {
       // [LOGIC] 파일별로 그룹화하여 1장씩 교차 배치
       const fileGroups: Record<string, ToolboxVisualPageItem[]> = {};
-      files.forEach(f => {
+      const origFiles = files.filter(f => !f.id.startsWith('PREVIEW_'));
+      origFiles.forEach(f => {
         if (f.id) fileGroups[f.id] = [];
       });
       visualPages.forEach(p => {
-        if (p.fileId && fileGroups[p.fileId]) fileGroups[p.fileId].push(p);
+        const groupId = p.sourceFileId || p.fileId;
+        if (groupId && fileGroups[groupId]) fileGroups[groupId].push(p);
       });
 
       const maxPages = Math.max(...Object.values(fileGroups).map(g => g.length), 0);
       const interleaved: ToolboxVisualPageItem[] = [];
       
       for (let i = 0; i < maxPages; i++) {
-        files.forEach(f => {
+        origFiles.forEach(f => {
           if (f.id && fileGroups[f.id] && fileGroups[f.id][i]) interleaved.push(fileGroups[f.id][i]);
         });
       }
@@ -286,8 +369,9 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
     } else {
       // Standard: 파일 순서대로 정렬 (원래 상태로 복구 개념)
       const standard: ToolboxVisualPageItem[] = [];
-      files.forEach(f => {
-        const filePages = visualPages.filter(p => p.fileId === f.id)
+      const origFiles = files.filter(f => !f.id.startsWith('PREVIEW_'));
+      origFiles.forEach(f => {
+        const filePages = visualPages.filter(p => (p.sourceFileId || p.fileId) === f.id)
           .sort((a, b) => (a.originalPageIndex ?? 0) - (b.originalPageIndex ?? 0));
         standard.push(...filePages);
       });
@@ -336,9 +420,10 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
     setVisualPages(nextPages);
     setSelectedIndices(new Set());
     
-    if (batchMode === 'delete' || (batchMode === 'extract' && deleteAfterExtract)) {
-      await handleApplyToPreview(nextPages);
-    }
+    // [MOD] 페이지 삭제 시 무거운 엔진 호출 제거 (UI 그리드에서 즉시 반영됨)
+    // if (batchMode === 'delete' || (batchMode === 'extract' && deleteAfterExtract)) {
+    //   await handleApplyToPreview(nextPages);
+    // }
   };
 
   const handleToggleDeleteAfterExtract = (val: boolean) => {
@@ -349,7 +434,6 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
       const extractedIds = new Set(extractedPages.map(p => p.id));
       const nextPages = visualPages.filter(p => !extractedIds.has(p.id));
       setVisualPages(nextPages);
-      handleApplyToPreview(nextPages);
     }
   };
 
@@ -359,16 +443,15 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
     const nextPages = visualPages.filter(p => !p.isDeleted);
     setVisualPages(nextPages);
     setSelectedIndices(new Set());
-    await handleApplyToPreview(nextPages);
   };
 
   const getActionName = (sourcePages?: ToolboxVisualPageItem[]) => {
-    if (sourcePages) return "페이지추출";
-    if (splitMode !== 'none') return "페이지분할";
-    if (mode !== null) return "파일병합";
-    if (targetWidth > 0 || targetHeight > 0 || Object.values(margins).some(v => v > 0)) return "크기변환";
-    if (visualPages.some(p => p.isDeleted)) return "페이지삭제";
-    return "문서편집";
+    if (sourcePages) return "추출";
+    if (splitMode !== 'none') return "분할";
+    if (mode !== null) return "병합";
+    if (targetWidth > 0 || targetHeight > 0 || Object.values(margins).some(v => v > 0)) return "변환";
+    if (visualPages.some(p => p.isDeleted)) return "삭제";
+    return "편집";
   };
 
   const handleSaveExtracted = async () => {
@@ -411,17 +494,14 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
     });
     setVisualPages(nextPages);
     setSelectedIndices(new Set());
-    
-    // [MOD] 빈 페이지 삽입 후 미리보기 자동 갱신
-    await handleApplyToPreview(nextPages); // [FIX] 최신 상태 직접 전달
   };
 
   const handleApplyToPreview = async (overridePages?: ToolboxVisualPageItem[]) => {
     pushHistory();
     setHasManualChanges(true);
-    const currentPages = overridePages || visualPages; // [NEW] 최신 상태 우선 사용
+    const currentPages = overridePages || visualPages; 
     const currentAction = getActionName(currentPages);
-    if (!firstActionName) setFirstActionName(currentAction); // [NEW] 첫 번째 작업명 고정
+    if (!firstActionName) setFirstActionName(currentAction); 
 
     const result = await processor.executeMerge(files, currentPages, true, targetWidth, targetHeight, isAutoScale, margins, isFixedSize, isMirrorMargin, centerBleed);
     if (result && typeof result === 'object' && result.file) {
@@ -431,105 +511,117 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
         const buffer = await resultFile.arrayBuffer();
         const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
         
-        // [v1.9.40] 구조적 변경(분할 등) 대응: 페이지 개수가 다르면 visualPages 재생성
         const activePages = currentPages.filter(p => !p.isDeleted);
         const countChanged = pdf.numPages !== activePages.length;
 
         if (countChanged) {
-           // 페이지 개수가 달라진 경우 (분할 등), 결과 PDF를 임시 소스로 사용하여 그리드 재구성
            const fileId = `PREVIEW_${Date.now()}`;
            const newFiles = [...files, { 
              file: resultFile, 
              id: fileId, 
-             path: result.path, // [NEW] 경로 직접 저장
+             path: result.path,
              pageCount: pdf.numPages, 
              rotation: 0 
            }];
            setFiles(newFiles);
 
-           const newPages: ToolboxVisualPageItem[] = [];
-           for (let i = 0; i < pdf.numPages; i++) {
+           const renderPromises = Array.from({ length: pdf.numPages }).map(async (_, i) => {
              const page = await pdf.getPage(i + 1);
-             const viewport = page.getViewport({ scale: 0.4 });
+             const viewport = page.getViewport({ scale: 0.2 }); // [OPTIMIZED] 0.3 -> 0.2
              const canvas = document.createElement('canvas');
              const context = canvas.getContext('2d');
-             if (context) {
-                canvas.height = viewport.height;
-                canvas.width = viewport.width;
-                await page.render({ canvasContext: context, viewport }).promise;
-                
-                newPages.push({
-                  id: `${fileId}-${i}`,
-                  type: 'page',
-                  fileId: fileId,
-                  // [MOD] 원본 인덱스를 새로 생성하지 않고 기존 정보에서 가져와 유지
-                  originalPageIndex: i,
-                  displayPageIndex: activePages[i]?.displayPageIndex ?? activePages[i]?.originalPageIndex,
-                  rotation: 0,
-                  isDeleted: false,
-                  thumbUrl: canvas.toDataURL('image/webp', 0.6),
-                  aspectRatio: viewport.width / viewport.height,
-                  fileName: resultFile.name
-                });
-             }
-             // [MOD] 미리보기 렌더링 진행률 적용
-             processor.setProgress(Math.round(((i + 1) / pdf.numPages) * 100));
+             if (!context) return null;
+             canvas.height = viewport.height;
+             canvas.width = viewport.width;
+             await page.render({ canvasContext: context, viewport }).promise;
+             
+             return {
+               id: `${fileId}-${i}`,
+               type: 'page' as const,
+               fileId: fileId,
+               sourceFileId: activePages[i]?.sourceFileId || activePages[i]?.fileId,
+               originalPageIndex: i,
+               displayPageIndex: activePages[i]?.displayPageIndex ?? activePages[i]?.originalPageIndex,
+               rotation: 0,
+               isDeleted: false,
+               thumbUrl: canvas.toDataURL('image/webp', 0.3), // [OPTIMIZED] 0.4 -> 0.3
+               aspectRatio: viewport.width / viewport.height,
+               fileName: resultFile.name
+             };
+           });
+
+           // CHUNKED PARALLEL RENDER
+           const CHUNK_SIZE = 12;
+           const newPagesResults: any[] = [];
+           for (let i = 0; i < renderPromises.length; i += CHUNK_SIZE) {
+             const chunk = await Promise.all(renderPromises.slice(i, i + CHUNK_SIZE));
+             newPagesResults.push(...chunk);
+             processor.setProgress(Math.round(((i + chunk.length) / pdf.numPages) * 100));
            }
+
+           const newPages = newPagesResults.filter((p): p is ToolboxVisualPageItem => p !== null);
            setVisualPages(newPages);
+           processor.setProgress(100);
         } else {
-          // 페이지 개수가 같은 경우 (사이즈/여백 변경), 기존 구조 유지하며 썸네일만 교체
+          // 페이지 개수가 같은 경우 (사이즈/여백 변경)
           const fileId = `PREVIEW_${Date.now()}`;
           const newFiles = [...files, { 
             file: resultFile, 
             id: fileId, 
-            path: result.path, // [NEW] 경로 직접 저장
+            path: result.path,
             pageCount: pdf.numPages, 
             rotation: 0 
           }];
           setFiles(newFiles);
 
-          const updatedPages = [...currentPages];
-          let resultIdx = 0;
-          for (let i = 0; i < updatedPages.length; i++) {
-            if (updatedPages[i].isDeleted) continue;
-            
+          const activeOriginalPages = currentPages.filter(p => !p.isDeleted);
+          
+          const renderPromises = activeOriginalPages.map(async (origPage, resultIdx) => {
             const page = await pdf.getPage(resultIdx + 1);
-            const viewport = page.getViewport({ scale: 0.4 });
+            const viewport = page.getViewport({ scale: 0.2 }); // [OPTIMIZED] 0.3 -> 0.2
             const canvas = document.createElement('canvas');
             const context = canvas.getContext('2d');
-            if (context) {
-              canvas.height = viewport.height;
-              canvas.width = viewport.width;
-              await page.render({ canvasContext: context, viewport }).promise;
-              
-              updatedPages[i] = {
-                ...updatedPages[i],
-                fileId: fileId,
-                // [MOD] 엔진용 인덱스는 새 파일의 순서(resultIdx)에 맞게 갱신
-                originalPageIndex: resultIdx, 
-                // [MOD] displayPageIndex는 기존 구조 유지(...updatedPages[i]에 포함됨)
-                thumbUrl: canvas.toDataURL('image/webp', 0.8),
-                aspectRatio: viewport.width / viewport.height,
-                // [NEW] 사이즈 정보도 업데이트하여 UI에 적용
-                fileName: `${Math.round(viewport.width * 25.4 / (72 * 0.4))}x${Math.round(viewport.height * 25.4 / (72 * 0.4))} mm`
-              };
-            }
-            resultIdx++;
+            if (!context) return null;
+
+            canvas.height = viewport.height;
+            canvas.width = viewport.width;
+            await page.render({ canvasContext: context, viewport }).promise;
             
-            // [MOD] 미리보기 렌더링 진행률 적용
-            const totalActive = updatedPages.filter(p => !p.isDeleted).length;
-            processor.setProgress(Math.round((resultIdx / totalActive) * 100));
+            return {
+              ...origPage,
+              fileId: fileId,
+              originalPageIndex: resultIdx, 
+              thumbUrl: canvas.toDataURL('image/webp', 0.3), // [OPTIMIZED] 0.4 -> 0.3
+              aspectRatio: viewport.width / viewport.height,
+              fileName: `${Math.round(viewport.width * 25.4 / (72 * 0.2))}x${Math.round(viewport.height * 25.4 / (72 * 0.2))} mm`
+            };
+          });
+
+          // CHUNKED PARALLEL RENDER
+          const CHUNK_SIZE = 12;
+          const renderedPagesResults: any[] = [];
+          for (let i = 0; i < renderPromises.length; i += CHUNK_SIZE) {
+            const chunk = await Promise.all(renderPromises.slice(i, i + CHUNK_SIZE));
+            renderedPagesResults.push(...chunk);
+            processor.setProgress(Math.round(((i + chunk.length) / renderPromises.length) * 100));
           }
+
+          let resIdx = 0;
+          const updatedPages = currentPages.map(p => {
+            if (p.isDeleted) return p;
+            return renderedPagesResults[resIdx++] || p;
+          });
+
           setVisualPages(updatedPages);
+          processor.setProgress(100);
         }
         
         // [MOD] setExtractedPages([]) 제거: 미리보기 적용이 추출창을 닫지 않도록 함
-        // [MOD] 적용이 완료된 설정값들은 초기화하여 중복 적용 방지
+        // [MOD] 적용이 완료된 설정값들 중 사이즈와 여백만 초기화하여 중복 적용 방지
+        // 병합/분할 모드는 선택 상태를 유지하여 파일명에 반영되도록 함
         setTargetWidth(0);
         setTargetHeight(0);
         setMargins({ top: 0, bottom: 0, left: 0, right: 0 });
-        setSplitMode('none');
-        setMode(null);
         setIsSizeModified(false);   // [NEW] 적용 완료 후 초기화
         setIsMarginModified(false); // [NEW] 적용 완료 후 초기화
 
@@ -547,16 +639,46 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
   };
 
   const handleFinalSave = async () => {
-    // [MOD] 첫 번째 작업명을 우선 사용하고, 없으면 현재 작업명 사용
-    const finalAction = firstActionName || getActionName();
+    // [MOD] 커스텀 파일명이 있으면 우선 사용, 없으면 자동 생성된 작업명 사용
+    const finalAction = customFileName || firstActionName || getActionName();
     await processor.executeMerge(files, visualPages, false, targetWidth, targetHeight, isAutoScale, margins, isFixedSize, isMirrorMargin, centerBleed, undefined, finalAction);
   };
 
   const handleRemoveFile = (fileId: string) => {
     pushHistory();
-    setFiles(prev => prev.filter(f => f.id !== fileId));
-    setVisualPages(prev => prev.filter(p => p.fileId !== fileId));
-    setSelectedIndices(new Set());
+    const nextFiles = files.filter(f => f.id !== fileId);
+    const originalFiles = nextFiles.filter(f => !f.id.startsWith('PREVIEW_'));
+    
+    if (originalFiles.length === 0) {
+      // 모든 원본 파일이 삭제된 경우 전체 초기화
+      setFiles([]);
+      setVisualPages([]);
+      setSelectedIndices(new Set());
+      setMode(null);
+      setSplitMode('none');
+      setHasManualChanges(false);
+      setCustomFileName('');
+      setExtractedPages([]);
+    } else {
+      setFiles(nextFiles);
+      // 미리보기 상태여도 원본 파일이 삭제되면 해당 파일의 페이지들을 작업 영역에서 제거
+      // 만약 PREVIEW 상태라면 원본 페이지들로 복구하여 정합성 유지
+      setVisualPages(prev => {
+        const isPreviewActive = prev.some(p => p.fileId?.startsWith('PREVIEW_'));
+        if (isPreviewActive) {
+          // 미리보기 중이면 원본 페이지들로 복구 (삭제된 파일 제외)
+          const restored: ToolboxVisualPageItem[] = [];
+          originalFiles.forEach(f => {
+            const filePages = prev.filter(p => (p.sourceFileId || p.fileId) === f.id)
+              .sort((a, b) => (a.originalPageIndex ?? 0) - (b.originalPageIndex ?? 0));
+            restored.push(...filePages);
+          });
+          return restored;
+        }
+        return prev.filter(p => p.fileId !== fileId);
+      });
+      setSelectedIndices(new Set());
+    }
   };
 
   // --- File & Thumbnail Logic ---
@@ -568,23 +690,42 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
     }
     if (!engineReady) return;
     try {
-      const buffer = await file.arrayBuffer();
-      const loadingTask = pdfjsLib.getDocument({ data: buffer });
-      const pdf = await loadingTask.promise;
-      for (let i = 0; i < pageCount; i++) {
-        const page = await pdf.getPage(i + 1);
-        const viewport = page.getViewport({ scale: 0.4 });
+      const isPdf = file.name.toLowerCase().endsWith('.pdf');
+      if (isPdf) {
+        const buffer = await file.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+        for (let i = 0; i < pageCount; i++) {
+          const page = await pdf.getPage(i + 1);
+          const viewport = page.getViewport({ scale: 0.4 });
+          const canvas = document.createElement('canvas');
+          const context = canvas.getContext('2d');
+          if (!context) continue;
+          canvas.height = viewport.height;
+          canvas.width = viewport.width;
+          await page.render({ canvasContext: context, viewport }).promise;
+          const thumbUrl = canvas.toDataURL('image/webp', 0.6);
+          const aspectRatio = viewport.width / viewport.height;
+          setVisualPages(prev => prev.map(p => 
+            (p.fileId === fileId && p.originalPageIndex === i) ? { ...p, thumbUrl, aspectRatio } : p
+          ));
+        }
+      } else {
+        // 이미지 파일 썸네일 생성
+        const img = new Image();
+        img.src = URL.createObjectURL(file);
+        await new Promise(resolve => img.onload = resolve);
         const canvas = document.createElement('canvas');
-        const context = canvas.getContext('2d');
-        if (!context) continue;
-        canvas.height = viewport.height;
-        canvas.width = viewport.width;
-        await page.render({ canvasContext: context, viewport }).promise;
-        const thumbUrl = canvas.toDataURL('image/webp', 0.6);
-        const aspectRatio = viewport.width / viewport.height;
-        setVisualPages(prev => prev.map(p => 
-          (p.fileId === fileId && p.originalPageIndex === i) ? { ...p, thumbUrl, aspectRatio } : p
-        ));
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          const scale = 400 / Math.max(img.width, img.height);
+          canvas.width = img.width * scale;
+          canvas.height = img.height * scale;
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const thumbUrl = canvas.toDataURL('image/webp', 0.7);
+          setVisualPages(prev => prev.map(p => 
+            (p.fileId === fileId) ? { ...p, thumbUrl, aspectRatio: img.width / img.height } : p
+          ));
+        }
       }
     } catch (err) { console.error(err); }
   };
@@ -597,27 +738,39 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
       for (const file of inputFilesArray) {
         const fileId = Math.random().toString(36).substring(2, 9);
         try {
-          const buffer = await file.arrayBuffer();
-          const pdf = await PDFDocument.load(buffer, { ignoreEncryption: true });
-          const pageCount = pdf.getPageCount();
+          const isPdf = file.name.toLowerCase().endsWith('.pdf');
+          let pageCount = 0;
+          let firstPageSize = { width: 0, height: 0, rotation: 0 };
 
-          // [NEW] 문서 사이즈 자동 감지 및 설정 (첫 번째 파일 로드 시 기본값으로 세팅)
-          if (files.length === 0 && targetWidth === 0 && targetHeight === 0) {
-            const pages = pdf.getPages();
-            if (pages.length > 0) {
-              const firstPage = pages[0];
+          if (isPdf) {
+            const buffer = await file.arrayBuffer();
+            const pdf = await PDFDocument.load(buffer, { ignoreEncryption: true });
+            pageCount = pdf.getPageCount();
+
+            if (pageCount > 0) {
+              const firstPage = pdf.getPages()[0];
               const { width, height } = firstPage.getSize();
               const rotation = firstPage.getRotation().angle;
-
-              // 회전 값에 따른 너비/높이 스왑 처리 (90도, 270도 회전 시 시각적 크기 반영)
-              const isRotated = (rotation / 90) % 2 !== 0;
-              const finalW = isRotated ? height : width;
-              const finalH = isRotated ? width : height;
-
-              // point -> mm 변환 (1pt = 25.4/72 mm) 및 반올림
-              setTargetWidth(Math.round(finalW * 25.4 / 72));
-              setTargetHeight(Math.round(finalH * 25.4 / 72));
+              firstPageSize = { width, height, rotation };
             }
+          } else {
+            pageCount = 1;
+            const img = new Image();
+            img.src = URL.createObjectURL(file);
+            await new Promise((resolve, reject) => {
+              img.onload = resolve;
+              img.onerror = reject;
+            });
+            firstPageSize = { width: img.width * 72 / 96, height: img.height * 72 / 96, rotation: 0 };
+          }
+
+          if (files.length === 0 && targetWidth === 0 && targetHeight === 0) {
+            const { width, height, rotation } = firstPageSize;
+            const isRotated = (rotation / 90) % 2 !== 0;
+            const finalW = isRotated ? height : width;
+            const finalH = isRotated ? width : height;
+            setTargetWidth(Math.round(finalW * 25.4 / 72));
+            setTargetHeight(Math.round(finalH * 25.4 / 72));
           }
 
           const newFile: ToolboxFileItem = { 
@@ -628,9 +781,7 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
             rotation: 0 
           };
           const newPages: ToolboxVisualPageItem[] = Array.from({ length: pageCount }, (_, j) => {
-            const pdfPage = pdf.getPage(j);
-            const { width, height } = pdfPage.getSize();
-            const rotation = pdfPage.getRotation().angle;
+            const { width, height, rotation } = firstPageSize; // Simplified: uses first page size
             const isRotated = (rotation / 90) % 2 !== 0;
             const finalW = isRotated ? height : width;
             const finalH = isRotated ? width : height;
@@ -639,6 +790,7 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
               id: `${fileId}-${j}-${Math.random().toString(36).substring(2, 5)}`,
               type: 'page', 
               fileId: fileId, 
+              sourceFileId: fileId,
               originalPageIndex: j, 
               displayPageIndex: j, 
               rotation: 0, 
@@ -706,8 +858,9 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
             onSelectAll={handleSelectAll} onSelectOdd={handleSelectOdd} onSelectEven={handleSelectEven} onClearSelection={handleClearSelection}
             onUndo={handleUndo} hasUndo={hasUndo}
             onAddFile={() => fileInputRef.current?.click()}
-            files={files}
+            files={files.filter(f => !f.id.startsWith('PREVIEW_'))}
             onRemoveFile={handleRemoveFile}
+            onOpenFileManager={() => setIsFileManagerOpen(true)}
           />
         </div>
         <div className="flex-1 flex overflow-hidden">
@@ -727,6 +880,7 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
             isFixedSize={isFixedSize} setIsFixedSize={setIsFixedSize} 
             isSizeModified={isSizeModified} isMarginModified={isMarginModified} // [NEW] 상태 전달
             handleApplyToPreview={handleApplyToPreview} handleFinalSave={handleFinalSave}
+            customFileName={customFileName} setCustomFileName={setCustomFileName} // [NEW] 파일명 연동
             isProcessing={processor.isProcessing} statusMessage={processor.statusMessage} progress={processor.progress}
             onAddFile={() => fileInputRef.current?.click()} // [NEW] 파일 추가 기능 연결
           />
@@ -742,7 +896,7 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
                     : (extractedPages.length > 0 ? '남은 페이지 작업 영역' : '원본 작업 영역')} ({visualPages.length} 페이지)
                 </span>
                 <div className="flex items-center gap-2">
-                  {hasManualChanges && (
+                  {(hasManualChanges || mode !== null) && (
                     <button
                       onClick={handleDirectExport}
                       className="flex items-center space-x-1.5 px-2.5 py-1 bg-zinc-800 hover:bg-emerald-600 text-[9px] font-black text-zinc-400 hover:text-white rounded-lg border border-white/5 transition-all active:scale-95 group/export animate-in fade-in slide-in-from-right-2 duration-300"
@@ -763,46 +917,76 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
                 </div>
               </div>
               <ToolboxPageGrid 
-                pages={visualPages}
-                selectedIndices={selectedIndices}
-                onToggleSelect={toggleSelect}
+                pages={mode === 'insert' ? visualPages.filter(p => p.fileId === files[0]?.id) : visualPages}
+                selectedIndices={mode === 'insert' 
+                  ? new Set(Array.from(selectedIndices).filter(idx => visualPages[idx]?.fileId === files[0]?.id).map(idx => visualPages.filter(p => p.fileId === files[0]?.id).indexOf(visualPages[idx])))
+                  : selectedIndices}
+                onToggleSelect={(idx, multi) => {
+                  if (mode === 'insert') {
+                    const actualIdx = visualPages.indexOf(visualPages.filter(p => p.fileId === files[0]?.id)[idx]);
+                    toggleSelect(actualIdx, multi);
+                  } else {
+                    toggleSelect(idx, multi);
+                  }
+                }}
                 onRotate={rotatePage}
                 onDelete={deletePage}
                 onReorder={handlePageReorder}
                 onContextMenu={handleContextMenu}
                 aspectRatio={targetWidth && targetHeight ? targetWidth / targetHeight : 0.707}
                 onUploadClick={() => fileInputRef.current?.click()}
-                gridColumns={extractedPages.length > 0 ? 4 : gridColumns}
+                gridColumns={mode === 'insert' || extractedPages.length > 0 ? 4 : gridColumns}
               />
             </div>
 
-            {/* Right Workspace: Extracted Result (Dual View) */}
-            {extractedPages.length > 0 && (
-              <div className="flex-1 flex flex-col bg-zinc-950/30 animate-in slide-in-from-right-4 duration-500">
+            {/* Right Workspace: Extracted Result or Insert Source (Dual View) */}
+            {(extractedPages.length > 0 || mode === 'insert') && (
+              <div className="flex-1 flex flex-col bg-zinc-950/30 animate-in slide-in-from-right-4 duration-500 border-l border-white/10">
                 <div className="bg-blue-600/10 px-4 h-10 flex items-center justify-between border-b border-blue-500/20">
                   <span className="text-[11px] font-black text-blue-400 uppercase tracking-widest flex items-center">
                     <div className="w-2 h-2 bg-green-500 rounded-full mr-2" />
-                    {activeTab === 'split' ? '분할 결과물 미리보기' : '추출 결과물'} ({extractedPages.length} 페이지)
+                    {mode === 'insert' ? '삽입할 소스 문서' : (activeTab === 'split' ? '분할 결과물 미리보기' : '추출 결과물')} 
+                    {mode === 'insert' ? ` (${visualPages.filter(p => p.fileId !== files[0]?.id).length} 페이지)` : ` (${extractedPages.length} 페이지)`}
                   </span>
                   <div className="flex space-x-2">
-                    <button 
-                      onClick={handleSaveExtracted}
-                      className="px-3 py-1 bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-black rounded-lg transition-all"
-                    >
-                      내보내기
-                    </button>
-                    <button 
-                      onClick={() => setExtractedPages([])}
-                      className="px-3 py-1 bg-zinc-800 hover:bg-zinc-700 text-zinc-400 text-[10px] font-black rounded-lg transition-all"
-                    >
-                      닫기
-                    </button>
+                    {mode === 'insert' ? (
+                      <button 
+                        onClick={handleQuickInsert}
+                        className="px-3 py-1 bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-black rounded-lg transition-all flex items-center gap-1.5 shadow-lg shadow-emerald-900/20"
+                      >
+                        <Plus size={12} />
+                        왼쪽으로 삽입
+                      </button>
+                    ) : (
+                      <>
+                        <button 
+                          onClick={handleSaveExtracted}
+                          className="px-3 py-1 bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-black rounded-lg transition-all"
+                        >
+                          내보내기
+                        </button>
+                        <button 
+                          onClick={() => setExtractedPages([])}
+                          className="px-3 py-1 bg-zinc-800 hover:bg-zinc-700 text-zinc-400 text-[10px] font-black rounded-lg transition-all"
+                        >
+                          닫기
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
                 <ToolboxPageGrid 
-                  pages={extractedPages}
-                  selectedIndices={new Set()}
-                  onToggleSelect={() => {}}
+                  pages={mode === 'insert' ? visualPages.filter(p => p.fileId !== (files[0]?.id || '')) : extractedPages}
+                  selectedIndices={mode === 'insert' 
+                    ? new Set(Array.from(selectedIndices).filter(idx => visualPages[idx]?.fileId !== files[0]?.id).map(idx => visualPages.filter(p => p.fileId !== files[0]?.id).indexOf(visualPages[idx])))
+                    : new Set()}
+                  onToggleSelect={(idx, multi) => {
+                    if (mode === 'insert') {
+                      const sourcePages = visualPages.filter(p => p.fileId !== files[0]?.id);
+                      const actualIdx = visualPages.indexOf(sourcePages[idx]);
+                      toggleSelect(actualIdx, multi);
+                    }
+                  }}
                   onRotate={() => {}}
                   onDelete={() => {}}
                   onReorder={() => {}}
@@ -865,8 +1049,17 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
             onClose={() => setPropertiesPage(null)}
           />
         )}
+
+        {isFileManagerOpen && (
+          <ToolboxFileManagementModal
+            files={files.filter(f => !f.id.startsWith('PREVIEW_'))}
+            onClose={() => setIsFileManagerOpen(false)}
+            onReorder={handleFileReorder}
+            onRemoveFile={handleRemoveFile}
+          />
+        )}
       </div>
-      <input type="file" ref={fileInputRef} onChange={handleFileChange} className="hidden" accept=".pdf" multiple />
+      <input type="file" ref={fileInputRef} onChange={handleFileChange} className="hidden" accept=".pdf,.jpg,.jpeg,.png,.bmp,.webp" multiple />
     </>
   );
 

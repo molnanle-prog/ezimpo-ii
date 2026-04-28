@@ -52,6 +52,8 @@ interface ToolboxSidebarProps {
   handleToggleDeleteAfterExtract: (val: boolean) => void;
   handleApplyToPreview: () => Promise<void>;
   handleFinalSave: () => Promise<void>;
+  customFileName: string;
+  setCustomFileName: (val: string) => void;
   isProcessing?: boolean;
   statusMessage?: string;
   progress?: number;
@@ -205,7 +207,37 @@ export const ToolboxSidebar: React.FC<ToolboxSidebarProps> = (props) => {
         !!props.isMarginModified
       )}
 
-      <div className="mt-auto p-3 space-y-2 bg-zinc-950/50 border-t border-white/5 backdrop-blur-md">
+      <div className="mt-auto p-3 space-y-3 bg-zinc-950/50 border-t border-white/5 backdrop-blur-md">
+        {/* [NEW] Filename Input Area */}
+        <div className="px-1">
+          <div className="flex items-center justify-between mb-1.5 px-1">
+            <span className="text-[10px] font-black text-zinc-500 uppercase tracking-widest flex items-center gap-1.5">
+              <Zap size={10} className="text-blue-500" />
+              파일명 (Suffix)
+            </span>
+            {props.customFileName && (
+              <button 
+                onClick={() => props.setCustomFileName('')}
+                className="text-[9px] text-zinc-600 hover:text-zinc-400 font-bold"
+              >
+                초기화
+              </button>
+            )}
+          </div>
+          <div className="relative group">
+            <input 
+              type="text"
+              value={props.customFileName}
+              onChange={(e) => props.setCustomFileName(e.target.value)}
+              placeholder="저장할 파일명 입력..."
+              className="w-full bg-zinc-900/50 border border-white/5 rounded-xl px-3 py-2 text-[12px] text-white font-bold placeholder:text-zinc-700 focus:outline-none focus:border-blue-500/50 focus:bg-zinc-800 transition-all"
+            />
+            <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none opacity-0 group-focus-within:opacity-100 transition-opacity">
+              <div className="w-1.5 h-1.5 bg-blue-500 rounded-full animate-pulse" />
+            </div>
+          </div>
+        </div>
+
         <button
           onClick={props.onAddFile}
           className="w-full flex items-center justify-center space-x-2 h-[48px] bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[13px] rounded-2xl border border-emerald-500/20 shadow-[0_4px_15px_rgba(16,185,129,0.3)] transition-all active:scale-95 mb-0.5"

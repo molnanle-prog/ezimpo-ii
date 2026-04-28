@@ -6,6 +6,7 @@ import { calculateTrimBox } from './trimLogic';
 import { calculateBleedClipBox } from './bleedLogic';
 import { calculateCropMarkFlags } from './marksLogic';
 import { calculateContentScale } from './scalingLogic';
+import { calculate2pLayout } from './2pLayout';
 import { parsePageRange } from '../rangeHelper';
 
 /**
@@ -375,17 +376,18 @@ export const getSlotGeometry = (
         const pn = settings.pageNumbering;
         const totalP = settings.sourcePageCount;
         
-        // 1. 제외 페이지 확인
-        const excluded = parsePageRange(pn.excludePages || '');
-        const isExcluded = excluded.has(pNum);
+        // [2P MODE POLICY] 2P 상하배치는 '2페이지를 1장으로 합치는' 기능이므로, 
+        // 번호는 개별 원본 페이지가 아닌 '합쳐진 1페이지(Slot)' 단위로 매깁니다.
+        const targetBox = trimBox;
+        const currentP = pNum; // 블록 번호(1, 2, 3...)를 기준으로 사용
 
-        if (!isExcluded && pNum >= pn.startAtPage) {
-            const displayPageNum = (pNum - pn.startAtPage) + pn.pageStartingNumber;
+        const excluded = parsePageRange(pn.excludePages || '');
+        if (!excluded.has(currentP) && currentP >= pn.startAtPage) {
+            const displayPageNum = (currentP - pn.startAtPage) + pn.pageStartingNumber;
             const isEven = displayPageNum % 2 === 0;
             const rawFormat = (isEven && pn.formatEven) ? pn.formatEven : pn.format;
             const text = rawFormat.replace('{page}', String(displayPageNum)).replace('{total}', String(totalP));
             
-            // 2. 위치(Anchor)에 따른 좌표 및 정렬 계산
             const pos = pn.position || 'bottom-center';
             let lx = 0, ly = 0, align: 'start' | 'middle' | 'end' = 'middle';
             let baseRot = 0;
@@ -396,32 +398,19 @@ export const getSlotGeometry = (
             const oy = pn.offsetY || 0;
 
             // Y-Anchor
-            if (pos.includes('top')) {
-                ly = -(trimHeight / 2) + oy + (fsImm / 2);
-            } else {
-                ly = (trimHeight / 2) - oy - (fsImm / 2);
-            }
+            if (pos.includes('top')) ly = -(trimHeight / 2) + oy + (fsImm / 2);
+            else ly = (trimHeight / 2) - oy - (fsImm / 2);
 
             // X-Anchor & Align
-            const isRightSide = (pNum % 2 !== 0); // 홀수/오른쪽 기준 (단면일 때도 적용)
+            const isRightSide = (currentP % 2 !== 0);
             if (pos.includes('outside')) {
-                if (isRightSide) {
-                    lx = (trimWidth / 2) - ox;
-                    align = 'end';
-                } else {
-                    lx = -(trimWidth / 2) + ox;
-                    align = 'start';
-                }
+                if (isRightSide) { lx = (trimWidth / 2) - ox; align = 'end'; }
+                else { lx = -(trimWidth / 2) + ox; align = 'start'; }
             } else if (pos.includes('inside')) {
-                if (isRightSide) {
-                    lx = -(trimWidth / 2) + ox;
-                    align = 'start';
-                } else {
-                    lx = (trimWidth / 2) - ox;
-                    align = 'end';
-                }
+                if (isRightSide) { lx = -(trimWidth / 2) + ox; align = 'start'; }
+                else { lx = (trimWidth / 2) - ox; align = 'end'; }
             } else {
-                lx = 0;
+                lx = ox; // 중앙 배치 시에도 X 이동(ox)을 반영
                 align = 'middle';
             }
 

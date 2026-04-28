@@ -12,6 +12,7 @@ export interface ToolboxVisualPageItem {
   id: string;
   type: 'page' | 'blank';
   fileId?: string;
+  sourceFileId?: string; // [NEW] 원본 파일 ID 보존용
   originalPageIndex?: number; // 0-indexed
   displayPageIndex?: number; // [NEW] 화면 표시용 원본 인덱스 (불변)
   rotation: number;

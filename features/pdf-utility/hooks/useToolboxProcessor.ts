@@ -55,12 +55,13 @@ export const useToolboxProcessor = (onClose: () => void, onFileLoad: (file: File
         // [MOD] ToolboxFileItem.path를 우선적으로 참조하여 유실 방지
         const filePath = file?.path || (file?.file as any)?.path;
         
-        if (!filePath) {
+        // [FIX] 빈 페이지(blank)는 파일 경로가 없어도 허용
+        if (!filePath && p.type !== 'blank') {
           throw new Error(`파일 경로를 찾을 수 없습니다: ${file?.file?.name || 'UNDEFINED'}. 파일을 다시 추가해 주세요.`);
         }
         
         return {
-          path: filePath,
+          path: filePath || '',
           pageIndex: p.originalPageIndex || 0,
           rotation: p.rotation || 0,
           type: p.type,
@@ -158,9 +159,9 @@ export const useToolboxProcessor = (onClose: () => void, onFileLoad: (file: File
     }
   };
 
-  const handleNativeMerge = async (activePages: ToolboxVisualPageItem[], options: any, actionName: string, openFolder = false) => {
+  const handleNativeMerge = async (files: ToolboxFileItem[], activePages: ToolboxVisualPageItem[], options: any, actionName: string, openFolder = false) => {
     return await executeMerge(
-      [], // files not needed if nextPagesSource is provided
+      files, // [FIX] files 배열 전달 (경로 조회용)
       [], 
       false, // shouldLoad: false for direct saving
       options.targetWidth,

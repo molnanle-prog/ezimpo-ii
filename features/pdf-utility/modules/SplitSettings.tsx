@@ -23,7 +23,7 @@ export const SplitSettings: React.FC<SplitSettingsProps> = ({
           title="좌우로 2등분합니다"
         >
           <Layout size={18} className="mb-1" />
-          <span className="text-[10px] font-black">좌우 분할</span>
+          <span className="text-[11px] font-black">좌우 분할</span>
         </button>
         <button
           onClick={() => setSplitMode('horizontal')}
@@ -33,7 +33,7 @@ export const SplitSettings: React.FC<SplitSettingsProps> = ({
           title="상하로 2등분합니다"
         >
           <Layout size={18} className="mb-1 rotate-90" />
-          <span className="text-[10px] font-black">상하 분할</span>
+          <span className="text-[11px] font-black">상하 분할</span>
         </button>
         <button
           onClick={() => setSplitMode('saddle')}
@@ -43,7 +43,7 @@ export const SplitSettings: React.FC<SplitSettingsProps> = ({
           title="중철 제본용 문서를 2등분합니다"
         >
           <BookOpen size={18} className="mb-1" />
-          <span className="text-[10px] font-black">중철 자르기</span>
+          <span className="text-[11px] font-black">중철 자르기</span>
         </button>
       </div>
 

@@ -423,8 +423,8 @@ const wheelTimeoutRef = useRef<number | null>(null);
                         const isPageNum = type === 'pageNumbering';
                         if (isPageNum) renderedStamps.add('pageNumbering');
 
-                        const strokeAttr = isPageNum ? 'stroke="#000" stroke-width="0.3"' : '';
-                        const fillAttr = isPageNum ? '#fff' : fColor;
+                        const strokeAttr = '';
+                        const fillAttr = fColor;
 
                         const isDraggable = type === 'numbering' && posIdx !== undefined;
                         const dragAttrs = isDraggable ? `
@@ -437,7 +437,7 @@ const wheelTimeoutRef = useRef<number | null>(null);
                             style="cursor: move;"
                         ` : '';
 
-                        s += `<g transform="translate(${slotCenterX}, ${slotCenterY}) rotate(${slot.layoutRotation || 0}) translate(${dx}, ${dy}) rotate(${rotation}) scale(${fScale}, 1)" ${dragAttrs}>
+                        s += `<g transform="translate(${slotCenterX}, ${slotCenterY}) translate(${dx}, ${dy}) rotate(${rotation}) scale(${fScale}, 1)" ${dragAttrs}>
                                 <text x="0" y="0" font-family="'${fontFamily}'" font-size="${fs.toFixed(6)}" 
                                       fill="${fillAttr}" ${strokeAttr} font-weight="${bold ? 'bold' : 'normal'}" 
                                       text-anchor="${align}" dominant-baseline="central" pointer-events="${isDraggable ? 'auto' : 'none'}">${text}</text>

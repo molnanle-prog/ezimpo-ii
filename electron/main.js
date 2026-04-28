@@ -963,69 +963,74 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                 if (settings && settings.pageNumbering && settings.pageNumbering.enabled) {
                     const pn = settings.pageNumbering;
                     layout.slots.forEach(slot => {
-                        const { pageNumber, trimBox, contentBox, rotation, isRotated, twoPageLayout } = slot;
+                        const { pageNumber, trimBox, isRotated, rotation } = slot;
+                        if (!pageNumber) return;
+
+                        const logicalIndex = (settings.mode === 'STEP_AND_REPEAT') ? (layout.sheetNum || 1) : pageNumber;
+                        const startAt = pn.startAtPage || 1;
+                        if (logicalIndex < startAt) return;
+
+                        const excludeStr = pn.excludePages || '';
+                        const isExcluded = excludeStr.split(',').map(s => parseInt(s.trim())).includes(pageNumber);
+                        if (isExcluded) return;
+
+                        const startVal = pn.pageStartingNumber || 1;
+                        const displayNum = (logicalIndex - startAt) + startVal;
+
+                        let formatToUse = pn.format || '{page}';
+                        if (displayNum % 2 === 0 && pn.formatEven && pn.formatEven.trim() !== '') {
+                            formatToUse = pn.formatEven;
+                        }
+
+                        const textContent = formatToUse.replace(/{page}/g, displayNum).replace(/{total}/g, settings.sourcePageCount);
+                        const offX = pn.offsetX || 0, offY = pn.offsetY || 0;
+                        const fsPt = pn.fontSize || 10;
+                        const fsImm = fsPt * (25.4 / 72);
+
+                        const { x, y, width, height } = trimBox;
+                        let px = x + width / 2 + offX; 
+                        let py = pn.position.includes('top') ? y + offY + (fsImm / 2) : y + height - offY - (fsImm / 2);
+                        let align = 'C';
+
+                        const isRightPage = pageNumber % 2 !== 0;
+                        if (pn.position.includes('outside')) {
+                            px = isRightPage ? x + width - offX : x + offX;
+                            align = isRightPage ? 'R' : 'L';
+                        } else if (pn.position.includes('inside')) {
+                            px = isRightPage ? x + offX : x + width - offX;
+                            align = isRightPage ? 'L' : 'R';
+                        }
+
                         const effectiveRotation = (rotation !== undefined) ? rotation : (isRotated ? 180 : 0);
+                        if (effectiveRotation === 180) {
+                            px = x + width - (px - x);
+                            py = y + height - (py - y);
+                        } else if (effectiveRotation === 90) {
+                            const dx = px - (x + width / 2);
+                            const dy = py - (y + height / 2);
+                            px = (x + width / 2) - dy;
+                            py = (y + height / 2) + dx;
+                        } else if (effectiveRotation === 270) {
+                            const dx = px - (x + width / 2);
+                            const dy = py - (y + height / 2);
+                            px = (x + width / 2) + dy;
+                            py = (y + height / 2) - dx;
+                        }
 
-                        // [Support 2P Mode] Loop through individual slides if they exist, otherwise use the slot's main page
-                        const pagesToRender = twoPageLayout
-                            ? twoPageLayout.slides.map(s => ({ pNum: s.sourcePage, box: s.box }))
-                            : (pageNumber ? [{ pNum: pageNumber, box: contentBox }] : []);
+                        let pColor = { c: 0, m: 0, y: 0, k: 100 };
+                        if (pn.color === 'white') pColor = { c: 0, m: 0, y: 0, k: 0 };
+                        else if (pn.color === 'gray') pColor = { c: 0, m: 0, y: 0, k: 50 };
 
-                        pagesToRender.forEach(({ pNum, box }) => {
-                            const logicalIndex = (settings.mode === 'STEP_AND_REPEAT') ? layout.sheetNum : pNum;
-                            const startAt = pn.startAtPage || 1;
-                            if (logicalIndex >= startAt) {
-                                const isExcluded = pn.excludePages.split(',').map(s => parseInt(s.trim())).includes(pNum);
-                                if (!isExcluded) {
-                                    const startVal = pn.pageStartingNumber || 1;
-                                    const displayNum = (logicalIndex - startAt) + startVal;
-
-                                    let formatToUse = pn.format;
-                                    if (displayNum % 2 === 0 && pn.formatEven && pn.formatEven.trim() !== '') {
-                                        formatToUse = pn.formatEven;
-                                    }
-
-                                    const textContent = formatToUse.replace(/{page}/g, displayNum).replace(/{total}/g, settings.sourcePageCount);
-                                    const offX = pn.offsetX, offY = pn.offsetY;
-
-                                    // [SYNC] Robust Anchor Mapping: Use box center as pivot, matching PreviewCanvas.tsx logic
-                                    const slotRad = (effectiveRotation * Math.PI) / 180;
-                                    const boxCenterX = box.x + box.width / 2;
-                                    const boxCenterY = box.y + box.height / 2;
-
-                                    // 1. Initial 0-deg position relative to box (image) boundaries
-                                    let lx = boxCenterX;
-                                    let ly = pn.position.includes('top') ? box.y + offY : box.y + box.height - offY;
-                                    let align = 'C';
-
-                                    const isRightPage = pNum % 2 !== 0;
-                                    if (pn.position.includes('outside')) {
-                                        lx = isRightPage ? box.x + box.width - offX : box.x + offX;
-                                        align = isRightPage ? 'R' : 'L';
-                                    } else if (pn.position.includes('inside')) {
-                                        lx = isRightPage ? box.x + offX : box.x + box.width - offX;
-                                        align = isRightPage ? 'L' : 'R';
-                                    }
-
-                                    // 2. Rotate the anchor point around the box center
-                                    const dx = lx - boxCenterX;
-                                    const dy = ly - boxCenterY;
-                                    const tx = boxCenterX + dx * Math.cos(slotRad) - dy * Math.sin(slotRad);
-                                    const ty = boxCenterY + dx * Math.sin(slotRad) + dy * Math.cos(slotRad);
-
-                                    sheet.texts.push({
-                                        content: textContent,
-                                        x: tx,
-                                        y: ty,
-                                        fontSize: pn.fontSize,
-                                        fontFamily: pn.fontFamily,
-                                        isBold: pn.bold,
-                                        color: pn.color === 'black' ? { c: 0, m: 0, y: 0, k: 100 } : (pn.color === 'white' ? { c: 0, m: 0, y: 0, k: 0 } : { c: 0, m: 0, y: 0, k: 50 }),
-                                        rotation: effectiveRotation, // Text rotates with content
-                                        align: align
-                                    });
-                                }
-                            }
+                        sheet.texts.push({
+                            content: textContent,
+                            x: Number(px.toFixed(4)),
+                            y: Number(py.toFixed(4)),
+                            fontSize: fsPt,
+                            fontFamily: pn.fontFamily || 'NotoSansKR',
+                            isBold: pn.bold || false,
+                            color: pColor,
+                            rotation: effectiveRotation,
+                            align: align
                         });
                     });
                 }
