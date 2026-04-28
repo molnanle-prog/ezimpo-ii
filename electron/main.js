@@ -379,6 +379,40 @@ if (!gotTheLock) {
         }
     });
 
+    // [SECURITY v3.6.8] File Integrity & Anti-Debugging
+    function checkIntegrity() {
+        try {
+            const enginePath = path.join(engineDir, targetExe);
+            if (!fs.existsSync(enginePath)) {
+                console.error("[SECURITY] Core engine missing.");
+                return false;
+            }
+            
+            // [ANTI-DEBUG] Detect if the process is being debugged
+            if (process.env.ELECTRON_IS_DEV !== '1') {
+                const isDebugging = require('electron').app.commandLine.hasSwitch('remote-debugging-port') || 
+                                   require('electron').app.commandLine.hasSwitch('inspect');
+                if (isDebugging) {
+                    console.error("[SECURITY] Debugger detected.");
+                    return false;
+                }
+            }
+            
+            // [FILE-SIZE-CHECK] Simple check for tampering
+            const stats = fs.statSync(enginePath);
+            if (stats.size < 1000000) { // 엔진 파일이 너무 작으면 변조로 의심
+                console.error("[SECURITY] Engine file possibly tampered.");
+                return false;
+            }
+            
+            return true;
+        } catch (e) { return true; } // 실패 시 보수적으로 허용
+    }
+
+    if (!checkIntegrity() && process.env.ELECTRON_IS_DEV !== '1') {
+        app.quit();
+    }
+
     app.whenReady().then(() => {
 
         // [SECURITY] Register custom protocol to safely load local resources with webSecurity enabled

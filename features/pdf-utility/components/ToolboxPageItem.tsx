@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Trash2, RotateCw, CheckCircle2 } from 'lucide-react';
 import { ToolboxVisualPageItem } from '../types/utility.types';
 
@@ -10,27 +10,41 @@ interface ToolboxPageItemProps {
   onRotate: (index: number) => void;
   onDelete: (index: number) => void;
   aspectRatio: number;
-  onReorder: (fromIndex: number, toIndex: number) => void;
+  onReorder: (fromId: string, toId: string, position: 'left' | 'right') => void;
   onContextMenu: (index: number, e: React.MouseEvent) => void;
 }
 
 export const ToolboxPageItem: React.FC<ToolboxPageItemProps> = (props) => {
   const { page, index, isSelected, onToggleSelect, onRotate, onDelete, aspectRatio } = props;
 
+  const [dropPosition, setDropPosition] = useState<'left' | 'right' | null>(null);
+
   const handleDragStart = (e: React.DragEvent) => {
-    e.dataTransfer.setData('text/plain', index.toString());
+    e.dataTransfer.setData('text/plain', page.id);
     e.dataTransfer.effectAllowed = 'move';
   };
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
+    
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    setDropPosition(x < rect.width / 2 ? 'left' : 'right');
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    setDropPosition(null);
   };
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
-    const fromIndex = parseInt(e.dataTransfer.getData('text/plain'), 10);
-    if (props.onReorder) props.onReorder(fromIndex, index);
+    const pos = dropPosition || 'right';
+    setDropPosition(null);
+    const sourceId = e.dataTransfer.getData('text/plain');
+    if (props.onReorder && sourceId && sourceId !== page.id) {
+      props.onReorder(sourceId, page.id, pos);
+    }
   };
 
   const handleContextMenu = (e: React.MouseEvent) => {
@@ -48,6 +62,7 @@ export const ToolboxPageItem: React.FC<ToolboxPageItemProps> = (props) => {
       draggable
       onDragStart={handleDragStart}
       onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
       onDrop={handleDrop}
       onContextMenu={handleContextMenu}
       className={`group relative flex flex-col items-center p-2 rounded-xl transition-all duration-300 cursor-pointer ${
@@ -55,6 +70,14 @@ export const ToolboxPageItem: React.FC<ToolboxPageItemProps> = (props) => {
       }`}
       onClick={(e) => onToggleSelect(index, { shift: e.shiftKey, ctrl: e.metaKey || e.ctrlKey })}
     >
+      {/* Drop Indicators */}
+      {dropPosition === 'left' && (
+        <div className="absolute -left-1.5 top-2 bottom-6 w-1.5 bg-blue-500 rounded-full shadow-[0_0_15px_rgba(59,130,246,1)] z-50 animate-pulse pointer-events-none" />
+      )}
+      {dropPosition === 'right' && (
+        <div className="absolute -right-1.5 top-2 bottom-6 w-1.5 bg-blue-500 rounded-full shadow-[0_0_15px_rgba(59,130,246,1)] z-50 animate-pulse pointer-events-none" />
+      )}
+
       <div 
         className={`relative overflow-hidden rounded-lg border-2 shadow-lg transition-all duration-300 ${
           isSelected ? 'border-blue-500 shadow-blue-500/20' : 'border-zinc-800 group-hover:border-zinc-600'

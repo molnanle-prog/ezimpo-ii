@@ -39,9 +39,27 @@ async function processPdfSequence(sequence, options, onProgress) {
             const srcPdf = await PDFDocument.load(data, { ignoreEncryption: true });
             srcPdfCache[p] = srcPdf;
             
-            // 해당 문서의 모든 페이지를 통째로 한 번에 임베드하여 내부 자원 공유
+            // 해당 문서의 모든 페이지를 하나씩 임베드하여 내용이 없는 빈 페이지(Missing Contents) 에러 우회
             const allPages = srcPdf.getPages();
-            embeddedPagesCache[p] = await mergedPdf.embedPages(allPages);
+            const embedded = [];
+            for (let j = 0; j < allPages.length; j++) {
+                try {
+                    const page = allPages[j];
+                    // 빈 페이지(내용 없음)인 경우 pdf-lib가 저장(save) 단계에서 에러를 발생시키므로 
+                    // 무조건 눈에 보이지 않는 아주 작은 사각형을 캔버스 바깥에 그려 강제로 유효한 Contents 스트림을 보장합니다.
+                    page.drawRectangle({ x: -1000, y: -1000, width: 1, height: 1 });
+
+                    const [embPage] = await mergedPdf.embedPages([page]);
+                    embedded.push(embPage);
+                } catch (err) {
+                    if (err.name === 'MissingPageContentsEmbeddingError' || (err.message && err.message.includes('missing Contents'))) {
+                        embedded.push(null); // 최후의 보루: 그래도 실패하면 null
+                    } else {
+                        throw err;
+                    }
+                }
+            }
+            embeddedPagesCache[p] = embedded;
         } else if (['jpg', 'jpeg', 'png'].includes(ext)) {
             // 이미지 파일 처리
             let img;
@@ -71,7 +89,7 @@ async function processPdfSequence(sequence, options, onProgress) {
         const emb = embeddedPagesCache[item.path][item.pageIndex];
         
         let sW, sH, rotation;
-        if (emb.isImage) {
+        if (emb && emb.isImage) {
             sW = emb.width;
             sH = emb.height;
             rotation = 0;
@@ -94,7 +112,7 @@ async function processPdfSequence(sequence, options, onProgress) {
             const bleed = parseFloat(item.bleed || 0) * mmToUnits;
             const drawSplit = (sx, sy, sw, sh) => {
                 const newPage = mergedPdf.addPage([sw, sh]);
-                newPage.drawPage(emb, { x: -sx, y: -sy, width: sW, height: sH, rotate: degrees(totalRot) });
+                if (emb) newPage.drawPage(emb, { x: -sx, y: -sy, width: sW, height: sH, rotate: degrees(totalRot) });
             };
             if (item.split === 'horizontal') {
                 const halfH = visualSH / 2;
@@ -160,10 +178,12 @@ async function processPdfSequence(sequence, options, onProgress) {
             rotate: degrees(totalRot) 
         };
 
-        if (emb.isImage) {
-            newPage.drawImage(emb.img, drawOptions);
-        } else {
-            newPage.drawPage(emb, drawOptions);
+        if (emb) {
+            if (emb.isImage) {
+                newPage.drawImage(emb.img, drawOptions);
+            } else {
+                newPage.drawPage(emb, drawOptions);
+            }
         }
     }
 

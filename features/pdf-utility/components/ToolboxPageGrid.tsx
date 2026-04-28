@@ -9,7 +9,7 @@ interface ToolboxPageGridProps {
   onToggleSelect: (index: number, multi: { shift: boolean, ctrl: boolean }) => void;
   onRotate: (index: number) => void;
   onDelete: (index: number) => void;
-  onReorder: (fromIndex: number, toIndex: number) => void;
+  onReorder: (fromId: string, toId: string, position: 'left' | 'right') => void;
   onContextMenu: (index: number, e: React.MouseEvent) => void;
   aspectRatio: number;
   onUploadClick: () => void;

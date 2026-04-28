@@ -23,7 +23,13 @@ export const CombineSettings: React.FC<CombineSettingsProps> = ({
         {modes.map((m) => (
           <button
             key={m.id}
-            onClick={() => handleApplyMergeMode(m.id as ToolboxMergeMode)}
+            onClick={() => {
+              if (m.id === 'insert') {
+                setMode('insert');
+              } else {
+                handleApplyMergeMode(m.id as ToolboxMergeMode);
+              }
+            }}
             className={`group flex flex-col py-2 px-3 rounded-2xl border-2 transition-all duration-300 text-left relative overflow-hidden ${
               mode === m.id 
                 ? 'bg-blue-600/10 border-blue-500 shadow-[0_8px_25px_rgba(37,99,235,0.2)] scale-[1.02]' 

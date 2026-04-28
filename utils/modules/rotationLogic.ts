@@ -24,14 +24,14 @@ export const calculateFinalRotation = (params: RotationParams): { angle: number;
   const { settings, isRotatedByMode, isBackSide, pageWidth, pageHeight, isExported, slotWidth, slotHeight } = params;
   
   // 1. Auto-Rotation logic (Universal Orientation Matcher v3.6.6)
-  // 1. Auto-Rotation logic (Universal Orientation Matcher v3.6.7)
+  // 1. Auto-Rotation logic (Universal Orientation Matcher v3.6.8)
   let autoRotateAngle = 0;
   let isAutoRotated = false;
 
   const isPageLandscape = pageWidth > (pageHeight + 0.1);
   const isSlotLandscape = slotWidth > (slotHeight + 0.1);
 
-  const APP_VERSION = "3.6.7";
+  const APP_VERSION = "3.6.8";
   // [REFINED] 재단선(Slot)의 방향에 상관없이, 원본이 가로 문서(Landscape)라면 
   // '가로 문서 자동 회전' 설정이 켜져 있을 때 무조건 회전시킵니다.
   // 이를 통해 재단 사이즈를 조절하더라도 갑자기 회전이 풀리거나 축소되는 현상을 방지합니다.

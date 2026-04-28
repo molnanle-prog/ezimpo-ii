@@ -13,6 +13,7 @@ export interface ToolboxVisualPageItem {
   type: 'page' | 'blank';
   fileId?: string;
   sourceFileId?: string; // [NEW] 원본 파일 ID 보존용
+  targetFileId?: string; // [NEW] 삽입/병합 시 소속을 변경할 때 사용 (원본 참조는 유지)
   originalPageIndex?: number; // 0-indexed
   displayPageIndex?: number; // [NEW] 화면 표시용 원본 인덱스 (불변)
   rotation: number;

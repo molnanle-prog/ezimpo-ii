@@ -67,6 +67,15 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
   const [customFileName, setCustomFileName] = useState('');
   const isInternalChange = useRef(false);
 
+  // --- Helper: Insert 모드에서 원본(좌측) 페이지들만 추출 ---
+  const getExportablePages = useCallback((pages: ToolboxVisualPageItem[] = visualPages) => {
+    if (mode === 'insert') {
+      const baseFileId = files[0]?.id;
+      return pages.filter(p => p.targetFileId === baseFileId || (!p.targetFileId && (p.sourceFileId || p.fileId) === baseFileId));
+    }
+    return pages;
+  }, [mode, files, visualPages]);
+
   const handleAccordionChange = (id: string | null) => {
     setOpenAccordion(id);
     if (id) setActiveTab(id as any);
@@ -77,16 +86,65 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
     setOpenAccordion(tab);
   };
 
-  const handlePageReorder = useCallback((sourceIdx: number, destIdx: number) => {
+  const handlePageReorder = useCallback((sourceId: string, destId: string, position: 'left' | 'right') => {
     pushHistory();
     setVisualPages(prev => {
+      const sourceIdx = prev.findIndex(p => p.id === sourceId);
+      const destIdx = prev.findIndex(p => p.id === destId);
+      if (sourceIdx === -1 || destIdx === -1) return prev;
+
+      const targetPage = prev[destIdx];
+      const targetLogicalGroupId = targetPage.targetFileId || targetPage.sourceFileId || targetPage.fileId;
+      const sourcePage = prev[sourceIdx];
+      const sourceLogicalGroupId = sourcePage.targetFileId || sourcePage.sourceFileId || sourcePage.fileId;
+
+      const isCrossPane = mode === 'insert' && sourceLogicalGroupId !== targetLogicalGroupId;
+
+      // 다중 선택 시 드래그된 항목이 선택된 항목에 포함되어 있다면 선택된 항목 전체를 이동/복사
+      let draggedIndices = [sourceIdx];
+      if (selectedIndices.has(sourceIdx)) {
+         draggedIndices = Array.from(selectedIndices).sort((a, b) => a - b);
+         draggedIndices = draggedIndices.filter(idx => {
+            const p = prev[idx];
+            return (p.targetFileId || p.sourceFileId || p.fileId) === sourceLogicalGroupId;
+         });
+      }
+
       const newPages = [...prev];
-      const [removed] = newPages.splice(sourceIdx, 1);
-      newPages.splice(destIdx, 0, removed);
+      
+      // 결정된 삽입 위치: left면 타겟 앞(destIdx), right면 타겟 뒤(destIdx + 1)
+      const targetInsertIdx = position === 'left' ? destIdx : destIdx + 1;
+
+      if (isCrossPane) {
+        // 복사 (Cross-pane)
+        const copiedPages = draggedIndices.map(idx => {
+          const original = prev[idx];
+          return {
+            ...original,
+            id: `${original.id}-copy-${Math.random().toString(36).substring(2, 7)}`,
+            targetFileId: targetLogicalGroupId
+          };
+        });
+        
+        newPages.splice(targetInsertIdx, 0, ...copiedPages);
+      } else {
+        // 이동 (Same-pane)
+        const pagesToMove = draggedIndices.map(idx => prev[idx]);
+        
+        // 역순으로 제거 (인덱스 밀림 방지)
+        for (let i = draggedIndices.length - 1; i >= 0; i--) {
+          newPages.splice(draggedIndices[i], 1);
+        }
+        
+        const newDestIdx = newPages.findIndex(p => p.id === destId);
+        const finalInsertIdx = position === 'left' ? newDestIdx : newDestIdx + 1;
+        newPages.splice(finalInsertIdx, 0, ...pagesToMove);
+      }
+
       return newPages;
     });
     setHasManualChanges(true);
-  }, [pushHistory, setVisualPages]);
+  }, [pushHistory, setVisualPages, selectedIndices, mode]);
 
   const handleFileReorder = useCallback((sourceIdx: number, destIdx: number) => {
     pushHistory();
@@ -134,34 +192,37 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
     if (mode !== 'insert' || files.length < 2) return;
     
     const baseFileId = files[0].id;
-    const sourcePages = visualPages.filter(p => p.fileId !== baseFileId && selectedIndices.has(visualPages.indexOf(p)));
+    const sourcePages = visualPages.filter(p => p.targetFileId !== baseFileId && (p.sourceFileId || p.fileId) !== baseFileId && selectedIndices.has(visualPages.indexOf(p)));
     
     if (sourcePages.length === 0) {
       alert("오른쪽 영역에서 삽입할 페이지를 선택해 주세요.");
       return;
     }
 
-    const basePages = visualPages.filter(p => p.fileId === baseFileId);
+    const basePages = visualPages.filter(p => p.targetFileId === baseFileId || (!p.targetFileId && (p.sourceFileId || p.fileId) === baseFileId));
     const lastSelectedBaseIdx = Array.from(selectedIndices)
-      .filter(idx => visualPages[idx]?.fileId === baseFileId)
+      .filter(idx => visualPages[idx]?.targetFileId === baseFileId || (!visualPages[idx]?.targetFileId && (visualPages[idx]?.sourceFileId || visualPages[idx]?.fileId) === baseFileId))
       .sort((a, b) => b - a)[0];
     
     const targetIdx = lastSelectedBaseIdx !== undefined 
       ? visualPages.indexOf(visualPages[lastSelectedBaseIdx]) 
-      : visualPages.findLastIndex(p => p.fileId === baseFileId);
+      : visualPages.findLastIndex(p => p.targetFileId === baseFileId || (!p.targetFileId && (p.sourceFileId || p.fileId) === baseFileId));
 
     pushHistory();
     setVisualPages(prev => {
       const next = [...prev];
-      // Remove source pages from their current positions
-      const idsToRemove = new Set(sourcePages.map(p => p.id));
-      const filtered = next.filter(p => !idsToRemove.has(p.id));
+      // 삽입 시 원본 보존을 위해 새 ID 부여하여 복사본 생성
+      const copiedSourcePages = sourcePages.map(p => ({ 
+        ...p, 
+        id: `${p.id}-copy-${Math.random().toString(36).substring(2, 7)}`,
+        targetFileId: baseFileId 
+      }));
       
       // Find new target index in the filtered array
-      const insertionPoint = filtered.findIndex(p => p.id === prev[targetIdx]?.id);
-      filtered.splice(insertionPoint + 1, 0, ...sourcePages);
+      const insertionPoint = next.findIndex(p => p.id === prev[targetIdx]?.id);
+      next.splice(insertionPoint + 1, 0, ...copiedSourcePages);
       
-      return filtered;
+      return next;
     });
     setHasManualChanges(true);
     setSelectedIndices(new Set());
@@ -172,19 +233,20 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
   };
 
   const handleDirectExport = async () => {
-    if (!hasUndo || visualPages.length === 0) return;
+    const exportablePages = getExportablePages();
+    if (exportablePages.length === 0) return;
     
     let actionName = '편집';
     if (mode !== null) actionName = '병합';
     else if (splitMode !== 'none') actionName = '분할';
-    else if (visualPages.length !== files[0]?.pageCount) actionName = '편집';
-    else if (visualPages.some(p => p.rotation !== 0)) actionName = '회전';
-    else if (visualPages.some(p => p.isDeleted)) actionName = '삭제';
+    else if (exportablePages.length !== files[0]?.pageCount) actionName = '편집';
+    else if (exportablePages.some(p => p.rotation !== 0)) actionName = '회전';
+    else if (exportablePages.some(p => p.isDeleted)) actionName = '삭제';
     else if (targetWidth > 0 || targetHeight > 0) actionName = '변환';
 
     await processor.handleNativeMerge(
       files,
-      visualPages.filter(p => !p.isDeleted),
+      exportablePages.filter(p => !p.isDeleted),
       {
         targetWidth, targetHeight, isAutoScale, isFixedSize,
         margins, isMirrorMargin,
@@ -354,9 +416,9 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
       }
 
       // 1. 기준 파일이 아닌 다른 파일들의 페이지들을 모음
-      const otherPages = visualPages.filter(p => p.fileId !== baseFileId);
+      const otherPages = visualPages.filter(p => (p.sourceFileId || p.fileId) !== baseFileId);
       // 2. 기준 파일의 페이지들만 남김
-      const basePages = visualPages.filter(p => p.fileId === baseFileId);
+      const basePages = visualPages.filter(p => (p.sourceFileId || p.fileId) === baseFileId);
       
       // 3. 기준 파일 내에서의 삽입 위치 재계산
       const baseInsertIdx = basePages.findIndex(p => p.id === basePage.id);
@@ -499,9 +561,13 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
   const handleApplyToPreview = async (overridePages?: ToolboxVisualPageItem[]) => {
     pushHistory();
     setHasManualChanges(true);
-    const currentPages = overridePages || visualPages; 
+    const currentPages = getExportablePages(overridePages || visualPages); 
     const currentAction = getActionName(currentPages);
     if (!firstActionName) setFirstActionName(currentAction); 
+
+    const poolPages = mode === 'insert' 
+      ? visualPages.filter(p => p.targetFileId !== files[0]?.id && (p.sourceFileId || p.fileId) !== files[0]?.id)
+      : [];
 
     const result = await processor.executeMerge(files, currentPages, true, targetWidth, targetHeight, isAutoScale, margins, isFixedSize, isMirrorMargin, centerBleed);
     if (result && typeof result === 'object' && result.file) {
@@ -560,7 +626,7 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
            }
 
            const newPages = newPagesResults.filter((p): p is ToolboxVisualPageItem => p !== null);
-           setVisualPages(newPages);
+           setVisualPages([...newPages, ...poolPages]);
            processor.setProgress(100);
         } else {
           // 페이지 개수가 같은 경우 (사이즈/여백 변경)
@@ -612,7 +678,7 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
             return renderedPagesResults[resIdx++] || p;
           });
 
-          setVisualPages(updatedPages);
+          setVisualPages([...updatedPages, ...poolPages]);
           processor.setProgress(100);
         }
         
@@ -639,9 +705,10 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
   };
 
   const handleFinalSave = async () => {
+    const exportablePages = getExportablePages();
     // [MOD] 커스텀 파일명이 있으면 우선 사용, 없으면 자동 생성된 작업명 사용
     const finalAction = customFileName || firstActionName || getActionName();
-    await processor.executeMerge(files, visualPages, false, targetWidth, targetHeight, isAutoScale, margins, isFixedSize, isMirrorMargin, centerBleed, undefined, finalAction);
+    await processor.executeMerge(files, exportablePages, false, targetWidth, targetHeight, isAutoScale, margins, isFixedSize, isMirrorMargin, centerBleed, undefined, finalAction);
   };
 
   const handleRemoveFile = (fileId: string) => {
@@ -917,13 +984,13 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
                 </div>
               </div>
               <ToolboxPageGrid 
-                pages={mode === 'insert' ? visualPages.filter(p => p.fileId === files[0]?.id) : visualPages}
+                pages={mode === 'insert' ? visualPages.filter(p => p.targetFileId === files[0]?.id || (!p.targetFileId && (p.sourceFileId || p.fileId) === files[0]?.id)) : visualPages}
                 selectedIndices={mode === 'insert' 
-                  ? new Set(Array.from(selectedIndices).filter(idx => visualPages[idx]?.fileId === files[0]?.id).map(idx => visualPages.filter(p => p.fileId === files[0]?.id).indexOf(visualPages[idx])))
+                  ? new Set(Array.from(selectedIndices).filter(idx => visualPages[idx]?.targetFileId === files[0]?.id || (!visualPages[idx]?.targetFileId && (visualPages[idx]?.sourceFileId || visualPages[idx]?.fileId) === files[0]?.id)).map(idx => visualPages.filter(p => p.targetFileId === files[0]?.id || (!p.targetFileId && (p.sourceFileId || p.fileId) === files[0]?.id)).indexOf(visualPages[idx])))
                   : selectedIndices}
                 onToggleSelect={(idx, multi) => {
                   if (mode === 'insert') {
-                    const actualIdx = visualPages.indexOf(visualPages.filter(p => p.fileId === files[0]?.id)[idx]);
+                    const actualIdx = visualPages.indexOf(visualPages.filter(p => p.targetFileId === files[0]?.id || (!p.targetFileId && (p.sourceFileId || p.fileId) === files[0]?.id))[idx]);
                     toggleSelect(actualIdx, multi);
                   } else {
                     toggleSelect(idx, multi);
@@ -946,7 +1013,7 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
                   <span className="text-[11px] font-black text-blue-400 uppercase tracking-widest flex items-center">
                     <div className="w-2 h-2 bg-green-500 rounded-full mr-2" />
                     {mode === 'insert' ? '삽입할 소스 문서' : (activeTab === 'split' ? '분할 결과물 미리보기' : '추출 결과물')} 
-                    {mode === 'insert' ? ` (${visualPages.filter(p => p.fileId !== files[0]?.id).length} 페이지)` : ` (${extractedPages.length} 페이지)`}
+                    {mode === 'insert' ? ` (${visualPages.filter(p => p.targetFileId !== files[0]?.id && (p.sourceFileId || p.fileId) !== files[0]?.id).length} 페이지)` : ` (${extractedPages.length} 페이지)`}
                   </span>
                   <div className="flex space-x-2">
                     {mode === 'insert' ? (
@@ -976,13 +1043,13 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
                   </div>
                 </div>
                 <ToolboxPageGrid 
-                  pages={mode === 'insert' ? visualPages.filter(p => p.fileId !== (files[0]?.id || '')) : extractedPages}
+                  pages={mode === 'insert' ? visualPages.filter(p => p.targetFileId !== files[0]?.id && (p.sourceFileId || p.fileId) !== (files[0]?.id || '')) : extractedPages}
                   selectedIndices={mode === 'insert' 
-                    ? new Set(Array.from(selectedIndices).filter(idx => visualPages[idx]?.fileId !== files[0]?.id).map(idx => visualPages.filter(p => p.fileId !== files[0]?.id).indexOf(visualPages[idx])))
+                    ? new Set(Array.from(selectedIndices).filter(idx => visualPages[idx]?.targetFileId !== files[0]?.id && (visualPages[idx]?.sourceFileId || visualPages[idx]?.fileId) !== files[0]?.id).map(idx => visualPages.filter(p => p.targetFileId !== files[0]?.id && (p.sourceFileId || p.fileId) !== files[0]?.id).indexOf(visualPages[idx])))
                     : new Set()}
                   onToggleSelect={(idx, multi) => {
                     if (mode === 'insert') {
-                      const sourcePages = visualPages.filter(p => p.fileId !== files[0]?.id);
+                      const sourcePages = visualPages.filter(p => p.targetFileId !== files[0]?.id && (p.sourceFileId || p.fileId) !== files[0]?.id);
                       const actualIdx = visualPages.indexOf(sourcePages[idx]);
                       toggleSelect(actualIdx, multi);
                     }
@@ -992,7 +1059,7 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
                   onReorder={() => {}}
                   onContextMenu={() => {}}
                   aspectRatio={targetWidth && targetHeight ? targetWidth / targetHeight : 0.707}
-                  onUploadClick={() => {}}
+                  onUploadClick={() => fileInputRef.current?.click()}
                   gridColumns={4}
                 />
               </div>
