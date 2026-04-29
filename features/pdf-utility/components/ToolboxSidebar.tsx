@@ -153,7 +153,7 @@ export const ToolboxSidebar: React.FC<ToolboxSidebarProps> = (props) => {
   };
 
   return (
-    <div className="w-[230px] h-full flex flex-col border-r border-white/5 bg-gradient-to-b from-zinc-900 to-black overflow-y-auto custom-scrollbar relative">
+    <div className="w-[380px] min-w-[380px] max-w-[380px] h-full flex flex-col border-r border-white/5 bg-gradient-to-b from-zinc-900 to-black overflow-y-auto custom-scrollbar relative shrink-0">
       <div className="absolute inset-0 bg-blue-500/5 pointer-events-none" />
       {renderAccordionItem('combine', '파일 병합 설정', <Files size={16} />, 
         <CombineSettings mode={props.mode} setMode={props.setMode} handleApplyMergeMode={props.handleApplyMergeMode} originalFilesCount={props.originalFilesCount} showAlert={props.showAlert} />,

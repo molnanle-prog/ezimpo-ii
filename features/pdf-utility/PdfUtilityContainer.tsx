@@ -11,7 +11,7 @@ import { PdfToolboxProps, ToolboxMergeMode, ToolboxVisualPageItem, ToolboxFileIt
 import { PDFDocument } from 'pdf-lib';
 import { initPdfEngine } from '../../App';
 import { formatRangeDisplay, parseRange } from './utils/range.utils';
-import { Loader2, Download, Plus, RefreshCw, ChevronRight } from 'lucide-react';
+import { Loader2, Download, Plus, RefreshCw, ChevronRight, RotateCcw, Trash2 } from 'lucide-react';
 import { ToolboxContextMenu } from './components/ToolboxContextMenu';
 import { ToolboxPropertiesModal } from './components/ToolboxPropertiesModal';
 import { ToolboxFileManagementModal } from './components/ToolboxFileManagementModal';
@@ -243,6 +243,30 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
   const handleContextMenu = (index: number, e: React.MouseEvent) => {
     setContextMenu({ x: e.clientX, y: e.clientY, index });
   };
+
+  const handleResetAll = useCallback(() => {
+    if (files.length === 0 && visualPages.length === 0) return;
+    
+    // [SECURITY] 실수로 데이터를 날리는 것을 방지하기 위해 컨펌
+    if (!window.confirm("모든 작업 내용과 로드된 파일을 초기화하시겠습니까?")) return;
+
+    pushHistory(); // 현재 상태를 히스토리에 저장 (원한다면 되돌릴 수 있게)
+    
+    setFiles([]);
+    setVisualPages([]);
+    setSelectedIndices(new Set());
+    setMode(null);
+    setSplitMode('none');
+    setExtractedPages([]);
+    setHasManualChanges(false);
+    setIsSizeModified(false);
+    setIsMarginModified(false);
+    setIsMergeModified(false);
+    setCustomFileName('');
+    setFirstActionName('');
+    
+    showAlert("모든 데이터가 초기화되었습니다.");
+  }, [files.length, visualPages.length, pushHistory, setFiles, setVisualPages, setSelectedIndices, showAlert]);
 
   const handleDirectExport = async () => {
     const exportablePages = getExportablePages();
@@ -998,7 +1022,7 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
         onDragOver={(e) => e.preventDefault()}
         onDrop={handleDrop}
       >
-        <div onMouseDown={handleDragStart} className={`${isStandalone ? '' : 'cursor-move active:cursor-grabbing'}`} style={isStandalone ? { WebkitAppRegion: 'drag' } as any : {}}>
+        <div onMouseDown={handleDragStart} className={`w-full ${isStandalone ? '' : 'cursor-move active:cursor-grabbing'}`} style={isStandalone ? { WebkitAppRegion: 'drag' } as any : {}}>
           <ToolboxHeader 
             activeTab={activeTab} setActiveTab={handleTabChange} 
             onClose={onClose}
@@ -1010,6 +1034,7 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
             files={files.filter(f => !f.id.startsWith('PREVIEW_'))}
             onRemoveFile={handleRemoveFile}
             onOpenFileManager={() => setIsFileManagerOpen(true)}
+            onReset={handleResetAll}
           />
         </div>
         <div className="flex-1 flex overflow-hidden">
@@ -1151,8 +1176,6 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
                 />
               </div>
             )}
-          </div>
-        </div>
 
         {/* [NEW] Centered Processing Overlay */}
         {processor.isProcessing && (
@@ -1196,33 +1219,35 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
             selectedCount={selectedIndices.size}
           />
         )}
-
-        {propertiesPage && (
-          <ToolboxPropertiesModal 
-            page={propertiesPage}
-            onClose={() => setPropertiesPage(null)}
-          />
-        )}
-
-        {isFileManagerOpen && (
-          <ToolboxFileManagementModal
-            files={files.filter(f => !f.id.startsWith('PREVIEW_'))}
-            onClose={() => setIsFileManagerOpen(false)}
-            onReorder={handleFileReorder}
-            onRemoveFile={handleRemoveFile}
-          />
-        )}
-
-        {/* [NEW] Premium Alert Modal */}
-        <ToolboxAlertModal 
-          message={alertMsg} 
-          onClose={() => setAlertMsg('')} 
-        />
       </div>
-      <input type="file" ref={fileInputRef} onChange={handleFileChange} className="hidden" accept=".pdf,.jpg,.jpeg,.png,.bmp,.webp" multiple />
-    </>
-  );
 
-  if (isStandalone) return content;
-  return createPortal(<><Backdrop />{content}</>, document.body);
+      {propertiesPage && (
+        <ToolboxPropertiesModal 
+          page={propertiesPage}
+          onClose={() => setPropertiesPage(null)}
+        />
+      )}
+
+      {isFileManagerOpen && (
+        <ToolboxFileManagementModal
+          files={files.filter(f => !f.id.startsWith('PREVIEW_'))}
+          onClose={() => setIsFileManagerOpen(false)}
+          onReorder={handleFileReorder}
+          onRemoveFile={handleRemoveFile}
+        />
+      )}
+
+      {/* [NEW] Premium Alert Modal */}
+      <ToolboxAlertModal 
+        message={alertMsg} 
+        onClose={() => setAlertMsg('')} 
+      />
+    </div>
+  </div>
+  <input type="file" ref={fileInputRef} onChange={handleFileChange} className="hidden" accept=".pdf,.jpg,.jpeg,.png,.bmp,.webp" multiple />
+</>
+);
+
+if (isStandalone) return content;
+return createPortal(<><Backdrop />{content}</>, document.body);
 };
