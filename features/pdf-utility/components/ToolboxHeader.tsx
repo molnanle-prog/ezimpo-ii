@@ -91,7 +91,7 @@ export const ToolboxHeader: React.FC<ToolboxHeaderProps> = ({
         {/* Selection Tools */}
         <div className="flex items-center bg-zinc-950/50 p-1.5 rounded-2xl border border-white/5 shadow-inner">
           <div className="flex items-center px-3 mr-2 border-r border-white/5">
-            <span className="text-[10px] font-black text-zinc-500 uppercase tracking-widest">Select</span>
+            <span className="text-[11px] font-black text-zinc-500 uppercase tracking-tight">Selection</span>
           </div>
           <div className="flex items-center space-x-1">
             <button
@@ -128,7 +128,7 @@ export const ToolboxHeader: React.FC<ToolboxHeaderProps> = ({
 
         <div className="flex items-center bg-zinc-950/50 p-1.5 rounded-2xl border border-white/5 shadow-inner">
           <div className="flex items-center px-3 mr-2 border-r border-white/5">
-            <span className="text-[10px] font-black text-zinc-500 uppercase tracking-widest">Grid</span>
+            <span className="text-[11px] font-black text-zinc-500 uppercase tracking-tight">View Grid</span>
           </div>
           <div className="relative">
             <select

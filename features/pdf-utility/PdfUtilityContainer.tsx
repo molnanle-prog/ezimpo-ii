@@ -1039,12 +1039,13 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
           <div className="flex-1 flex overflow-hidden">
             {/* Left Workspace: Original/Remaining */}
             <div className={`flex-1 flex flex-col border-r border-white/5 transition-all duration-500 ${extractedPages.length > 0 ? 'w-1/2' : 'w-full'}`}>
-              <div className="bg-zinc-950/50 px-4 h-14 flex items-center justify-between border-b border-white/5">
-                <span className="text-[11px] font-black text-zinc-500 uppercase tracking-widest flex items-center">
-                  <div className="w-2 h-2 bg-blue-500 rounded-full mr-2" />
+              <div className="bg-zinc-950/50 px-5 h-14 flex items-center justify-between border-b border-white/5">
+                <span className="text-[13px] font-black text-zinc-400 uppercase tracking-tight flex items-center">
+                  <div className="w-2.5 h-2.5 bg-blue-500 rounded-full mr-2.5 shadow-[0_0_10px_rgba(59,130,246,0.5)]" />
                   {activeTab === 'split' && extractedPages.length > 0 
                     ? '분할 전 원본 영역' 
-                    : (extractedPages.length > 0 ? '남은 페이지 작업 영역' : '원본 작업 영역')} ({visualPages.length} 페이지)
+                    : (extractedPages.length > 0 ? '남은 페이지 작업 영역' : '원본 작업 영역')} 
+                  <span className="ml-2 text-zinc-600 font-bold text-[11px]">({visualPages.length} 페이지)</span>
                 </span>
                 <div className="flex items-center gap-2">
                   {(hasManualChanges || mode !== null) && (
@@ -1068,12 +1069,12 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
                 </div>
               </div>
               <ToolboxPageGrid 
-                pages={mode === 'insert' ? visualPages.filter(p => p.targetFileId === files[0]?.id || (!p.targetFileId && (p.sourceFileId || p.fileId) === files[0]?.id)) : visualPages}
-                selectedIndices={mode === 'insert' 
+                pages={(mode === 'insert' && activeTab === 'combine') ? visualPages.filter(p => p.targetFileId === files[0]?.id || (!p.targetFileId && (p.sourceFileId || p.fileId) === files[0]?.id)) : visualPages}
+                selectedIndices={(mode === 'insert' && activeTab === 'combine') 
                   ? new Set(Array.from(selectedIndices).filter(idx => visualPages[idx]?.targetFileId === files[0]?.id || (!visualPages[idx]?.targetFileId && (visualPages[idx]?.sourceFileId || visualPages[idx]?.fileId) === files[0]?.id)).map(idx => visualPages.filter(p => p.targetFileId === files[0]?.id || (!p.targetFileId && (p.sourceFileId || p.fileId) === files[0]?.id)).indexOf(visualPages[idx])))
                   : selectedIndices}
                 onToggleSelect={(idx, multi) => {
-                  if (mode === 'insert') {
+                  if (mode === 'insert' && activeTab === 'combine') {
                     const actualIdx = visualPages.indexOf(visualPages.filter(p => p.targetFileId === files[0]?.id || (!p.targetFileId && (p.sourceFileId || p.fileId) === files[0]?.id))[idx]);
                     toggleSelect(actualIdx, multi);
                   } else {
@@ -1091,22 +1092,24 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
             </div>
 
             {/* Right Workspace: Extracted Result or Insert Source (Dual View) */}
-            {(extractedPages.length > 0 || mode === 'insert') && (
+            {((extractedPages.length > 0 && (activeTab === 'split' || activeTab === 'edit')) || (mode === 'insert' && activeTab === 'combine')) && (
               <div className="flex-1 flex flex-col bg-zinc-950/30 animate-in slide-in-from-right-4 duration-500 border-l border-white/10">
-                <div className="bg-blue-600/10 px-4 h-10 flex items-center justify-between border-b border-blue-500/20">
-                  <span className="text-[11px] font-black text-blue-400 uppercase tracking-widest flex items-center">
-                    <div className="w-2 h-2 bg-green-500 rounded-full mr-2" />
+                <div className="bg-blue-600/10 px-5 h-14 flex items-center justify-between border-b border-blue-500/20">
+                  <span className="text-[13px] font-black text-blue-400 uppercase tracking-tight flex items-center">
+                    <div className="w-2.5 h-2.5 bg-emerald-500 rounded-full mr-2.5 shadow-[0_0_10px_rgba(16,185,129,0.5)]" />
                     {mode === 'insert' ? '삽입할 소스 문서' : (activeTab === 'split' ? '분할 결과물 미리보기' : '추출 결과물')} 
-                    {mode === 'insert' ? ` (${visualPages.filter(p => p.targetFileId !== files[0]?.id && (p.sourceFileId || p.fileId) !== files[0]?.id).length} 페이지)` : ` (${extractedPages.length} 페이지)`}
+                    <span className="ml-2 text-blue-500/50 font-bold text-[11px]">
+                      ({mode === 'insert' ? visualPages.filter(p => p.targetFileId !== files[0]?.id && (p.sourceFileId || p.fileId) !== files[0]?.id).length : extractedPages.length} 페이지)
+                    </span>
                   </span>
                   <div className="flex space-x-2">
-                    {mode === 'insert' ? (
+                    {mode === 'insert' && activeTab === 'combine' ? (
                       <button 
                         onClick={handleQuickInsert}
-                        className="px-3 py-1 bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-black rounded-lg transition-all flex items-center gap-1.5 shadow-lg shadow-emerald-900/20"
+                        className="flex items-center space-x-2 px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-[12px] font-black text-white rounded-xl shadow-xl shadow-emerald-900/30 border border-emerald-400/30 transition-all active:scale-95 group/insert"
                       >
-                        <Plus size={12} />
-                        왼쪽으로 삽입
+                        <Plus size={14} />
+                        <span>왼쪽으로 삽입</span>
                       </button>
                     ) : (
                       <>
@@ -1150,35 +1153,6 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
             )}
           </div>
         </div>
-
-        {/* [NEW] Apply Preview Floating Notice (Design Upgraded) */}
-        {(isSizeModified || isMarginModified || isMergeModified) && (
-          <div className="absolute bottom-10 left-1/2 -translate-x-1/2 z-[9000] animate-in slide-in-from-bottom-10 duration-500 pointer-events-none">
-            <div className="flex items-center gap-6 px-10 py-6 bg-zinc-900/90 backdrop-blur-2xl border border-blue-500/30 rounded-[2.5rem] shadow-[0_20px_50px_rgba(0,0,0,0.6)] ring-1 ring-white/10">
-              <div className="relative">
-                <div className="w-12 h-12 bg-blue-600 rounded-2xl flex items-center justify-center shadow-lg shadow-blue-900/40 rotate-12 group-hover:rotate-0 transition-transform">
-                  <RefreshCw size={24} className="text-white animate-spin-slow" />
-                </div>
-                <div className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 rounded-full border-2 border-zinc-900 animate-pulse" />
-              </div>
-              
-              <div className="flex flex-col">
-                <h4 className="text-[15px] font-black text-white tracking-tight leading-tight">설정이 변경되었습니다</h4>
-                <p className="text-[11px] text-zinc-400 font-bold uppercase tracking-widest mt-0.5">미리보기에 반영하려면 적용 버튼을 눌러주세요</p>
-              </div>
-
-              <div className="w-px h-10 bg-white/10 mx-2" />
-
-              <button 
-                onClick={() => handleApplyToPreview()}
-                className="pointer-events-auto px-8 py-3 bg-blue-600 hover:bg-blue-500 text-white text-[13px] font-black rounded-2xl transition-all shadow-lg shadow-blue-900/30 active:scale-95 flex items-center gap-2 group"
-              >
-                <span>지금 적용하기</span>
-                <ChevronRight size={16} className="group-hover:translate-x-1 transition-transform" />
-              </button>
-            </div>
-          </div>
-        )}
 
         {/* [NEW] Centered Processing Overlay */}
         {processor.isProcessing && (
