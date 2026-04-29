@@ -52,7 +52,10 @@
         "from": "electron/bin",
         "to": "bin",
         "filter": [
-          "**/*"
+          "**/*",
+          "!*.pdb",
+          "!*.deps.json",
+          "!*.runtimeconfig.json"
         ]
       },
       {

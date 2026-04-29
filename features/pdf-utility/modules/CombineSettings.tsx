@@ -6,10 +6,12 @@ interface CombineSettingsProps {
   mode: ToolboxMergeMode | null;
   setMode: (mode: ToolboxMergeMode | null) => void;
   handleApplyMergeMode: (newMode: ToolboxMergeMode) => void;
+  originalFilesCount: number; // [NEW] 원본 파일 개수
+  showAlert: (msg: string) => void; // [NEW] 알림창 표시 함수
 }
 
 export const CombineSettings: React.FC<CombineSettingsProps> = ({
-  mode, setMode, handleApplyMergeMode
+  mode, setMode, handleApplyMergeMode, originalFilesCount, showAlert
 }) => {
     const modes = [
       { id: 'standard', label: '순차 병합', icon: <Files size={14} />, desc: '파일 순서대로 정직하게 합칩니다.' },
@@ -24,6 +26,12 @@ export const CombineSettings: React.FC<CombineSettingsProps> = ({
           <button
             key={m.id}
             onClick={() => {
+              // [NEW] 병합은 최소 2개 이상의 파일이 로드되었을 때만 가능
+              if (originalFilesCount < 2) {
+                showAlert("병합 작업할 다음 파일을 불러와주세요..");
+                return;
+              }
+
               if (m.id === 'insert') {
                 setMode('insert');
               } else {

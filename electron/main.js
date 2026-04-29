@@ -1789,11 +1789,11 @@ ipcMain.handle('merge-pdfs-native', async (event, options) => {
                     const fileBuffer = await fs.promises.readFile(item.path);
                     const pdf = await PDFDocument.load(fileBuffer, { ignoreEncryption: true });
                     
-                    pdf.getPages().forEach((p, idx) => {
-                        // 원본 각도를 읽고 0으로 리셋은 하되, 규격(Size)은 건드리지 않습니다.
-                        // 나중에 drawPage 시 intrinsicRot를 다시 고려합니다.
-                        p.setRotation(degrees(0));
-                    });
+                    // [MOD] 원본의 회전 정보를 파괴적으로 초기화하지 않습니다.
+                    // 대신 나중에 intrinsicRot를 읽어서 드로잉 시 합산합니다.
+                    // pdf.getPages().forEach((p, idx) => {
+                    //     p.setRotation(degrees(0));
+                    // });
 
                     const copied = await mergedPdf.copyPages(pdf, pdf.getPageIndices());
                     const embedded = await mergedPdf.embedPages(pdf.getPages());

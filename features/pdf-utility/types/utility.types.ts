@@ -17,6 +17,7 @@ export interface ToolboxVisualPageItem {
   originalPageIndex?: number; // 0-indexed
   displayPageIndex?: number; // [NEW] 화면 표시용 원본 인덱스 (불변)
   rotation: number;
+  baseRotation?: number; // [NEW] 원본 PDF 내부의 기본 회전 정보 (0, 90, 180, 270)
   isDeleted: boolean;
   split?: 'horizontal' | 'vertical' | 'saddle' | 'none';
   centerBleed?: number;

@@ -105,8 +105,22 @@ export const useToolboxProcessor = (onClose: () => void, onFileLoad: (file: File
       if (!result.success) throw new Error(result.error);
 
       if (shouldLoad) {
-        const res = await electronAPI.readFileBuffer(result.path);
-        if (!res.success) throw new Error("결과 파일을 읽는 데 실패했습니다.");
+        // [MOD] 파일 생성 직후 바로 읽을 경우 OS에 의해 잠겨있을 수 있으므로 충분한 지연 후 재시도
+        let res = { success: false, buffer: null as any, error: '' };
+        for (let retry = 0; retry < 10; retry++) {
+          res = await electronAPI.readFileBuffer(result.path);
+          if (res.success) break;
+          // EBUSY 에러가 지속되면 더 길게 대기
+          await new Promise(resolve => setTimeout(resolve, 1000));
+        }
+
+        if (!res.success) {
+          const isBusy = res.error?.includes('EBUSY');
+          throw new Error(isBusy 
+            ? "파일이 다른 프로그램(PDF 뷰어 등)에서 열려 있어 접근할 수 없습니다. 파일을 닫고 다시 시도해 주세요."
+            : `결과 파일을 읽는 데 실패했습니다: ${res.error}`
+          );
+        }
 
         const finalFile = new File([res.buffer], outputName, { type: 'application/pdf' });
         Object.defineProperty(finalFile, 'path', { value: result.path });
@@ -127,8 +141,14 @@ export const useToolboxProcessor = (onClose: () => void, onFileLoad: (file: File
           return;
         }
 
-        // [MOD] 이미 targetPath에 저장되었으므로 다시 읽어서 File 객체 생성
-        const res = await electronAPI.readFileBuffer(result.path);
+        // [MOD] 파일 생성 직후 바로 읽을 경우 OS에 의해 잠겨있을 수 있으므로 충분한 지연 후 재시도
+        let res = { success: false, buffer: null as any, error: '' };
+        for (let retry = 0; retry < 10; retry++) {
+          res = await electronAPI.readFileBuffer(result.path);
+          if (res.success) break;
+          await new Promise(resolve => setTimeout(resolve, 1000));
+        }
+
         if (res.success) {
           const fileName = result.path.split(/[\\\/]/).pop() || outputName;
           const finalFile = new File([res.buffer], fileName, { type: 'application/pdf' });
