@@ -4,9 +4,11 @@ import { AlertCircle, X } from 'lucide-react';
 interface ToolboxAlertModalProps {
   message: string;
   onClose: () => void;
+  onConfirm?: () => void;
+  confirmLabel?: string;
 }
 
-export const ToolboxAlertModal: React.FC<ToolboxAlertModalProps> = ({ message, onClose }) => {
+export const ToolboxAlertModal: React.FC<ToolboxAlertModalProps> = ({ message, onClose, onConfirm, confirmLabel }) => {
   if (!message) return null;
 
   return (
@@ -39,19 +41,41 @@ export const ToolboxAlertModal: React.FC<ToolboxAlertModalProps> = ({ message, o
           </h2>
 
           {/* Message Body */}
-          <div className="mb-8">
-            <p className="text-[18px] font-black text-white leading-tight tracking-tight whitespace-pre-line">
+          <div className="mb-8 w-full">
+            <p className="text-[15px] font-black text-white leading-tight tracking-tight whitespace-nowrap overflow-hidden text-ellipsis">
               {message}
             </p>
           </div>
 
-          {/* Action Button */}
-          <button
-            onClick={onClose}
-            className="w-full h-14 bg-white hover:bg-zinc-200 text-zinc-900 font-black text-[15px] rounded-2xl shadow-[0_10px_25px_rgba(255,255,255,0.1)] transition-all active:scale-95 flex items-center justify-center group"
-          >
-            <span>확인했습니다</span>
-          </button>
+          {/* Action Buttons */}
+          <div className="w-full flex gap-3">
+            {onConfirm ? (
+              <>
+                <button
+                  onClick={onClose}
+                  className="flex-1 h-14 bg-zinc-800 hover:bg-zinc-700 text-zinc-400 font-black text-[15px] rounded-2xl transition-all active:scale-95 flex items-center justify-center border border-white/5"
+                >
+                  <span>취소</span>
+                </button>
+                <button
+                  onClick={() => {
+                    onConfirm();
+                    onClose();
+                  }}
+                  className="flex-1 h-14 bg-white hover:bg-zinc-200 text-zinc-900 font-black text-[15px] rounded-2xl shadow-[0_10px_25px_rgba(255,255,255,0.1)] transition-all active:scale-95 flex items-center justify-center"
+                >
+                  <span>{confirmLabel || '확인'}</span>
+                </button>
+              </>
+            ) : (
+              <button
+                onClick={onClose}
+                className="w-full h-14 bg-white hover:bg-zinc-200 text-zinc-900 font-black text-[15px] rounded-2xl shadow-[0_10px_25px_rgba(255,255,255,0.1)] transition-all active:scale-95 flex items-center justify-center group"
+              >
+                <span>확인했습니다</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Subtle Bottom Bar */}

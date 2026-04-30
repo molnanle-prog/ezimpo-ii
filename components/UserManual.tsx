@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   FolderOpen, Layout, Hash, Check, X, Grid, BookOpen, Files,
-  MonitorPlay, Key, Wrench, AlertTriangle, Maximize2, Settings2, FileUp, Info, Bold, Type, CaseUpper, RotateCw,
+  MonitorPlay, Key, Wrench, AlertTriangle, Maximize, Maximize2, Settings2, FileUp, Info, Bold, Type, CaseUpper, RotateCw, RotateCcw,
   ChevronRight, Scissors, Layers, MousePointer2, Printer, Copy, Phone, Mail, HelpCircle, Binary, FileDigit, Library, Zap, ZapOff, HardDrive, PlusSquare, Columns, Rows,
   Scale, Link, Sparkles, PanelLeft, PanelRight, ShieldCheck, Box, Loader2, Download, Package, Trash2, RefreshCw, FilePlus, Heart, Terminal, Search, Globe, FolderInput, Cpu, ListOrdered, FileCog, Play, MoreHorizontal, ArrowLeftRight, Lock, Unlock, GripHorizontal, CreditCard, FolderSync, CheckCircle2, FileCheck, AlertCircle
 } from 'lucide-react';
@@ -1658,15 +1658,94 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
           </div>
         </section>
 
-        {/* Pro Tip */}
-        <div className="bg-blue-50 border-4 border-dashed border-blue-200 rounded-3xl p-8 flex items-start gap-6">
-          <Info className="text-blue-500 shrink-0" size={48} />
-          <div>
-            <h4 className="text-2xl font-black text-blue-900 mb-2">저장 후 앱으로 즉시 불러오기</h4>
-            <p className="text-lg text-blue-800 leading-relaxed font-bold">
-              편집 완료 후 <strong>[저장 후 결과 불러오기]</strong> 버튼을 누르면, 생성된 파일이 이지임포트 메인 화면에 즉시 로드됩니다. 
-              내보내기 전 최종 수정이 필요할 때 매우 편리합니다.
-            </p>
+        {/* 4. Transform */}
+        <section>
+          <div className="flex items-center gap-3 mb-6">
+            <div className="bg-purple-600 text-white p-2 rounded-xl shadow-lg">
+              <Maximize size={24} />
+            </div>
+            <h4 className="text-2xl font-black text-zinc-900">4. 문서 사이즈 및 여백 (Transform)</h4>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="bg-white border-2 border-zinc-100 rounded-3xl p-6 shadow-sm">
+              <strong className="text-purple-600 text-lg block mb-2">사이즈 재지정 및 비율 고정</strong>
+              <p className="text-sm text-zinc-600 leading-relaxed font-medium">
+                문서의 가로/세로 크기를 원하는 mm 단위로 강제 조정할 수 있습니다. 
+                <span className="text-purple-600 font-bold ml-1">비율 고정</span> 스위치를 켜면 한쪽 수치만 바꿔도 비율에 맞춰 자동 계산됩니다.
+              </p>
+            </div>
+            <div className="bg-amber-50 border-2 border-amber-100 rounded-3xl p-6 shadow-sm">
+              <strong className="text-amber-700 text-lg block mb-2">정밀 여백 및 대칭 여백</strong>
+              <p className="text-sm text-amber-900 leading-relaxed font-medium">
+                상하좌우 여백을 개별적으로 설정하거나, 
+                <strong>'안쪽/바깥쪽 대칭'</strong> 옵션을 통해 양면 인쇄 시 제본 영역을 고려한 여백을 자동으로 구성할 수 있습니다.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* 5. Advanced Editing */}
+        <section>
+          <div className="flex items-center gap-3 mb-6">
+            <div className="bg-red-600 text-white p-2 rounded-xl shadow-lg">
+              <Zap size={24} />
+            </div>
+            <h4 className="text-2xl font-black text-zinc-900">5. 고급 편집 및 편의 기능</h4>
+          </div>
+          <div className="bg-zinc-50 border-2 border-zinc-100 rounded-3xl p-8">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+              <div className="space-y-4">
+                <h5 className="font-black text-zinc-900 flex items-center gap-2 italic">
+                  <MousePointer2 size={18} className="text-blue-500" /> 강력한 우클릭 메뉴
+                </h5>
+                <p className="text-sm text-zinc-600 leading-relaxed">
+                  페이지 위에서 <strong>마우스 오른쪽 버튼</strong>을 누르세요. 
+                  해당 페이지의 <span className="text-zinc-900 font-bold">상세 속성(사이즈, 회전값)</span>을 확인하거나 개별 회전/삭제가 가능합니다.
+                </p>
+              </div>
+              <div className="space-y-4">
+                <h5 className="font-black text-zinc-900 flex items-center gap-2 italic">
+                  <Files size={18} className="text-emerald-500" /> 다중 파일 및 순서 관리
+                </h5>
+                <p className="text-sm text-zinc-600 leading-relaxed">
+                  상단의 <strong>'파일 매니저'</strong> 버튼을 통해 로드된 여러 파일의 목록을 확인하고, 
+                  드래그하여 전체적인 병합 순서를 손쉽게 바꿀 수 있습니다.
+                </p>
+              </div>
+              <div className="space-y-4">
+                <h5 className="font-black text-zinc-900 flex items-center gap-2 italic">
+                  <RotateCcw size={18} className="text-amber-500" /> 무한 되돌리기 (Undo)
+                </h5>
+                <p className="text-sm text-zinc-600 leading-relaxed">
+                  실수로 페이지를 지우거나 순서를 바꿨나요? 
+                  <span className="bg-zinc-200 px-1.5 py-0.5 rounded text-zinc-800 font-bold mx-1">Ctrl + Z</span> 또는 상단 <strong>되돌리기</strong> 버튼으로 모든 작업을 복구할 수 있습니다.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Workflow Tips */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="bg-blue-50 border-4 border-dashed border-blue-200 rounded-3xl p-8 flex items-start gap-6">
+            <RefreshCw className="text-blue-500 shrink-0 mt-1" size={32} />
+            <div>
+              <h4 className="text-xl font-black text-blue-900 mb-2">미리보기 적용의 중요성</h4>
+              <p className="text-base text-blue-800 leading-relaxed font-bold">
+                사이즈나 여백, 분할 설정을 변경한 후에는 반드시 <strong>[수정사항 미리보기 적용]</strong> 버튼을 눌러야 
+                실제 엔진 연산이 수행되어 화면에 반영됩니다.
+              </p>
+            </div>
+          </div>
+          <div className="bg-emerald-50 border-4 border-dashed border-emerald-200 rounded-3xl p-8 flex items-start gap-6">
+            <Download className="text-emerald-500 shrink-0 mt-1" size={32} />
+            <div>
+              <h4 className="text-xl font-black text-emerald-900 mb-2">저장 후 앱으로 즉시 불러오기</h4>
+              <p className="text-base text-emerald-800 leading-relaxed font-bold">
+                편집 완료 후 <strong>[저장 후 결과 불러오기]</strong> 버튼을 누르면, 
+                파일명 뒤에 수식어가 붙은 새 파일이 메인 화면에 즉시 로드됩니다.
+              </p>
+            </div>
           </div>
         </div>
       </div>

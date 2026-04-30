@@ -66,7 +66,10 @@ export const useToolboxProcessor = (onClose: () => void, onFileLoad: (file: File
           rotation: p.rotation || 0,
           type: p.type,
           split: p.split || 'none',
-          bleed: p.centerBleed || 0 // [FIX] 엔진은 bleed 속성명을 기대함
+          bleed: p.centerBleed || 0,
+          originalWidth: p.width,
+          originalHeight: p.height,
+          originalRotation: p.baseRotation
         };
       });
 
@@ -89,7 +92,7 @@ export const useToolboxProcessor = (onClose: () => void, onFileLoad: (file: File
       }
 
       setIsProcessing(true);
-      setStatusMessage('파일 병합 처리 중...');
+      setStatusMessage('설정 적용 중...');
       setProgress(10);
 
       const result = await electronAPI.mergePdfsNative({

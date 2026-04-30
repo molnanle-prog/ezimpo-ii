@@ -181,8 +181,8 @@ function createWindows() {
         }
     });
 
-    // [NEW] PDF 유틸리티 핸들러 등록
-    registerPdfUtilityHandlers(mainWindow, TEMP_DIR);
+    // [NEW] PDF 유틸리티 핸들러 등록 (v2.0 Native 연동)
+    registerPdfUtilityHandlers(mainWindow, TEMP_DIR, resolveBinaryPath, SECURE_TOKEN);
 
     if (windowState.isMaximized) mainWindow.maximize();
 
@@ -1597,85 +1597,66 @@ ipcMain.handle('check-pdf', async (event, filePath) => {
     const cwd = path.dirname(qpdfPath);
 
     return new Promise(resolve => {
-        // [UPGRADED] JSON 기반 정밀 분석: 회전, 박스 크기, 구조적 무결성을 한 번에 확인
-        execFile(qpdfPath, ['--json', '--json-key=pages', safePath], { cwd }, (error, stdout, stderr) => {
+        // [ULTRA-SAFE] --show-pages는 상속된(Inherited) 속성(Rotate, MediaBox 등)을 모두 계산해서 출력합니다.
+        // JSON 방식보다 상속 문제 해결에 훨씬 강력합니다.
+        execFile(qpdfPath, ['--decrypt', '--show-pages', safePath, '--'], { cwd }, (error, stdout, stderr) => {
             if (safePath !== filePath) { try { fs.unlinkSync(safePath); } catch (e) { } }
             
             let hasRotation = false;
             let isLargePage = false;
-            let needsRepair = !!error;
-            let pages = null; // [FIX] Define in outer scope to avoid ReferenceError
+            let needsRepair = !!error || (stderr && stderr.toLowerCase().includes('error'));
+            let pageCount = 0;
 
-            if (!error && stdout) {
+            if (stdout) {
+                // [REINFORCED] 전체 출력물을 대상으로 정규표현식 정밀 스캔
+                // 1. 회전 감지: rotate 뒤에 0이 아닌 숫자가 오는 경우 (rotate 90, rotate -90 등)
+                const hasAnyRotation = /rotate\s+([1-9]|-\d)/i.test(stdout);
+                
+                // 2. 오프셋 감지: 상자 좌표의 원점이 0 0이 아닌 경우 (mediabox 100 0... 등)
+                // 첫 번째나 두 번째 숫자가 0이 아니거나 소수점 오차가 있는 경우 감지
+                const hasAnyOffset = /(mediabox|cropbox|trimbox|bleedbox|artbox)\s+(-?[1-9]|-?0\.[1-9])/i.test(stdout);
+                
+                // 3. 경고/오류 감지: qpdf 출력물에 warning 등이 포함된 경우
+                const hasWarnings = (stderr && stderr.length > 0) || stdout.toLowerCase().includes('warning');
+
+                if (hasAnyRotation || hasAnyOffset || hasWarnings) {
+                    hasRotation = true;
+                }
+
+                // 페이지 수 확인
+                const pageMatch = stdout.match(/page\s+\d+/g);
+                pageCount = pageMatch ? pageMatch.length : 0;
+            }
+
+            // [DOUBLE-CHECK] pdf-lib을 이용한 2차 정밀 회전 검사 (qpdf 누락 대비)
+            if (!hasRotation && pageCount > 0) {
                 try {
-                    pages = JSON.parse(stdout);
-                    
-                    // [DEBUG] Raw metadata investigation
-                    if (pages && pages.length > 0) {
-                        console.log(`[CheckPDF-Raw] First Page Boxes: ${JSON.stringify({
-                            rotate: pages[0].rotate,
-                            media: pages[0].mediabox,
-                            crop: pages[0].cropbox,
-                            trim: pages[0].trimbox
-                        })}`);
-                    }
-
-                    const LARGE_THRESHOLD = 5000; // 약 1.7m (현수막/도면 허용)
-                    const OFFSET_THRESHOLD = 0.5; // 0.5pt 이상의 오프셋은 '이동 메타'로 간주
-
-                    if (Array.isArray(pages)) {
-                        pages.forEach((pg, idx) => {
-                            // 1. 회전 체크
-                            if (pg.rotate && pg.rotate !== 0) {
-                                console.log(`[CheckPDF] Page ${idx+1}: Rotation detected (${pg.rotate} deg)`);
-                                hasRotation = true;
-                            }
-                            
-                            // 2. 모든 박스(Media, Crop, Trim, Art, Bleed) 전수 조사
-                            const boxes = [
-                                { name: 'mediabox', data: pg.mediabox },
-                                { name: 'cropbox', data: pg.cropbox },
-                                { name: 'trimbox', data: pg.trimbox },
-                                { name: 'artbox', data: pg.artbox },
-                                { name: 'bleedbox', data: pg.bleedbox }
-                            ];
-
-                            boxes.forEach(b => {
-                                if (b.data && Array.isArray(b.data) && b.data.length >= 4) {
-                                    const [x, y, x2, y2] = b.data;
-                                    
-                                    // 오프셋 감지: 원점이 0,0이 아니면 정규화 필요
-                                    if (Math.abs(x) > OFFSET_THRESHOLD || Math.abs(y) > OFFSET_THRESHOLD) {
-                                        console.log(`[CheckPDF] Page ${idx+1}: Non-zero origin detected in ${b.name} [${x}, ${y}]`);
-                                        hasRotation = true; 
-                                    }
-
-                                    // 크기 체크 (Large Page)
-                                    const width = Math.abs(x2 - x);
-                                    const height = Math.abs(y2 - y);
-                                    if (width > LARGE_THRESHOLD || height > LARGE_THRESHOLD) {
-                                        console.log(`[CheckPDF] Page ${idx+1}: Large page detected (${Math.round(width)}x${Math.round(height)})`);
-                                        isLargePage = true;
-                                    }
-                                }
-                            });
-                        });
+                    const { PDFDocument } = require('pdf-lib');
+                    const fs = require('fs');
+                    const fileData = fs.readFileSync(safePath);
+                    const pdfDoc = await PDFDocument.load(fileData, { ignoreEncryption: true });
+                    const pdfPages = pdfDoc.getPages();
+                    for (const pg of pdfPages) {
+                        if (pg.getRotation().angle !== 0) {
+                            hasRotation = true;
+                            break;
+                        }
                     }
                 } catch (e) {
-                    console.error("[CheckPDF] JSON Parse Error:", e);
+                    // 읽기 실패 시 안전을 위해 수리 필요로 간주
                     needsRepair = true;
                 }
             }
 
-            // [DEBUG] Track last loaded file for sidebar tools
-            lastLoadedFilePath = filePath;
+            // 분석 결과가 없거나 에러가 있다면 안전을 위해 수리 필요 판정
+            if (pageCount === 0 && !error) needsRepair = true;
 
             resolve({ 
                 success: true, 
                 needsRepair, 
                 hasRotation, 
                 isLargePage,
-                pages: pages || []
+                pages: [] // show-pages 결과는 추후 필요시 파싱 가능
             });
         });
     });
@@ -1743,202 +1724,7 @@ ipcMain.handle('save-temp-pdf', async (event, buffer) => {
     } catch (e) { return { success: false, error: e.message }; }
 });
 
-ipcMain.handle('merge-pdfs-native', async (event, options) => {
-    try {
-        const { sequence, targetPath, openFolder } = options;
-        if (!sequence || !Array.isArray(sequence)) throw new Error("Invalid sequence data");
 
-        const { PDFDocument, degrees } = require('pdf-lib');
-        const mergedPdf = await PDFDocument.create();
-        const documentCache = new Map();
-
-        event.sender.send('merge-progress', { status: '페이지 조합 중...', progress: 10 });
-
-        for (let i = 0; i < sequence.length; i++) {
-            const item = sequence[i];
-            event.sender.send('merge-progress', { 
-                status: `진행 중: ${i + 1} / ${sequence.length}`, 
-                progress: 10 + (i / sequence.length) * 80 
-            });
-
-            if (item.type === 'blank') {
-                const mmToUnits = 2.8346;
-                const tW = (options.targetWidth || 0) * mmToUnits;
-                const tH = (options.targetHeight || 0) * mmToUnits;
-                const mTop = (options.marginTop || 0) * mmToUnits;
-                const mBottom = (options.marginBottom || 0) * mmToUnits;
-                const mLeft = (options.marginLeft || 0) * mmToUnits;
-                const mRight = (options.marginRight || 0) * mmToUnits;
-
-                let fW, fH;
-                if (tW > 0 && tH > 0) {
-                    fW = tW;
-                    fH = tH;
-                } else {
-                    const prevPage = mergedPdf.getPageCount() > 0 ? mergedPdf.getPages()[mergedPdf.getPageCount() - 1] : null;
-                    const size = prevPage ? prevPage.getSize() : { width: 595, height: 841 }; // A4 Default
-                    fW = size.width + mLeft + mRight;
-                    fH = size.height + mTop + mBottom;
-                }
-                mergedPdf.addPage([fW, fH]);
-                continue;
-            }
-
-            if (item.type === 'page' && item.path) {
-                if (!documentCache.has(item.path)) {
-                    const fileBuffer = await fs.promises.readFile(item.path);
-                    const pdf = await PDFDocument.load(fileBuffer, { ignoreEncryption: true });
-                    
-                    // [MOD] 원본의 회전 정보를 파괴적으로 초기화하지 않습니다.
-                    // 대신 나중에 intrinsicRot를 읽어서 드로잉 시 합산합니다.
-                    // pdf.getPages().forEach((p, idx) => {
-                    //     p.setRotation(degrees(0));
-                    // });
-
-                    const copied = await mergedPdf.copyPages(pdf, pdf.getPageIndices());
-                    const embedded = await mergedPdf.embedPages(pdf.getPages());
-                    documentCache.set(item.path, { copied, embedded });
-                }
-
-                const cached = documentCache.get(item.path);
-                if (item.pageIndex >= 0 && item.pageIndex < cached.copied.length) {
-                    const sourcePage = cached.copied[item.pageIndex];
-                    const emb = cached.embedded[item.pageIndex];
-                    
-                    // [CRITICAL] 원본의 태생적 회전 각도를 읽습니다.
-                    // pdf-lib은 0도로 리셋해도 내부 비트맵은 원본 각도를 기억하므로 이를 명시적으로 합산해야 합니다.
-                    const intrinsicRot = sourcePage.getRotation().angle;
-                    const userRot = (item.rotation || 0) % 360;
-                    const totalRot = (intrinsicRot + userRot) % 360;
-
-                    const isIntrinsicRotated90 = intrinsicRot === 90 || intrinsicRot === 270;
-                    const isTotalRotated90 = totalRot === 90 || totalRot === 270;
-
-                    // 시각적 크기는 '원본 고유 각도'가 반영된 상태로 계산합니다.
-                    const mediaBox = sourcePage.getMediaBox();
-                    const originX = mediaBox.x || 0;
-                    const originY = mediaBox.y || 0;
-                    const sW = mediaBox.width;  // 물리적 너비
-                    const sH = mediaBox.height; // 물리적 높이
-                    
-                    const visualSW = isIntrinsicRotated90 ? sH : sW;
-                    const visualSH = isIntrinsicRotated90 ? sW : sH;
-
-                    if (item.split && item.split !== 'none') {
-                        const bleed = (options.centerBleed || 0) * mmToUnits;
-                        
-                        const drawSplit = (sx, sy, sw, sh) => {
-                            let fW = tW > 0 ? tW : sw + mLeft + mRight;
-                            let fH = tH > 0 ? tH : sh + mTop + mBottom;
-                            const newPage = mergedPdf.addPage([fW, fH]);
-                            
-                            let scale = 1.0;
-                            // [CRITICAL] 최종 합산 각도(totalRot)에 따라 슬롯에 들어갈 내용물의 '보여지는 크기'를 결정합니다.
-                            const finalVisibleSW = isTotalRotated90 ? sh : sw;
-                            const finalVisibleSH = isTotalRotated90 ? sw : sh;
-
-                            if (tW > 0 && tH > 0 && isAutoScale) {
-                                scale = Math.min(tW / finalVisibleSW, tH / finalVisibleSH); 
-                            }
-
-                            const scaledContentW = finalVisibleSW * scale;
-                            const scaledContentH = finalVisibleSH * scale;
-
-                            const offsetX = tW > 0 ? (tW - scaledContentW) / 2 : mLeft;
-                            const offsetY = tH > 0 ? (tH - scaledContentH) / 2 : mBottom;
-
-                            // [FIX] 모든 좌표는 '합산된 최종 각도(totalRot)'를 원점으로 계산합니다.
-                            let dx = offsetX - (sx * scale) - (originX * scale);
-                            let dy = offsetY - (sy * scale) - (originY * scale);
-
-                            // 최종 합산 각도에 따른 pdf-lib 원점 보정 (내용물 방향 결정)
-                            if (totalRot === 90) dx += (sH * scale);
-                            else if (totalRot === 180) { dx += (sW * scale); dy += (sH * scale); }
-                            else if (totalRot === 270) dy += (sW * scale);
-
-                            newPage.drawPage(emb, { 
-                                x: dx, y: dy, 
-                                width: sW * scale, height: sH * scale, 
-                                rotate: degrees(totalRot) 
-                            });
-                        };
-
-                        if (item.split === 'horizontal') {
-                            const halfH = visualSH / 2;
-                            drawSplit(0, halfH - bleed, visualSW, halfH + bleed); // Top
-                            drawSplit(0, 0, visualSW, halfH + bleed);             // Bottom
-                        } else if (item.split === 'vertical') {
-                            const halfW = visualSW / 2;
-                            drawSplit(0, 0, halfW + bleed, visualSH);             // Left
-                            drawSplit(halfW - bleed, 0, halfW + bleed, visualSH); // Right
-                        } else if (item.split === 'saddle') {
-                            const halfW = visualSW / 2;
-                            drawSplit(halfW - bleed, 0, halfW + bleed, visualSH); // Right
-                            drawSplit(0, 0, halfW + bleed, visualSH);             // Left
-                        }
-                    } else {
-                        // NORMAL PAGE (NO SPLIT)
-                        let fW = tW > 0 ? tW : visualSW + mLeft + mRight;
-                        let fH = tH > 0 ? tH : visualSH + mTop + mBottom;
-                        const newPage = mergedPdf.addPage([fW, fH]);
-
-                        // [CRITICAL] 일반 페이지도 최종 합산 각도에 따른 시각적 크기(V-W, V-H)를 계산하여 배율 결정
-                        const finalVisibleSW = isTotalRotated90 ? visualSH : visualSW;
-                        const finalVisibleSH = isTotalRotated90 ? visualSW : visualSH;
-
-                        let scale = 1.0;
-                        if (tW > 0 && tH > 0 && isAutoScale) {
-                            scale = Math.min(tW / finalVisibleSW, tH / finalVisibleSH);
-                        }
-
-                        const scaledContentW = finalVisibleSW * scale;
-                        const scaledContentH = finalVisibleSH * scale;
-
-                        const offsetX = tW > 0 ? (tW - scaledContentW) / 2 : mLeft;
-                        const offsetY = tH > 0 ? (tH - scaledContentH) / 2 : mBottom;
-
-                        // [FIX] 최종 합산 각도를 기준으로 모든 좌표 오프셋 결정
-                        let dx = offsetX - (originX * scale);
-                        let dy = offsetY - (originY * scale);
-
-                        if (totalRot === 90) dx += (sH * scale);
-                        else if (totalRot === 180) { dx += (sW * scale); dy += (sH * scale); }
-                        else if (totalRot === 270) dy += (sW * scale);
-
-                        newPage.drawPage(emb, { 
-                            x: dx, y: dy, 
-                            width: sW * scale, height: sH * scale, 
-                            rotate: degrees(totalRot) 
-                        });
-                    }
-                }
-            }
-        }
-
-        const finalBytes = await mergedPdf.save({ useObjectStreams: false });
-        let finalPath = targetPath || path.join(TEMP_DIR, `edited_${Date.now()}.pdf`);
-        
-        // Deduplicate path if exists
-        if (fs.existsSync(finalPath)) {
-            const dir = path.dirname(finalPath);
-            const ext = path.extname(finalPath);
-            const base = path.basename(finalPath, ext);
-            let attempt = 1;
-            while (fs.existsSync(finalPath)) {
-                finalPath = path.join(dir, `${base}_(${attempt})${ext}`);
-                attempt++;
-            }
-        }
-
-        await fs.promises.writeFile(finalPath, finalBytes);
-        if (openFolder) shell.showItemInFolder(finalPath);
-        event.sender.send('merge-progress', { status: '완료!', progress: 100 });
-        return { success: true, path: finalPath };
-    } catch (e) {
-        console.error("Merge Failed:", e);
-        return { success: false, error: e.message };
-    }
-});
 
 // [End of Smart Hybrid Flatten Cleanup]
 

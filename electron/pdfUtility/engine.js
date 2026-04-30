@@ -1,141 +1,170 @@
-const { PDFDocument, degrees } = require('pdf-lib');
+const { PDFDocument } = require('pdf-lib');
 const fs = require('fs');
+const path = require('path');
+const { execFile } = require('child_process');
 
 const mmToUnits = 72 / 25.4;
 
 /**
- * PDF 여백 및 크기 조정 핵심 로직 (v1.9.40)
+ * PDF 여백 및 크기 조정 핵심 로직 (v2.0 Native Engine Hybrid)
+ * [MEMORY FIX] pdf-lib의 대용량 버퍼 할당 문제를 해결하기 위해 
+ * QPDF(병합) + EzImpoEngine.exe(렌더링) 하이브리드 방식을 채택함.
  */
 async function processPdfSequence(sequence, options, onProgress) {
-    const mergedPdf = await PDFDocument.create();
+    const { TEMP_DIR, qpdfPath, enginePath, authToken } = options;
+    const JOB_ID = `util_${Date.now()}`;
+    const megaInputPath = path.join(TEMP_DIR, `mega_input_${JOB_ID}.pdf`);
+    const ticketPath = path.join(TEMP_DIR, `ticket_${JOB_ID}.json`);
+    const outputPath = path.join(TEMP_DIR, `result_${JOB_ID}.pdf`);
 
-    // 옵션값 명시적 추출
     const opt = options || {};
-    const tW = parseFloat(opt.targetWidth || 0) * mmToUnits;
-    const tH = parseFloat(opt.targetHeight || 0) * mmToUnits;
+    const tW = parseFloat(opt.targetWidth || 0); // mm
+    const tH = parseFloat(opt.targetHeight || 0); // mm
     const isAutoScale = opt.isAutoScale !== false;
     const isFixedSize = opt.isFixedSize === true;
     const isMirrorMargin = opt.isMirrorMargin === true;
     
-    const mTop = parseFloat(opt.marginTop || 0) * mmToUnits;
-    const mBottom = parseFloat(opt.marginBottom || 0) * mmToUnits;
-    const mLeft = parseFloat(opt.marginLeft || 0) * mmToUnits;
-    const mRight = parseFloat(opt.marginRight || 0) * mmToUnits;
+    const mTop = parseFloat(opt.marginTop || 0); // mm
+    const mBottom = parseFloat(opt.marginBottom || 0); // mm
+    const mLeft = parseFloat(opt.marginLeft || 0); // mm
+    const mRight = parseFloat(opt.marginRight || 0); // mm
+
+    // 1. 이미지 파일 처리 및 고유 PDF 목록 생성
+    const tempImagePdfs = [];
+    const pathToPdfMap = {}; // 원본 경로 -> 변환된/준비된 PDF 경로
     
-    // [FIX: MEMORY LEAK & OOM 방지]
-    // 1. 동일한 파일 반복 로드 방지
-    // 2. 개별 임베드 시 폰트/이미지 등 리소스가 중복 복사되어 용량이 기하급수적으로 폭발하는 현상 방지
-    const srcPdfCache = {};
-    const embeddedPagesCache = {}; // path -> 임베드된 페이지 배열
-
-    // 고유한 파일 경로만 추출하여 미리 로드하고 모든 페이지를 한 번에 임베드 (리소스 완벽 공유)
-    const uniquePaths = [...new Set(sequence.filter(item => item.type !== 'blank').map(item => item.path))];
-    for (const p of uniquePaths) {
-        if (onProgress) onProgress(0, sequence.length); // 준비 단계 표시
-        const data = await fs.promises.readFile(p);
+    const uniqueSourcePaths = [...new Set(sequence.filter(item => item.type !== 'blank').map(item => item.path))];
+    
+    for (let i = 0; i < uniqueSourcePaths.length; i++) {
+        const p = uniqueSourcePaths[i];
         const ext = p.split('.').pop().toLowerCase();
-
-        if (ext === 'pdf') {
-            const srcPdf = await PDFDocument.load(data, { ignoreEncryption: true });
-            srcPdfCache[p] = srcPdf;
-            
-            // 해당 문서의 모든 페이지를 하나씩 임베드하여 내용이 없는 빈 페이지(Missing Contents) 에러 우회
-            const allPages = srcPdf.getPages();
-            const embedded = [];
-            for (let j = 0; j < allPages.length; j++) {
-                try {
-                    const page = allPages[j];
-                    // 빈 페이지(내용 없음)인 경우 pdf-lib가 저장(save) 단계에서 에러를 발생시키므로 
-                    // 무조건 눈에 보이지 않는 아주 작은 사각형을 캔버스 바깥에 그려 강제로 유효한 Contents 스트림을 보장합니다.
-                    page.drawRectangle({ x: -1000, y: -1000, width: 1, height: 1 });
-
-                    const [embPage] = await mergedPdf.embedPages([page]);
-                    embedded.push(embPage);
-                } catch (err) {
-                    if (err.name === 'MissingPageContentsEmbeddingError' || (err.message && err.message.includes('missing Contents'))) {
-                        embedded.push(null); // 최후의 보루: 그래도 실패하면 null
-                    } else {
-                        throw err;
-                    }
-                }
-            }
-            embeddedPagesCache[p] = embedded;
-        } else if (['jpg', 'jpeg', 'png'].includes(ext)) {
-            // 이미지 파일 처리
+        
+        if (['jpg', 'jpeg', 'png'].includes(ext)) {
+            // 이미지는 메모리 절약을 위해 개별적으로 PDF로 변환
+            const imgData = fs.readFileSync(p);
+            const tempPdf = await PDFDocument.create();
             let img;
-            if (ext === 'png') img = await mergedPdf.embedPng(data);
-            else img = await mergedPdf.embedJpg(data);
+            if (ext === 'png') img = await tempPdf.embedPng(imgData);
+            else img = await tempPdf.embedJpg(imgData);
             
-            embeddedPagesCache[p] = [{ 
-                isImage: true, 
-                img, 
-                width: img.width, 
-                height: img.height 
-            }];
+            const page = tempPdf.addPage([img.width, img.height]);
+            page.drawImage(img, { x: 0, y: 0, width: img.width, height: img.height });
+            
+            const pdfBytes = await tempPdf.save();
+            const tempPath = path.join(TEMP_DIR, `img_temp_${JOB_ID}_${i}.pdf`);
+            fs.writeFileSync(tempPath, pdfBytes);
+            
+            tempImagePdfs.push(tempPath);
+            pathToPdfMap[p] = tempPath;
+        } else {
+            pathToPdfMap[p] = p;
         }
     }
 
+    // 2. QPDF를 사용하여 모든 입력 파일을 하나의 Mega-PDF로 병합 (메모리 효율적)
+    // 각 파일이 Mega-PDF의 어디서 시작하는지 기록
+    const inputOrder = uniqueSourcePaths;
+    const pageOffsets = {};
+    let currentOffset = 0;
+
+    // 페이지 수 확인을 위한 헬퍼
+    const getPageCount = (pdfPath) => new Promise((resolve) => {
+        execFile(qpdfPath, ['--show-npages', pdfPath], (err, stdout) => {
+            if (err) resolve(0);
+            else resolve(parseInt(stdout.trim()) || 0);
+        });
+    });
+
+    for (const p of inputOrder) {
+        pageOffsets[p] = currentOffset;
+        const count = await getPageCount(pathToPdfMap[p]);
+        currentOffset += count;
+    }
+
+    // QPDF 병합 실행
+    await new Promise((resolve, reject) => {
+        const inputs = inputOrder.map(p => pathToPdfMap[p]);
+        const args = ['--empty', '--pages', ...inputs, '--', megaInputPath];
+        execFile(qpdfPath, args, (err) => {
+            if (err) reject(new Error(`QPDF Merge Failed: ${err.message}`));
+            else resolve();
+        });
+    });
+
+    // 3. 네이티브 엔진용 JobTicket 생성
+    const jobTicket = {
+        inputPath: megaInputPath,
+        outputPath: outputPath,
+        authToken: authToken,
+        contentRotation: 0,
+        impositionMode: "UTILITY",
+        autoRotate: false,
+        sheets: []
+    };
+
+    // 4. 시퀀스를 시트로 변환
     for (let i = 0; i < sequence.length; i++) {
-        const item = sequence[i];
         if (onProgress) onProgress(i, sequence.length);
+        const item = sequence[i];
 
         if (item.type === 'blank') {
-            const bW = parseFloat(item.width || 210) * mmToUnits;
-            const bH = parseFloat(item.height || 297) * mmToUnits;
-            mergedPdf.addPage([bW, bH]);
+            const bW = parseFloat(item.width || 210);
+            const bH = parseFloat(item.height || 297);
+            jobTicket.sheets.push({ paperWidth: bW, paperHeight: bH, items: [] });
             continue;
         }
 
-        const emb = embeddedPagesCache[item.path][item.pageIndex];
+        // 원본 페이지 정보 (Mega-PDF 기준)
+        const megaPageIndex = pageOffsets[item.path] + item.pageIndex;
         
-        let sW, sH, rotation;
-        if (emb && emb.isImage) {
-            sW = emb.width;
-            sH = emb.height;
-            rotation = 0;
-        } else {
-            const srcPdf = srcPdfCache[item.path];
-            const srcPage = srcPdf.getPage(item.pageIndex);
-            const size = srcPage.getSize();
-            sW = size.width;
-            sH = size.height;
-            rotation = srcPage.getRotation().angle;
-        }
+        // [OPTIMIZATION] 프론트엔드에서 전달된 정밀 메타데이터 사용 (qpdf 호출 최소화)
+        const sW = item.originalWidth || 210; // mm
+        const sH = item.originalHeight || 297; // mm
+        const rotation = item.originalRotation || 0;
 
         const totalRot = (rotation + (item.rotation || 0)) % 360;
+        const isRotated90 = (totalRot === 90 || totalRot === 270);
+        const visualSW = isRotated90 ? sH : sW;
+        const visualSH = isRotated90 ? sW : sH;
 
-        const visualSW = (totalRot === 90 || totalRot === 270) ? sH : sW;
-        const visualSH = (totalRot === 90 || totalRot === 270) ? sW : sH;
-
-        // 분할 처리 (Split)
-        if (item.split && item.split !== 'none') {
-            const bleed = parseFloat(item.bleed || 0) * mmToUnits;
-            const drawSplit = (sx, sy, sw, sh) => {
-                const newPage = mergedPdf.addPage([sw, sh]);
-                if (emb) newPage.drawPage(emb, { x: -sx, y: -sy, width: sW, height: sH, rotate: degrees(totalRot) });
-            };
-            if (item.split === 'horizontal') {
-                const halfH = visualSH / 2;
-                drawSplit(0, halfH - bleed, visualSW, halfH + bleed);
-                drawSplit(0, 0, visualSW, halfH + bleed);
-            } else if (item.split === 'vertical') {
-                const halfW = visualSW / 2;
-                drawSplit(0, 0, halfW + bleed, visualSH);
-                drawSplit(halfW - bleed, 0, halfW + bleed, visualSH);
-            } else if (item.split === 'saddle') {
-                const halfW = visualSW / 2;
-                drawSplit(halfW - bleed, 0, halfW + bleed, visualSH);
-                drawSplit(0, 0, halfW + bleed, visualSH);
-            }
-            continue;
-        }
-
-        // 여백 및 사이즈 결정
+        // 여백 계산 (Mirror 적용)
         let curMLeft = mLeft;
         let curMRight = mRight;
         if (isMirrorMargin && i % 2 === 1) [curMLeft, curMRight] = [curMRight, curMLeft];
 
-        // 1. 컨텐츠가 그려질 영역(Content Area) 결정
+        // 분할 처리 (Split)
+        if (item.split && item.split !== 'none') {
+            const bleed = parseFloat(item.bleed || 0);
+            const addSplitSheet = (sx, sy, sw, sh) => {
+                const sheet = { paperWidth: sw, paperHeight: sh, items: [] };
+                sheet.items.push({
+                    sourcePageIndex: megaPageIndex,
+                    x: -sx, y: -sy, // 원점 보정
+                    width: sW, height: sH,
+                    rotation: totalRot,
+                    stretch: true, // 유틸리티는 이미 계산된 좌표계 사용
+                    clip: { x: 0, y: 0, width: sw, height: sh } // 사실상 시트 크기로 클립
+                });
+                jobTicket.sheets.push(sheet);
+            };
+
+            if (item.split === 'horizontal') {
+                const halfH = visualSH / 2;
+                addSplitSheet(0, halfH - bleed, visualSW, halfH + bleed); // Top
+                addSplitSheet(0, 0, visualSW, halfH + bleed);             // Bottom
+            } else if (item.split === 'vertical') {
+                const halfW = visualSW / 2;
+                addSplitSheet(0, 0, halfW + bleed, visualSH);             // Left
+                addSplitSheet(halfW - bleed, 0, halfW + bleed, visualSH); // Right
+            } else if (item.split === 'saddle') {
+                const halfW = visualSW / 2;
+                addSplitSheet(halfW - bleed, 0, halfW + bleed, visualSH); // Right
+                addSplitSheet(0, 0, halfW + bleed, visualSH);             // Left
+            }
+            continue;
+        }
+
+        // 일반 페이지 처리
         let contentW = tW > 0 ? tW : visualSW;
         let contentH = tH > 0 ? tH : visualSH;
 
@@ -144,50 +173,53 @@ async function processPdfSequence(sequence, options, onProgress) {
             contentH = Math.max(1, contentH - mTop - mBottom);
         }
 
-        // 2. 최종 페이지 크기(Final Page Size) 결정
         let finalW = isFixedSize ? (tW > 0 ? tW : visualSW) : (contentW + curMLeft + curMRight);
         let finalH = isFixedSize ? (tH > 0 ? tH : visualSH) : (contentH + mTop + mBottom);
 
-        const newPage = mergedPdf.addPage([finalW, finalH]);
-        
-        // 3. 스케일 계산 (확장 모드에서는 원본보다 커지지 않도록 1.0으로 제한)
-        let scaleX = contentW / visualSW;
-        let scaleY = contentH / visualSH;
+        let scale = 1.0;
         if (isAutoScale) {
-            let scale = Math.min(scaleX, scaleY);
-            // [FIX] 가산 방식(확장)일 때는 이미지를 키우지 않고 원본 크기(1.0)를 유지함
+            scale = Math.min(contentW / visualSW, contentH / visualSH);
             if (!isFixedSize && scale > 1.0) scale = 1.0;
-            scaleX = scale; scaleY = scale;
         }
 
-        const scaledW = visualSW * scaleX;
-        const scaledH = visualSH * scaleY;
-        
-        // 4. 좌표 계산 (하단 및 중앙 정렬)
-        let dx = curMLeft + (contentW - scaledW) / 2;
-        let dy = mBottom + (contentH - scaledH) / 2;
+        const scaledW = visualSW * scale;
+        const scaledH = visualSH * scale;
+        const dx = curMLeft + (contentW - scaledW) / 2;
+        const dy = mBottom + (contentH - scaledH) / 2;
 
-        // 5. 회전 보정
-        if (totalRot === 90) dx += (sH * scaleX);
-        else if (totalRot === 180) { dx += (sW * scaleX); dy += (sH * scaleY); }
-        else if (totalRot === 270) dy += (sW * scaleY);
-
-        const drawOptions = { 
-            x: dx, y: dy, 
-            width: sW * scaleX, height: sH * scaleY, 
-            rotate: degrees(totalRot) 
-        };
-
-        if (emb) {
-            if (emb.isImage) {
-                newPage.drawImage(emb.img, drawOptions);
-            } else {
-                newPage.drawPage(emb, drawOptions);
-            }
-        }
+        jobTicket.sheets.push({
+            paperWidth: finalW,
+            paperHeight: finalH,
+            items: [{
+                sourcePageIndex: megaPageIndex,
+                x: dx,
+                y: dy,
+                width: scaledW,
+                height: scaledH,
+                rotation: totalRot,
+                stretch: true
+            }]
+        });
     }
 
-    return await mergedPdf.save();
+    // 5. 네이티브 엔진 실행
+    fs.writeFileSync(ticketPath, JSON.stringify(jobTicket, null, 2));
+
+    await new Promise((resolve, reject) => {
+        execFile(enginePath, [ticketPath], { cwd: path.dirname(enginePath) }, (err, stdout, stderr) => {
+            if (err) reject(new Error(`Native Engine Failed: ${stderr || stdout || err.message}`));
+            else resolve();
+        });
+    });
+
+    // 6. 정리
+    try {
+        fs.unlinkSync(megaInputPath);
+        fs.unlinkSync(ticketPath);
+        tempImagePdfs.forEach(f => fs.unlinkSync(f));
+    } catch(e) {}
+
+    return outputPath;
 }
 
 module.exports = { processPdfSequence };

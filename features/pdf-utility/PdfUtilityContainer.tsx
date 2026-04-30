@@ -67,12 +67,12 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
   const [gridColumns, setGridColumns] = useState(8);
   const [hasManualChanges, setHasManualChanges] = useState(false);
   const [customFileName, setCustomFileName] = useState('');
-  const [alertMsg, setAlertMsg] = useState(''); // [NEW] 알림 메시지 상태
+  const [alertConfig, setAlertConfig] = useState<{ message: string; onConfirm?: () => void; confirmLabel?: string } | null>(null);
   const isInternalChange = useRef(false);
 
-  // [NEW] 커스텀 알림창 표시 함수
-  const showAlert = useCallback((msg: string) => {
-    setAlertMsg(msg);
+  // [NEW] 커스텀 알림/확인창 표시 함수
+  const showAlert = useCallback((message: string, onConfirm?: () => void, confirmLabel?: string) => {
+    setAlertConfig({ message, onConfirm, confirmLabel });
   }, []);
 
   // --- Helper: Insert 모드에서 원본(좌측) 페이지들만 추출 ---
@@ -247,25 +247,26 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
   const handleResetAll = useCallback(() => {
     if (files.length === 0 && visualPages.length === 0) return;
     
-    // [SECURITY] 실수로 데이터를 날리는 것을 방지하기 위해 컨펌
-    if (!window.confirm("모든 작업 내용과 로드된 파일을 초기화하시겠습니까?")) return;
-
-    pushHistory(); // 현재 상태를 히스토리에 저장 (원한다면 되돌릴 수 있게)
-    
-    setFiles([]);
-    setVisualPages([]);
-    setSelectedIndices(new Set());
-    setMode(null);
-    setSplitMode('none');
-    setExtractedPages([]);
-    setHasManualChanges(false);
-    setIsSizeModified(false);
-    setIsMarginModified(false);
-    setIsMergeModified(false);
-    setCustomFileName('');
-    setFirstActionName('');
-    
-    showAlert("모든 데이터가 초기화되었습니다.");
+    // [SECURITY] 실수로 데이터를 날리는 것을 방지하기 위해 커스텀 컨펌 모달 사용
+    showAlert(
+      "모든 작업 내용과 로드된 파일을 초기화하시겠습니까?",
+      () => {
+        pushHistory();
+        setFiles([]);
+        setVisualPages([]);
+        setSelectedIndices(new Set());
+        setMode(null);
+        setSplitMode('none');
+        setExtractedPages([]);
+        setHasManualChanges(false);
+        setIsSizeModified(false);
+        setIsMarginModified(false);
+        setIsMergeModified(false);
+        setCustomFileName('');
+        setFirstActionName('');
+      },
+      "초기화하기"
+    );
   }, [files.length, visualPages.length, pushHistory, setFiles, setVisualPages, setSelectedIndices, showAlert]);
 
   const handleDirectExport = async () => {
@@ -854,61 +855,75 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
     } catch (err) { console.error(err); }
   };
 
-  const handleFileChange = async (e: any) => {
-    const inputFiles = e.target.files as FileList;
-    if (inputFiles && inputFiles.length > 0) {
-      processor.setIsProcessing(true);
-      const inputFilesArray = Array.from(inputFiles) as File[];
-      
-      for (let file of inputFilesArray) {
-        const fileId = Math.random().toString(36).substring(2, 9);
-        try {
-          const isPdf = file.name.toLowerCase().endsWith('.pdf');
-          const newPages: ToolboxVisualPageItem[] = [];
-          
-          let currentPath = (file as any).path;
-          let pdfBuffer = null;
+  const handleFileChange = async (e: any, manualFiles?: File[], forcedPath?: string) => {
+    const inputFilesArray = manualFiles || (e?.target?.files ? Array.from(e.target.files) as File[] : []);
+    if (inputFilesArray.length === 0) return;
 
-          if (isPdf && currentPath) {
-            // [CRITICAL] 모든 PDF를 불러올 때 물리 정규화(Baking) 수행
-            processor.setStatusMessage("문서 분석 및 정규화 중...");
-            processor.setProgress(20);
-            
-            try {
-              const check = await (window as any).electronAPI.checkPdf(currentPath);
-              if (check.success) {
-                processor.setProgress(40);
-                const normResult = await (window as any).electronAPI.normalizePdfStandalone({ filePath: currentPath });
-                
-                if (normResult.success && normResult.outputPath) {
-                  console.log(`[Normalizer] Baked ${currentPath} -> ${normResult.outputPath}`);
-                  currentPath = normResult.outputPath;
-                  // 정규화된 버퍼를 읽어와서 File 객체도 업데이트 (썸네일 생성 등 호환성 위해)
-                  const readRes = await (window as any).electronAPI.readFileBuffer(currentPath);
-                  if (readRes.success && readRes.buffer) {
-                    pdfBuffer = readRes.buffer;
-                    file = new File([pdfBuffer], file.name, { type: 'application/pdf' });
-                    // Electron 특수 속성인 path 보존
-                    (file as any).path = currentPath;
-                  }
+    processor.setIsProcessing(true);
+    
+    for (let file of inputFilesArray) {
+      const fileId = Math.random().toString(36).substring(2, 9);
+      try {
+        const isPdf = file.name.toLowerCase().endsWith('.pdf');
+        const newPages: ToolboxVisualPageItem[] = [];
+        
+        let wasNormalized = !!forcedPath;
+        let currentPath = forcedPath || (file as any).path;
+        let pdfBuffer = null;
+
+        if (isPdf && currentPath && !wasNormalized) {
+          // [1차 방어] 백엔드 분석기를 통한 정규화 판단
+          processor.setStatusMessage("파일 분석 중...");
+          processor.setProgress(10);
+          
+          try {
+            const check = await (window as any).electronAPI.checkPdf(currentPath);
+            if (check.success && (check.hasRotation || check.needsRepair)) {
+              processor.setStatusMessage("문서 분석 및 정규화 중...");
+              const normResult = await (window as any).electronAPI.normalizePdfStandalone({ filePath: currentPath });
+              
+              if (normResult.success && normResult.outputPath) {
+                currentPath = normResult.outputPath;
+                wasNormalized = true;
+                const readRes = await (window as any).electronAPI.readFileBuffer(currentPath);
+                if (readRes.success && readRes.buffer) {
+                  pdfBuffer = readRes.buffer;
+                  file = new File([pdfBuffer], file.name, { type: 'application/pdf' });
+                  (file as any).path = currentPath;
                 }
               }
-            } catch (normErr) {
-              console.warn("[Normalizer] 정규화 실패, 원본 로딩 시도:", normErr);
+            }
+          } catch (normErr) {
+            console.warn("[Normalizer] 1차 정규화 실패:", normErr);
+          }
+        }
+
+        if (isPdf) {
+          const buffer = pdfBuffer || await file.arrayBuffer();
+          const pdf = await PDFDocument.load(buffer, { ignoreEncryption: true });
+          const pdfPages = pdf.getPages();
+          
+          // [2차 방어: DOUBLE-GUARD]
+          // 백엔드가 놓친 회전을 프론트엔드가 잡았다면 즉시 정규화 루프로 재진입
+          const needsForceNormalization = pdfPages.some(p => p.getRotation().angle !== 0);
+          
+          if (needsForceNormalization && !wasNormalized) {
+            console.log("[Utility-Guard] Rotation detected in pdf-lib, forcing self-healing...");
+            processor.setStatusMessage("회전 감지: 정밀 정규화 강제 실행 중...");
+            const forceRes = await (window as any).electronAPI.normalizePdfStandalone({ filePath: currentPath });
+            if (forceRes.success && forceRes.outputPath) {
+              // 수동 파일 리스트와 새 경로를 넘겨 재귀 호출
+              handleFileChange(null, [file], forceRes.outputPath);
+              return;
             }
           }
 
-          if (isPdf) {
-            // 정규화된 버퍼가 없으면 원본에서 읽음
-            const buffer = pdfBuffer || await file.arrayBuffer();
-            const pdf = await PDFDocument.load(buffer, { ignoreEncryption: true });
-            const pdfPages = pdf.getPages();
-            
             pdfPages.forEach((page, j) => {
               const rotation = page.getRotation().angle;
               const mediaBox = page.getMediaBox();
               
               // [CRITICAL] 사용자가 보는 시각적 규격을 정확히 추출
+              // 정규화가 완료된 상태라면 rotation은 0이지만, 혹시 모를 상황에 대비해 뷰포트 계산은 유지합니다.
               const isRotated = rotation === 90 || rotation === 270;
               const vWidth = isRotated ? mediaBox.height : mediaBox.width;
               const vHeight = isRotated ? mediaBox.width : mediaBox.height;
@@ -921,7 +936,7 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
                 originalPageIndex: j, 
                 displayPageIndex: j, 
                 rotation: 0, 
-                baseRotation: 0, // 정규화되었으므로 항상 0
+                baseRotation: 0, // 정규화 로직이 강화되었으므로 로드 후에는 항상 0도 상태(Clean) 유지
                 isDeleted: false, 
                 fileName: file.name,
                 width: Math.round(vWidth * 25.4 / 72),
@@ -978,8 +993,7 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
       processor.setIsProcessing(false);
       processor.setStatusMessage("");
       processor.setProgress(0);
-    }
-    if (e.target && 'value' in e.target) e.target.value = '';
+    if (e?.target && 'value' in e.target) e.target.value = '';
   };
 
   const handleDrop = (e: React.DragEvent) => {
@@ -1237,10 +1251,12 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
         />
       )}
 
-      {/* [NEW] Premium Alert Modal */}
+      {/* [NEW] Premium Alert/Confirm Modal */}
       <ToolboxAlertModal 
-        message={alertMsg} 
-        onClose={() => setAlertMsg('')} 
+        message={alertConfig?.message || ''} 
+        onClose={() => setAlertConfig(null)} 
+        onConfirm={alertConfig?.onConfirm}
+        confirmLabel={alertConfig?.confirmLabel}
       />
     </div>
   </div>
