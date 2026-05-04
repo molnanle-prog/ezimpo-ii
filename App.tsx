@@ -233,7 +233,8 @@ const AppContent: React.FC = () => {
                   downloadUrl: res.downloadUrl,
                   notice: res.notice
                 });
-                setShowUpdateModal(true);
+                // [HINT] Manual Update Modal is disabled to favor GitHub Auto-Updater
+                // setShowUpdateModal(true); 
               }
             }
           })

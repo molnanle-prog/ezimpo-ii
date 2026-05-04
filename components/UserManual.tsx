@@ -2001,6 +2001,18 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
   const renderHistoryGuide = () => {
     const historyData = [
       {
+        version: 'v3.6.8',
+        date: '2026-05-04',
+        title: 'PDF 진단 로직 최적화 및 시스템 안정화 (Final Stable)',
+        highlights: [
+          { title: 'PDF 구조 결함 오지방(False-Positive) 완화', content: "단순 구조 경고와 실제 물리적 결함(회전/오프셋)을 분리하여 메인 엔진에서의 불필요한 변환 유도를 최소화했습니다." },
+          { title: '메인 엔진 로딩 안정성 강화', content: "PDF 분석 단계에서 발생하던 파일 참조 오류(ENOENT)를 해결하여 대용량 파일 불러오기 안정성을 확보했습니다." },
+          { title: '업데이트 시스템 최적화 및 중복 방지', content: "GitHub 자동 업데이트와 구버전용 안내 시스템을 이원화하여 사용자 혼선을 방지했습니다." },
+          { title: '유틸리티 정규화(Normalization) 정밀도 유지', content: "PDF 유틸리티 모드에서는 편집의 완벽성을 위해 사소한 경고도 놓치지 않는 엄격한 진단 기준을 유지합니다." }
+        ],
+        isLatest: true
+      },
+      {
         version: 'v3.6.5',
         date: '2026-04-14',
         title: 'PDF 유틸리티 안정화 및 라이선스 보안 고도화 통합 업데이트',
@@ -2016,7 +2028,7 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
           { title: '🔄 기존 사용자 라이선스 자동 마이그레이션', content: "업데이트 시 기존 인증 정보가 소실되지 않도록 지능형 경로 추적 및 구형 HWID 호환 로직을 탑재했습니다." },
           { title: '💬 에러 안내 정교화 및 UI 개선', content: "기기 이동 제한 시 남은 쿨다운 일수를 실시간으로 안내하며, 라이선스 수동 해제 능을 추가했습니다." }
         ],
-        isLatest: true
+        isLatest: false
       },
       {
         version: 'v3.6.4',
@@ -2158,7 +2170,7 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
           <h3 className="text-2xl font-black text-zinc-900 flex items-center">
             <RefreshCw className="mr-3 text-blue-500" size={28} /> 전체 업데이트 내역
           </h3>
-          <span className="text-[10px] bg-zinc-100 text-zinc-500 px-3 py-1 rounded-full font-bold">Total History (v1.0.0 ~ v3.6.5)</span>
+          <span className="text-[10px] bg-zinc-100 text-zinc-500 px-3 py-1 rounded-full font-bold">Total History (v1.0.0 ~ v3.6.8)</span>
         </div>
 
         <div className="space-y-3">

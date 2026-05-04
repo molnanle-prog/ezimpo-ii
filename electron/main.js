@@ -1599,27 +1599,23 @@ ipcMain.handle('check-pdf', async (event, filePath) => {
     return new Promise(resolve => {
         // [ULTRA-SAFE] --show-pages는 상속된(Inherited) 속성(Rotate, MediaBox 등)을 모두 계산해서 출력합니다.
         // JSON 방식보다 상속 문제 해결에 훨씬 강력합니다.
-        execFile(qpdfPath, ['--decrypt', '--show-pages', safePath, '--'], { cwd }, (error, stdout, stderr) => {
-            if (safePath !== filePath) { try { fs.unlinkSync(safePath); } catch (e) { } }
-            
+        execFile(qpdfPath, ['--decrypt', '--show-pages', safePath, '--'], { cwd }, async (error, stdout, stderr) => {
             let hasRotation = false;
+            let hasWarnings = false;
             let isLargePage = false;
             let needsRepair = !!error || (stderr && stderr.toLowerCase().includes('error'));
             let pageCount = 0;
 
             if (stdout) {
                 // [REINFORCED] 전체 출력물을 대상으로 정규표현식 정밀 스캔
-                // 1. 회전 감지: rotate 뒤에 0이 아닌 숫자가 오는 경우 (rotate 90, rotate -90 등)
                 const hasAnyRotation = /rotate\s+([1-9]|-\d)/i.test(stdout);
-                
-                // 2. 오프셋 감지: 상자 좌표의 원점이 0 0이 아닌 경우 (mediabox 100 0... 등)
-                // 첫 번째나 두 번째 숫자가 0이 아니거나 소수점 오차가 있는 경우 감지
                 const hasAnyOffset = /(mediabox|cropbox|trimbox|bleedbox|artbox)\s+(-?[1-9]|-?0\.[1-9])/i.test(stdout);
                 
-                // 3. 경고/오류 감지: qpdf 출력물에 warning 등이 포함된 경우
-                const hasWarnings = (stderr && stderr.length > 0) || stdout.toLowerCase().includes('warning');
+                // 단순 경고 감지
+                hasWarnings = (stderr && stderr.length > 0) || stdout.toLowerCase().includes('warning');
 
-                if (hasAnyRotation || hasAnyOffset || hasWarnings) {
+                // 실제 물리적 회전/좌표 문제만 hasRotation으로 판정
+                if (hasAnyRotation || hasAnyOffset) {
                     hasRotation = true;
                 }
 
@@ -1632,7 +1628,6 @@ ipcMain.handle('check-pdf', async (event, filePath) => {
             if (!hasRotation && pageCount > 0) {
                 try {
                     const { PDFDocument } = require('pdf-lib');
-                    const fs = require('fs');
                     const fileData = fs.readFileSync(safePath);
                     const pdfDoc = await PDFDocument.load(fileData, { ignoreEncryption: true });
                     const pdfPages = pdfDoc.getPages();
@@ -1651,12 +1646,16 @@ ipcMain.handle('check-pdf', async (event, filePath) => {
             // 분석 결과가 없거나 에러가 있다면 안전을 위해 수리 필요 판정
             if (pageCount === 0 && !error) needsRepair = true;
 
+            // [CLEANUP] 모든 분석이 끝난 후 파일 삭제 (ENOENT 방지)
+            if (safePath !== filePath) { try { fs.unlinkSync(safePath); } catch (e) { } }
+
             resolve({ 
                 success: true, 
                 needsRepair, 
                 hasRotation, 
+                hasWarnings,
                 isLargePage,
-                pages: [] // show-pages 결과는 추후 필요시 파싱 가능
+                pages: [] 
             });
         });
     });

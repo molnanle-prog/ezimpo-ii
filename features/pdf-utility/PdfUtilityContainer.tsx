@@ -878,7 +878,7 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
           
           try {
             const check = await (window as any).electronAPI.checkPdf(currentPath);
-            if (check.success && (check.hasRotation || check.needsRepair)) {
+            if (check.success && (check.hasRotation || check.hasWarnings || check.needsRepair)) {
               processor.setStatusMessage("문서 분석 및 정규화 중...");
               const normResult = await (window as any).electronAPI.normalizePdfStandalone({ filePath: currentPath });
               

@@ -466,7 +466,7 @@ export const usePdfManager = () => {
                     let hasRotationMetadata = checkResult.hasRotation;
                     const needsBaking = checkResult.isLargePage;
                     
-                    // [AUTOMATED GATE] 
+                    // [RELAXED GATE] 29일 이전 수준으로 완화: 단순 경고(Warnings)는 무시하고 실제 회전/좌표 문제시에만 정규화
                     if (hasRotationMetadata) {
                         setStatusMessage('고화질 무손실 물리 정규화 중...');
                         console.log(`[Bridge-Diag] Triggering normalization for: ${pathForSanitization}`);
