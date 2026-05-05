@@ -2523,7 +2523,30 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
         )}
 
         <div className="w-64 bg-zinc-900 border-r border-zinc-800 flex flex-col shrink-0">
-          <div className="p-6 border-b border-zinc-800 text-blue-500 flex items-center space-x-2"><BookOpen size={20} /><span className="text-base font-black uppercase tracking-tighter">Guide</span></div>
+          <div className="p-6 border-b border-zinc-800 text-blue-500 flex items-center justify-between">
+            <div className="flex items-center space-x-2">
+              <BookOpen size={20} />
+              <span className="text-base font-black uppercase tracking-tighter">Guide</span>
+            </div>
+            <span 
+              onClick={async () => {
+                try {
+                  const status = await (window as any).electronAPI.getRemoteSupportStatus();
+                  if (status.enabled) {
+                    if (confirm("원격 기술 지원을 시작하시겠습니까?")) {
+                      await (window as any).electronAPI.launchRemoteSupport();
+                    }
+                  } else {
+                    alert(status.message || "원격 지원이 비활성화되어 있습니다.");
+                  }
+                } catch (e) { console.error(e); }
+              }}
+              className="inline-flex items-center justify-center w-4 h-4 border border-zinc-800 text-[9px] text-zinc-800 rounded-full hover:border-zinc-700 hover:text-zinc-600 cursor-default transition-colors select-none font-black"
+            >
+              H
+            </span>
+          </div>
+
           <nav className="flex-1 overflow-y-auto py-4 px-3 space-y-1">
             {tabs.map((tab) => (
               <button key={tab.id} onClick={() => setActiveTab(tab.id)} className={`w-full flex items-center space-x-3 px-4 py-2.5 text-[13px] font-bold transition-all rounded-xl ${activeTab === tab.id ? 'bg-blue-600 text-white shadow-lg shadow-blue-900/40' : 'text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800'}`}>{tab.icon}<span>{tab.label}</span></button>
@@ -2544,7 +2567,9 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
               <span>스마트 세팅 (키워드)</span>
             </button>
           </nav>
-          <div className="p-6"><button onClick={onClose} className="w-full py-3 bg-zinc-800 text-zinc-300 rounded-xl text-xs font-black border border-zinc-700">닫기</button></div>
+          <div className="p-6">
+            <button onClick={onClose} className="w-full py-3 bg-zinc-800 text-zinc-300 rounded-xl text-xs font-black border border-zinc-700">닫기</button>
+          </div>
         </div>
         <div className="flex-1 flex flex-col bg-white overflow-hidden">
           <div className="px-8 py-5 border-b flex justify-between items-center bg-zinc-50/50">

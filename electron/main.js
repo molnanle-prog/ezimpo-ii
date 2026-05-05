@@ -648,6 +648,45 @@ ipcMain.handle('license-reset', async () => { return licenseFactory.deleteLicens
 ipcMain.handle('save-identity', async (event, { company, userName }) => { return { success: true }; });
 ipcMain.handle('license-request-purchase', async (event, { company, depositor, contact }) => { return await licenseFactory.requestPurchase(company, depositor, contact); });
 
+// [NEW] 원격 기술 지원 관련 핸들러
+ipcMain.handle('remote-support-status', async () => {
+    try {
+        // [GAS 연동] 서버에서 원격 지원 On/Off 상태를 가져옵니다.
+        // 현재는 라이선스 팩토리의 checkStatusAndVersion을 활용하거나 별도 API를 호출할 수 있습니다.
+        const response = await licenseFactory.checkStatusAndVersion('REMOTE_CHECK');
+        return {
+            enabled: response.success && response.notice && response.notice.includes('REMOTE_ON'),
+            message: response.notice || "현재는 원격 지원 시간이 아닙니다."
+        };
+    } catch (e) {
+        return { enabled: false, message: "서버 연결 오류" };
+    }
+});
+
+ipcMain.handle('launch-remote-support', async () => {
+    try {
+        const platform = os.platform();
+        if (platform === 'win32') {
+            // Windows Quick Assist (빠른 지원) 실행
+            // %windir%\system32\quickassist.exe
+            const qaPath = path.join(process.env.windir || 'C:\\Windows', 'System32', 'quickassist.exe');
+            if (fs.existsSync(qaPath)) {
+                exec(`"${qaPath}"`);
+                return { success: true };
+            } else {
+                // 구형 윈도우나 파일이 없는 경우 웹사이트 안내 등으로 대체 가능
+                shell.openExternal('https://support.microsoft.com/ko-kr/windows/quick-assist');
+                return { success: true, msg: '브라우저에서 빠른 지원을 실행합니다.' };
+            }
+        } else {
+            return { success: false, error: 'Windows 전용 기능입니다.' };
+        }
+    } catch (e) {
+        return { success: false, error: e.message };
+    }
+});
+
+
 
 // [NEW] Standalone PDF Normalizer (pdf-lib based)
 // 회전 메타데이터를 물리적으로 박제하고 CropBox를 동기화합니다.

@@ -104,6 +104,7 @@ export const ActionButtons: React.FC<ActionButtonsProps> = ({
         <BookOpen size={14} />
         <span>사용설명서&설정</span>
       </button>
+
       {renderPreflightButton()}
     </div>
   );
