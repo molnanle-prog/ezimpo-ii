@@ -45,7 +45,7 @@ const getAppVersion = () => {
         }
     } catch (e) { }
 
-    return "3.6.8"; // Updated to current version
+    return "3.6.9"; // Updated to current version
 };
 
 let machineIdCache = null; // [PERFORMANCE] In-memory cache for the machine ID
@@ -58,6 +58,33 @@ const getLegacyLicensePath = () => {
 const getLegacyMachineId = () => {
     // 구버전에서 사용했을 법한 단순한 방식의 기기 ID 생성 (hostname + username)
     return `FALLBACK-${os.hostname()}-${os.userInfo().username}`;
+};
+
+// [NEW] v3.6.8 Enhanced Machine ID Components
+const getMacAddress = () => {
+    try {
+        const interfaces = os.networkInterfaces();
+        for (const name in interfaces) {
+            for (const iface of interfaces[name]) {
+                if (!iface.internal && iface.mac && iface.mac !== '00:00:00:00:00:00') {
+                    return iface.mac.toUpperCase();
+                }
+            }
+        }
+    } catch (e) { }
+    return 'NO-MAC';
+};
+
+const getDiskSerial = () => {
+    return new Promise((resolve) => {
+        if (os.platform() !== 'win32') return resolve('NON-WIN');
+        exec('wmic diskdrive get serialnumber', (err, stdout) => {
+            if (err) return resolve('DISK-ERR');
+            const lines = stdout.toString().split('\n');
+            const serial = lines.filter(line => line.trim() !== '' && !line.includes('SerialNumber'))[0];
+            resolve(serial ? serial.trim() : 'NO-SERIAL');
+        });
+    });
 };
 
 const getLicensePath = () => {
@@ -114,50 +141,48 @@ const deleteLicenseFile = () => {
     return false;
 };
 
-const getMachineId = () => {
-    if (machineIdCache) {
-        return Promise.resolve(machineIdCache);
-    }
+const getMachineId = async () => {
+    if (machineIdCache) return machineIdCache;
 
-    return new Promise((resolve) => {
-        const platform = os.platform();
-        let cmd = '';
-        if (platform === 'win32') {
-            cmd = 'wmic csproduct get uuid';
-        } else if (platform === 'darwin') {
-            cmd = 'ioreg -rd1 -c IOPlatformExpertDevice | grep IOPlatformUUID';
-        } else {
-            const id = `UNKNOWN-PLATFORM-${os.hostname()}`;
-            machineIdCache = id;
-            resolve(id);
-            return;
-        }
-        exec(cmd, (err, stdout) => {
-            let id;
-            if (err) {
-                id = `FALLBACK-${os.hostname()}-${os.userInfo().username}`;
-            } else {
-                let rawId = stdout.toString();
-                if (platform === 'win32') {
-                    const lines = rawId.split('\n');
-                    const uuid = lines.filter(line => line.trim() !== '' && !line.includes('UUID'))[0];
-                    id = uuid ? uuid.trim() : 'WIN-NO-UUID';
-                } else if (platform === 'darwin') {
-                    const parts = rawId.split('=');
-                    if (parts.length > 1) {
-                        id = parts[1].replace(/"/g, '').trim();
-                    } else {
-                        id = 'MAC-NO-UUID';
-                    }
-                } else {
-                    id = rawId.trim();
-                }
+    const platform = os.platform();
+    const mac = getMacAddress();
+    const disk = await getDiskSerial();
+    
+    let biosUuid = 'NO-UUID';
+    try {
+        const cmd = platform === 'win32' ? 'wmic csproduct get uuid' : 
+                    platform === 'darwin' ? 'ioreg -rd1 -c IOPlatformExpertDevice | grep IOPlatformUUID' : '';
+        
+        if (cmd) {
+            const stdout = await new Promise(r => exec(cmd, (err, out) => r(out || '')));
+            const rawId = stdout.toString();
+            if (platform === 'win32') {
+                const lines = rawId.split('\n');
+                const uuid = lines.filter(line => line.trim() !== '' && !line.includes('UUID'))[0];
+                biosUuid = uuid ? uuid.trim() : 'WIN-NO-UUID';
+            } else if (platform === 'darwin') {
+                const parts = rawId.split('=');
+                biosUuid = parts.length > 1 ? parts[1].replace(/"/g, '').trim() : 'MAC-NO-UUID';
             }
-            machineIdCache = id;
-            resolve(id);
-        });
-    });
+        }
+    } catch (e) { }
+
+    // [ENHANCED ID v3.6.8] 3요소 조합 (BIOS + Disk + MAC)
+    const combined = `EzV3_${biosUuid}_${disk}_${mac}`;
+    const hashedId = CryptoJS.SHA256(combined).toString().substring(0, 32).toUpperCase();
+    
+    machineIdCache = hashedId;
+    
+    // [COMPATIBILITY] 나중에 검증을 위해 원본 BIOS UUID도 캐시에 보관
+    machineIdCache_bios = biosUuid; 
+    machineIdCache_mac = mac;
+    
+    return hashedId;
 };
+
+// 하위 호환성용 내부 캐시
+let machineIdCache_bios = null;
+let machineIdCache_mac = null;
 
 const encrypt = (data) => {
     try {
@@ -190,20 +215,33 @@ const verifyLicense = async () => {
 
         if (!decryptedData) return { isValid: false, msg: "파일 손상", data: null };
         
-        // [COMPATIBILITY] HWID 체크 보강 (신규 UUID vs 구형 FALLBACK ID)
+        // [COMPATIBILITY v3.6.8] 구형 ID 방식들 확보
+        const biosId = machineIdCache_bios;
+        const macId = machineIdCache_mac;
         const legacyHwid = getLegacyMachineId();
-        const isHwidMatch = (decryptedData.hwid === currentHwid || decryptedData.hwid === legacyHwid);
 
-        if (!isHwidMatch) return { isValid: false, msg: "HWID 불일치", data: null };
+        // 1. 신규 ID와 일치하는가?
+        let isHwidMatch = (decryptedData.hwid === currentHwid);
+        let needsMigration = false;
+
+        // 2. 신규 ID와 다르다면, 구형 ID들과 일치하는가?
+        if (!isHwidMatch) {
+            if (decryptedData.hwid === biosId || decryptedData.hwid === macId || decryptedData.hwid === legacyHwid) {
+                isHwidMatch = true;
+                needsMigration = true; // 구형 방식으로 접속 성공 -> 마이그레이션 대상
+            }
+        }
+
+        if (!isHwidMatch) return { isValid: false, msg: "HWID 불일치 (기기 변경 감지)", data: null };
         
         if (decryptedData.expiry && decryptedData.expiry < Date.now()) return { isValid: false, msg: "기간 만료", data: decryptedData };
 
-        // [SILENT UPDATE] 구형 ID로 인증된 경우, 현재의 UUID 방식으로 파일을 갱신해줌 (보안 레벨업)
-        if (decryptedData.hwid === legacyHwid && decryptedData.hwid !== currentHwid) {
-            console.log("[License] Migrating legacy HWID to UUID...");
-            decryptedData.hwid = currentHwid;
+        // [SILENT MIGRATION v3.6.8] 구형 ID로 인증된 경우, 현재의 Enhanced ID 방식으로 파일을 즉시 갱신
+        if (needsMigration) {
+            console.log(`[License] Silent migration: ${decryptedData.hwid} -> ${currentHwid}`);
+            decryptedData.hwid = currentHwid; // 신규 ID로 교체
             const encryptedString = encrypt(decryptedData);
-            const fileContainer = { version: "1.1", created: new Date().toISOString(), data: encryptedString };
+            const fileContainer = { version: "3.6.9", created: new Date().toISOString(), data: encryptedString };
             fs.writeFileSync(filePath, JSON.stringify(fileContainer, null, 2));
         }
 
@@ -241,12 +279,17 @@ const activateLicense = async (inputKey, companyName, userName, pin, contact, fo
             _t: Date.now().toString()
         };
 
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 10000);
+
         try {
             const response = await fetch(GOOGLE_SCRIPT_URL, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload)
+                body: JSON.stringify(payload),
+                signal: controller.signal
             });
+            clearTimeout(timeoutId);
             
             const rawText = await response.text();
             
@@ -363,12 +406,17 @@ const checkStatusAndVersion = async (key) => {
         _t: Date.now().toString()
     };
 
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10000);
+
     try {
         const response = await fetch(GOOGLE_SCRIPT_URL, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
+            body: JSON.stringify(payload),
+            signal: controller.signal
         });
+        clearTimeout(timeoutId);
 
         if (!response.ok) return { success: false, error: 'Server response not OK' };
 
@@ -415,12 +463,17 @@ const requestPurchase = async (company, depositor, contact) => {
         _t: Date.now().toString()
     };
 
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10000);
+
     try {
         const response = await fetch(GOOGLE_SCRIPT_URL, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
+            body: JSON.stringify(payload),
+            signal: controller.signal
         });
+        clearTimeout(timeoutId);
         if (!response.ok) throw new Error(`서버 연결 실패 (${response.status})`);
         const json = await response.json();
         if (json.result === 'success') {
@@ -492,11 +545,16 @@ const sendBeacon = async (forceStatus = null) => {
 
         const payload = Object.fromEntries(params);
 
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 10000);
+
         fetch(GOOGLE_SCRIPT_URL, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-        }).catch(() => { });
+            body: JSON.stringify(payload),
+            signal: controller.signal
+        }).then(() => clearTimeout(timeoutId))
+        .catch(() => { clearTimeout(timeoutId); });
 
     } catch (e) { }
 };

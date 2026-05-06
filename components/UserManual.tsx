@@ -2001,6 +2001,18 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
   const renderHistoryGuide = () => {
     const historyData = [
       {
+        version: 'v3.6.9',
+        date: '2026-05-06',
+        title: '유틸리티 창 해상도 최적화 및 미리보기 정합성 개선',
+        highlights: [
+          { title: '실행 파일 누락 방어 로직 (Received null 에러 해결)', content: "백신 등에 의해 필수 엔진(qpdf, EzImpoEngine)이 차단/삭제된 경우를 감지하여 사용자에게 명확한 조치 방법을 안내합니다." },
+          { title: '해상도 대응형 유틸리티 창 중앙 정렬', content: "다양한 모니터 환경에서 유틸리티 창이 항상 정중앙에 위치하며, 화면 크기에 맞춰 창 크기가 자동 조절되도록 개선했습니다." },
+          { title: 'PDF 유틸리티 첫 미리보기 방향 오류 수정', content: "첫 번째 '미리보기 적용' 시 용지 방향이 세로로 틀어지던 버그를 해결하고 원본 규격을 완벽히 유지합니다." },
+          { title: 'UI 설정 값 영속성 및 위치 고정', content: "미리보기 적용 후에도 사용자 설정값이 초기화되지 않으며, 창이 헤드를 가리지 않도록 위치 계산 로직을 최적화했습니다." }
+        ],
+        isLatest: true
+      },
+      {
         version: 'v3.6.8',
         date: '2026-05-04',
         title: 'PDF 진단 로직 최적화 및 시스템 안정화 (Final Stable)',
@@ -2010,7 +2022,7 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
           { title: '업데이트 시스템 최적화 및 중복 방지', content: "GitHub 자동 업데이트와 구버전용 안내 시스템을 이원화하여 사용자 혼선을 방지했습니다." },
           { title: '유틸리티 정규화(Normalization) 정밀도 유지', content: "PDF 유틸리티 모드에서는 편집의 완벽성을 위해 사소한 경고도 놓치지 않는 엄격한 진단 기준을 유지합니다." }
         ],
-        isLatest: true
+        isLatest: false
       },
       {
         version: 'v3.6.5',
@@ -2170,7 +2182,7 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
           <h3 className="text-2xl font-black text-zinc-900 flex items-center">
             <RefreshCw className="mr-3 text-blue-500" size={28} /> 전체 업데이트 내역
           </h3>
-          <span className="text-[10px] bg-zinc-100 text-zinc-500 px-3 py-1 rounded-full font-bold">Total History (v1.0.0 ~ v3.6.8)</span>
+          <span className="text-[10px] bg-zinc-100 text-zinc-500 px-3 py-1 rounded-full font-bold">Total History (v1.0.0 ~ v3.6.9)</span>
         </div>
 
         <div className="space-y-3">

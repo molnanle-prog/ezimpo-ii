@@ -1,8 +1,8 @@
 {
   "name": "ezimpo-studio",
   "private": true,
-  "version": "3.6.8",
-  "description": "EzImpo Professional Imposition Tool v3.6.8 - Ultra Edition (GOLDEN-STABLE)",
+  "version": "3.6.9",
+  "description": "EzImpo Professional Imposition Tool v3.6.9 - Ultra Edition (GOLDEN-STABLE)",
   "author": {
     "name": "에이에스컴 종합몰",
     "email": "asmail77@naver.com"
@@ -90,7 +90,8 @@
       "createStartMenuShortcut": true,
       "shortcutName": "EzImpo Studio",
       "runAfterFinish": true,
-      "deleteAppDataOnUninstall": true
+      "deleteAppDataOnUninstall": true,
+      "include": "installer.nsh"
     },
     "publish": [
       {

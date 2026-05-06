@@ -42,11 +42,22 @@ function registerPdfUtilityHandlers(mainWindow, TEMP_DIR, resolveBinaryPath, SEC
             const { sequence, targetPath, openFolder } = options;
             
             // [MOD] 네이티브 엔진 및 QPDF 경로 주입
+            const qpdfPath = resolveBinaryPath('qpdf.exe');
+            const enginePath = resolveBinaryPath('EzImpoEngine.exe');
+
+            // [SECURITY] 필수 바이너리가 없는 경우 명확한 에러 반환
+            if (!qpdfPath || !enginePath) {
+                const missing = [];
+                if (!qpdfPath) missing.push('qpdf.exe');
+                if (!enginePath) missing.push('EzImpoEngine.exe');
+                throw new Error(`필수 실행 파일이 누락되었습니다: ${missing.join(', ')}\n프로그램을 다시 설치하거나 백신 실시간 감시를 확인해 주세요.`);
+            }
+
             const engineOptions = {
                 ...options,
                 TEMP_DIR,
-                qpdfPath: resolveBinaryPath('qpdf.exe'),
-                enginePath: resolveBinaryPath('EzImpoEngine.exe'),
+                qpdfPath,
+                enginePath,
                 authToken: SECURE_TOKEN
             };
 

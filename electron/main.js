@@ -289,13 +289,27 @@ ipcMain.on('open-pdf-utility', (event, initialTab) => {
         console.error('Failed to load utility bounds:', err);
     }
 
-    const mainBounds = mainWindow.getBounds();
-    const x = Math.round(mainBounds.x + (mainBounds.width - savedBounds.width) / 2);
-    const y = Math.round(mainBounds.y + (mainBounds.height - savedBounds.height) / 2);
+    const display = screen.getDisplayMatching(mainWindow.getBounds());
+    const { width: displayW, height: displayH } = display.workAreaSize;
+    const { x: displayX, y: displayY } = display.workArea;
+
+    // [MODIFIED] 해상도 대응형 크기 계산 (화면의 90%를 초과하지 않도록 캡핑)
+    const maxWidth = Math.round(displayW * 0.95);
+    const maxHeight = Math.round(displayH * 0.95);
+
+    let targetWidth = Math.min(savedBounds.width || 1800, maxWidth);
+    let targetHeight = Math.min(savedBounds.height || 1280, maxHeight);
+
+    // 해상도가 매우 낮을 경우를 대비한 최소 크기 조정
+    if (targetWidth < 1200) targetWidth = Math.min(1200, maxWidth);
+    if (targetHeight < 800) targetHeight = Math.min(800, maxHeight);
+
+    const x = Math.round(displayX + (displayW - targetWidth) / 2);
+    const y = Math.round(displayY + (displayH - targetHeight) / 2);
 
     utilityWindow = new BrowserWindow({
-        width: savedBounds.width,
-        height: savedBounds.height,
+        width: targetWidth,
+        height: targetHeight,
         x: x,
         y: y,
         frame: false,
@@ -1115,11 +1129,19 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
             });
             const ticketPath = path.join(TEMP_DIR, `ticket_${chunkIndex}.json`);
             fs.writeFileSync(ticketPath, JSON.stringify(jobTicket, null, 2));
+            const timeoutMs = 300000; // 5 minutes
             await new Promise((resolve, reject) => {
-                execFile(targetExe, [ticketPath], { cwd: engineDir }, (error, stdout, stderr) => {
+                execFile(targetExe, [ticketPath], { cwd: engineDir, timeout: timeoutMs }, (error, stdout, stderr) => {
                     if (safeInputPath !== originalFilePath) { try { fs.unlinkSync(safeInputPath); } catch (e) { } }
-                    if (error) return reject(new Error(`Engine Error: ${stderr || stdout || error.message}`));
-                    if (!fs.existsSync(outputPath)) return reject(new Error("Output missing"));
+                    
+                    if (error) {
+                        let errMsg = stderr || stdout || error.message;
+                        if (error.code === 'ETIMEDOUT') {
+                            errMsg = `엔진 응답 없음: 5분 동안 작업 진행이 감지되지 않아 중단되었습니다. (Stall Detected)\n파일이 너무 크거나 복잡한지 확인해주세요.`;
+                        }
+                        return reject(new Error(errMsg));
+                    }
+                    if (!fs.existsSync(outputPath)) return reject(new Error("엔진 처리 결과 파일이 생성되지 않았습니다. (Output missing)"));
                     resolve();
                 });
             });
@@ -1803,7 +1825,60 @@ ipcMain.handle('sanitize-pdf', async (event, filePath) => {
     }
 });
 
-ipcMain.handle('merge-pdf-chunks', async (event, chunkPaths, defaultFileName) => { const { filePath } = await dialog.showSaveDialog(mainWindow, { title: 'PDF 저장', defaultPath: defaultFileName, filters: [{ name: 'PDF Files', extensions: ['pdf'] }] }); if (!filePath) return { success: false, cancelled: true }; let targetPath = filePath; let attempt = 0; const maxAttempts = 20; while (true) { try { await mergePdfFiles(chunkPaths, targetPath); shell.showItemInFolder(targetPath); return { success: true, filePath: targetPath, renamed: attempt > 0 }; } catch (e) { const errStr = e.message || ''; const isLocked = errStr.includes('Permission denied') || errStr.includes('EBUSY') || errStr.includes('파일 열림 오류'); if (isLocked && attempt < maxAttempts) { attempt++; const dir = path.dirname(filePath); const ext = path.extname(filePath); const name = path.basename(filePath, ext); targetPath = path.join(dir, `${name}_${attempt}${ext}`); console.log(`[Auto-Rename] Target locked. Retrying with: ${targetPath}`); continue; } else { return { success: false, error: e.message }; } } break; } });
+ipcMain.handle('merge-pdf-chunks', async (event, chunkPaths, defaultFileName) => { 
+    const { filePath } = await dialog.showSaveDialog(mainWindow, { 
+        title: 'PDF 저장', 
+        defaultPath: defaultFileName, 
+        filters: [{ name: 'PDF Files', extensions: ['pdf'] }] 
+    }); 
+    
+    if (!filePath) return { success: false, cancelled: true }; 
+    
+    let targetPath = filePath; 
+    let attempt = 0; 
+    const maxAttempts = 20; 
+    
+    while (true) { 
+        try { 
+            // [STALL-PROTECTION] 병합 과정에도 5분 타임아웃 적용
+            await new Promise((resolve, reject) => {
+                const qpdfPath = resolveBinaryPath('qpdf.exe');
+                if (!qpdfPath) return reject(new Error("QPDF 엔진을 찾을 수 없습니다."));
+                
+                const args = ['--empty', '--pages', ...chunkPaths, '--', targetPath];
+                execFile(qpdfPath, args, { cwd: path.dirname(qpdfPath), timeout: 300000 }, (err, stdout, stderr) => {
+                    if (err) {
+                        if (err.code === 'ETIMEDOUT') return reject(new Error("파일 병합 시간 초과: 5분 동안 응답이 없습니다."));
+                        const rawError = stderr || stdout || err.message;
+                        if (rawError.includes('Permission denied')) {
+                            reject(new Error(`[파일 열림 오류]\n저장하려는 파일이 다른 프로그램에서 열려 있습니다.`));
+                        } else {
+                            reject(new Error(rawError));
+                        }
+                    } else resolve();
+                });
+            });
+            
+            shell.showItemInFolder(targetPath); 
+            return { success: true, filePath: targetPath, renamed: attempt > 0 }; 
+        } catch (e) { 
+            const errStr = e.message || ''; 
+            const isLocked = errStr.includes('Permission denied') || errStr.includes('EBUSY') || errStr.includes('파일 열림 오류'); 
+            if (isLocked && attempt < maxAttempts) { 
+                attempt++; 
+                const dir = path.dirname(filePath); 
+                const ext = path.extname(filePath); 
+                const name = path.basename(filePath, ext); 
+                targetPath = path.join(dir, `${name}_${attempt}${ext}`); 
+                console.log(`[Auto-Rename] Target locked. Retrying with: ${targetPath}`); 
+                continue; 
+            } else { 
+                return { success: false, error: e.message }; 
+            } 
+        } 
+        break; 
+    } 
+});
 
 // [UPDATED] create-optimized-pdf accepts pagesToProcess argument
 ipcMain.handle('create-optimized-pdf', async (event, { filePath, dpi, quality, pagesToProcess }) => {
@@ -1898,4 +1973,14 @@ ipcMain.handle('save-pdf-and-open', async (event, { pdfData, fileName }) => {
         console.error("[SaveAndOpen] Failed:", e);
         return { success: false, error: e.message };
     }
+    ipcMain.handle('check-utility-binaries', async () => {
+        const qpdfPath = resolveBinaryPath('qpdf.exe');
+        const enginePath = resolveBinaryPath('EzImpoEngine.exe');
+        return {
+            qpdf: !!qpdfPath,
+            engine: !!enginePath,
+            qpdfPath,
+            enginePath
+        };
+    });
 });

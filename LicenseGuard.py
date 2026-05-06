@@ -30,8 +30,36 @@ SECRET_SALT = _get_secure_salt() # JS와 공유하는 시크릿 키
 CONFIG_FILE = "launcher.json"
 LICENSE_FILE = "license.dat"
 
+def get_bios_uuid():
+    try:
+        if sys.platform == "win32":
+            cmd = "wmic csproduct get uuid"
+            output = subprocess.check_output(cmd, shell=True).decode()
+            lines = [l.strip() for l in output.split('\n') if l.strip()]
+            if len(lines) > 1: return lines[1]
+    except: pass
+    return "NO-UUID"
+
+def get_disk_serial():
+    try:
+        if sys.platform == "win32":
+            cmd = "wmic diskdrive get serialnumber"
+            output = subprocess.check_output(cmd, shell=True).decode()
+            lines = [l.strip() for l in output.split('\n') if l.strip()]
+            if len(lines) > 1: return lines[1]
+    except: pass
+    return "NO-SERIAL"
+
+def get_mac_address():
+    return str(uuid.getnode()).upper()
+
 def get_machine_id():
-    return str(uuid.getnode())
+    bios = get_bios_uuid()
+    disk = get_disk_serial()
+    mac = get_mac_address()
+    combined = f"EzV3_{bios}_{disk}_{mac}"
+    # [v3.6.8] JS와 동일한 알고리즘 (Hashed Combined ID)
+    return hashlib.sha256(combined.encode()).hexdigest()[:32].upper()
 
 def get_cipher():
     """기기 고유 ID와 시크릿 키를 조합하여 암호화 키 생성"""
@@ -126,10 +154,29 @@ def check_local_license():
             if not data:
                 return False
             
-            # [보안] 기기 ID 검증
-            if data.get('machineId') != get_machine_id():
+            # [보안] 기기 ID 검증 (v3.6.8 마이그레이션 지원)
+            current_id = get_machine_id()
+            stored_id = data.get('machineId')
+            
+            is_match = (stored_id == current_id)
+            needs_migration = False
+            
+            if not is_match:
+                # 구형 방식(MAC 주소 단독)과 비교
+                legacy_mac = get_mac_address()
+                legacy_bios = get_bios_uuid()
+                if stored_id == legacy_mac or stored_id == legacy_bios:
+                    is_match = True
+                    needs_migration = True
+            
+            if not is_match:
                 return False
             
+            # [SILENT MIGRATION] 구형 ID인 경우 즉시 신규 ID로 갱신 저장
+            if needs_migration:
+                data['machineId'] = current_id
+                save_local_license(data.get('key'), data.get('contact'), "RETRY" if data.get('pinLen') else "")
+
             # [NEW] TEST 라이선스인 경우, 런처에서 자동으로 넘어가지 않고
             # 사용자가 정보를 수정할 수 있도록 UI를 강제 표시함 (단, valid인 경우만 체크)
             if data.get('key') == 'TEST':
@@ -155,7 +202,7 @@ def save_local_license(key, contact, pin):
 # --- Main Entry Point ---
 
 config = load_config()
-PRODUCT_VERSION = config.get('version', '3.6.8')
+PRODUCT_VERSION = config.get('version', '3.6.9')
 TARGET_EXE = config.get('targetExecutable')
 PRODUCT_NAME = config.get('productName', 'EzImpo Studio')
 
@@ -273,6 +320,6 @@ btn_submit = tk.Button(root, text="인증하기", bg="#4f46e5", fg="white", font
 btn_submit.pack(fill="x", padx=25, pady=25)
 
 # [NEW] 푸터 안내
-tk.Label(root, text="EzImpo Security Hardened v3.6.8", fg="gray", font=("Arial", 8)).pack(side="bottom", pady=5)
+tk.Label(root, text="EzImpo Security Hardened v3.6.9", fg="gray", font=("Arial", 8)).pack(side="bottom", pady=5)
 
 root.mainloop()

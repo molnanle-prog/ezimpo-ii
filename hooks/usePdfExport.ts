@@ -39,6 +39,15 @@ export const usePdfExport = (
             const electronAPI = (window as any).electronAPI;
             const isElectron = !!electronAPI;
 
+            // [SECURITY] 내보내기 직전 라이선스 상태 최종 강제 검증
+            if (isElectron) {
+                setExportStatus('라이선스 상태 최종 확인 중...');
+                const licenseCheck = await electronAPI.license.getInfo();
+                if (licenseCheck.status === 'expired') {
+                    throw new Error("라이선스 기간이 만료되었습니다. 관리자에게 문의하거나 체험판 모드로 계속해주세요.");
+                }
+            }
+
             const { job, ui } = state;
 
             setExportStatus('원본 파일 파일 시스템 매핑 중...');
@@ -188,19 +197,17 @@ export const usePdfExport = (
                 }
 
                 const fontAssets: Record<string, string> = {};
-                const totalBatches = 1;
+                const sheetsPerBatch = 50; // [STALL-PROTECTION] 50매 단위로 나누어 엔진 호출
+                const totalBatches = Math.ceil(allLayouts.length / sheetsPerBatch);
                 const chunkPaths: string[] = [];
 
                 const finalExportSettings = {
                     ...job,
-                    autoRotate: false, // [FIX] 개별 슬롯(Slot)에서 이미 계산됨 (중복 방지)
+                    autoRotate: false, 
                     AutoRotate: false, 
                     contentScaleX: state.job.contentScaleX,
                     contentScaleY: state.job.contentScaleY,
                     originalSize: job.originalSize,
-
-                    // [VERSION 3.6.6-FINAL-GOLDEN] 3.5.0에서 검증된 '엔진의 독자 비율 계산 차단' 설정을 도입합니다.
-                    // [VERSION 3.6.6-FINAL-V3] 전역 엔진 설정도 자동 회전 여부에 따라 동적으로 제어
                     keepRatio: state.job.enableAutoRotate ? true : false,
                     stretch: state.job.enableAutoRotate ? false : true,
                     forceStretch: state.job.enableAutoRotate ? false : true,
@@ -212,7 +219,7 @@ export const usePdfExport = (
                 };
 
                 for (let b = 0; b < totalBatches; b++) {
-                    const batchLayouts = allLayouts.map(layout => ({
+                    const batchLayouts = allLayouts.slice(b * sheetsPerBatch, (b + 1) * sheetsPerBatch).map(layout => ({
                         ...layout,
                         slots: layout.slots.map(slot => {
                             // [Zero-Metadata PERFECT PARITY]
@@ -220,11 +227,6 @@ export const usePdfExport = (
                             const curCB = slot.contentBox;
                             const cx = curCB.x + curCB.width / 2;
                             const cy = curCB.y + curCB.height / 2;
-
-                            // [VERSION 3.6.6-FINAL-SUCCESS] ABSOLUTE ALIGNMENT STRATEGY
-                            // 엔진이 "상자가 좁다"고 오해하여 발생시키는 '조기 축소'를 완전히 차단합니다.
-                            // 너비/높이를 미리 스왑하지 않고 원본 크기 그대로 전달한 뒤, 회전 플래그에 운명을 맡깁니다.
-                            const isPathA = state.job.enableAutoRotate && slot.isAutoRotated;
 
                             return {
                                 ...slot,
@@ -236,41 +238,28 @@ export const usePdfExport = (
                                 MaintainAspectRatio: false,
                                 StretchContent: false,
                                 FillMode: 'None',
-                                
-                                // 엔진용 교정 좌표 주입: 이제 generateSheetLayout(..., true)에서 이미 완료되었습니다.
                                 width: curCB.width,
                                 height: curCB.height,
                                 x: cx - curCB.width / 2,
-                                // [VERSION 3.6.6-FINAL-SUCCESS] GLOBAL FIDELITY LOCKDOWN
-                                // 엔진이 원본 크기를 보고 "안 들어간다"고 멋대로 판단하는 것을 방지하기 위해 
-                                // 모든 슬롯의 'originalSize' 정보를 삭제하여 엔진의 모든 자동 축소 지능을 완전히 무력화합니다.
                                 originalSize: undefined, 
                                 scaleX: slot.scaleX,
                                 scaleY: slot.scaleY,
                                 keepsRatio: true,
                                 isRotated: slot.isRotated,
                                 isBackDoc: slot.isBackDoc,
-                                IsBackDoc: slot.isBackDoc, // 엔진 호환성용
-
-                                // [COMPATIBILITY] C# 엔진용 재단선 플래그 (PascalCase)
+                                IsBackDoc: slot.isBackDoc, 
                                 CropMarkFlags: {
                                     Top: slot.cropMarkFlags.top,
                                     Bottom: slot.cropMarkFlags.bottom,
                                     Left: slot.cropMarkFlags.left,
                                     Right: slot.cropMarkFlags.right
                                 },
-                                // [DOUBLE-GUARD] 개별 플래그 주입
                                 ShowTop: slot.cropMarkFlags.top,
                                 ShowBottom: slot.cropMarkFlags.bottom,
                                 ShowLeft: slot.cropMarkFlags.left,
                                 ShowRight: slot.cropMarkFlags.right,
-                                
-                                // [FOLD-MARK SAFETY] 플래그가 꺼진 경우 중앙 표식도 제거하여 침범 방지
                                 centerMarkX: (slot.cropMarkFlags.top || slot.cropMarkFlags.bottom) ? slot.centerMarkX : null,
                                 CenterMarkX: (slot.cropMarkFlags.top || slot.cropMarkFlags.bottom) ? slot.centerMarkX : null,
-                                
-                                // [RESTORED] TwoPageLayout (2P 모드용 슬라이드 좌표 데이터)
-                                // [UNIFIED] C# Engine & Bridge Standard (PascalCase)
                                 TwoPageLayout: slot.twoPageLayout ? {
                                     Slides: slot.twoPageLayout.slides.map(slide => ({
                                         SourcePage: slide.sourcePage,
@@ -279,13 +268,12 @@ export const usePdfExport = (
                                         Rotation: (slide.rotation !== undefined) ? slide.rotation : finalRotation
                                     }))
                                 } : undefined,
-
                                 stampItems: slot.stampItems
                             };
                         })
                     }));
 
-                    setExportStatus(`[C# 엔진] 전체 ${totalExportSheets} 페이지 고속 처리 중...`);
+                    setExportStatus(`[C# 엔진] 데이터 그룹 생성 중 (${b + 1}/${totalBatches})...`);
 
                     const result = await electronAPI.processImpositionChunk({
                         chunkIndex: b,

@@ -94,6 +94,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   
   // [New] Remote Support
   getRemoteSupportStatus: () => ipcRenderer.invoke('remote-support-status'),
-  launchRemoteSupport: () => ipcRenderer.invoke('launch-remote-support')
+  launchRemoteSupport: () => ipcRenderer.invoke('launch-remote-support'),
+
+  // [New] Self-Diagnosis
+  checkUtilityBinaries: () => ipcRenderer.invoke('check-utility-binaries')
 });
 

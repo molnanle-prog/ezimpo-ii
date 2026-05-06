@@ -25,7 +25,27 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
     initPdfEngine()
       .then(() => setEngineReady(true))
       .catch(err => console.error("PDF Engine initialization failed in utility:", err));
-  }, []);
+
+    // [v3.6.9] 필수 바이너리(안티바이러스 오탐지) 자가 진단
+    const checkBinaries = async () => {
+      const electronAPI = (window as any).electronAPI;
+      if (electronAPI?.checkUtilityBinaries) {
+        const status = await electronAPI.checkUtilityBinaries();
+        if (!status.qpdf || !status.engine) {
+          const missing = [];
+          if (!status.qpdf) missing.push('qpdf.exe');
+          if (!status.engine) missing.push('EzImpoEngine.exe');
+          
+          showAlert(
+            `[보안 알림] 필수 실행 파일(${missing.join(', ')})이 누락되었습니다.\n\n이는 주로 백신 프로그램(알약, V3, Defender 등)이 파일을 위험 요소로 오해하여 삭제했을 때 발생합니다.\n\n[해결 방법]\n1. 백신의 [보호 기록/차단 목록]에서 해당 파일을 찾아 '복원' 및 '제외' 설정\n2. 프로그램을 다시 설치하여 파일 복구\n3. 설치 후에는 해당 폴더를 백신 검사 제외 대상으로 등록 권장`,
+            () => {},
+            "확인"
+          );
+        }
+      }
+    };
+    checkBinaries();
+  }, [showAlert]);
 
   const { files, setFiles, visualPages, setVisualPages, addFile } = useToolboxFiles();
   const { 
@@ -624,7 +644,11 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
       ? visualPages.filter(p => p.targetFileId !== files[0]?.id && (p.sourceFileId || p.fileId) !== files[0]?.id)
       : [];
 
-    const result = await processor.executeMerge(files, currentPages, true, targetWidth, targetHeight, isAutoScale, margins, isFixedSize, isMirrorMargin, centerBleed);
+    // [FIX] 사용자가 명시적으로 사이즈를 수정하지 않았다면 0을 전달하여 엔진이 원본 사이즈를 유지하게 함
+    const finalTW = isSizeModified ? targetWidth : 0;
+    const finalTH = isSizeModified ? targetHeight : 0;
+
+    const result = await processor.executeMerge(files, currentPages, true, finalTW, finalTH, isAutoScale, margins, isFixedSize, isMirrorMargin, centerBleed);
     if (result && typeof result === 'object' && result.file) {
       const resultFile = result.file;
       
@@ -763,7 +787,12 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
     const exportablePages = getExportablePages();
     // [MOD] 커스텀 파일명이 있으면 우선 사용, 없으면 자동 생성된 작업명 사용
     const finalAction = customFileName || firstActionName || getActionName();
-    await processor.executeMerge(files, exportablePages, false, targetWidth, targetHeight, isAutoScale, margins, isFixedSize, isMirrorMargin, centerBleed, undefined, finalAction);
+    
+    // [FIX] 사이즈 수정이 없으면 0으로 전달
+    const finalTW = isSizeModified ? targetWidth : 0;
+    const finalTH = isSizeModified ? targetHeight : 0;
+
+    await processor.executeMerge(files, exportablePages, false, finalTW, finalTH, isAutoScale, margins, isFixedSize, isMirrorMargin, centerBleed, undefined, finalAction);
     setIsSizeModified(false);
     setIsMarginModified(false);
     setIsMergeModified(false);

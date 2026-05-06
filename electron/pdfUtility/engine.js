@@ -12,6 +12,10 @@ const mmToUnits = 72 / 25.4;
  */
 async function processPdfSequence(sequence, options, onProgress) {
     const { TEMP_DIR, qpdfPath, enginePath, authToken } = options;
+    
+    if (!qpdfPath) throw new Error("QPDF 실행 파일 경로가 유효하지 않습니다 (Received null).");
+    if (!enginePath) throw new Error("EzImpo 엔진 실행 파일 경로가 유효하지 않습니다 (Received null).");
+
     const JOB_ID = `util_${Date.now()}`;
     const megaInputPath = path.join(TEMP_DIR, `mega_input_${JOB_ID}.pdf`);
     const ticketPath = path.join(TEMP_DIR, `ticket_${JOB_ID}.json`);
