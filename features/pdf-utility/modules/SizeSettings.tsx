@@ -11,7 +11,7 @@ interface SizeSettingsProps {
   setIsAutoScale: (val: boolean) => void;
 }
 
-export const SizeSettings: React.FC<SizeSettingsProps> = (props) => {
+export function SizeSettings(props: SizeSettingsProps) {
   return (
     <div className="space-y-2">
       <div className="flex items-center space-x-2 mb-1">

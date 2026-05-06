@@ -16,7 +16,7 @@ interface MarginSettingsProps {
   isAutoScale: boolean;
 }
 
-export const MarginSettings: React.FC<MarginSettingsProps> = (props) => {
+export function MarginSettings(props: MarginSettingsProps) {
   return (
     <div className="space-y-2">
       <div className="flex items-center space-x-2 mb-1">

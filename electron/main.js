@@ -64,6 +64,7 @@ let lastLoadedFilePath = null; // [DEBUG] Tracking for sidebar debug tools
 const initDirs = () => {
     if (!fs.existsSync(TEMP_DIR)) fs.mkdirSync(TEMP_DIR, { recursive: true });
     if (!fs.existsSync(BIN_DIR)) fs.mkdirSync(BIN_DIR, { recursive: true });
+    syncBinaries(); // [v3.6.9] 바이너리 자가 치유 실행
     if (!fs.existsSync(USER_FONTS_DIR)) {
         try {
             fs.mkdirSync(USER_FONTS_DIR, { recursive: true });
@@ -93,6 +94,26 @@ const cleanupTempDir = () => {
     }
 };
 
+const syncBinaries = () => {
+    const required = ['EzImpoEngine.exe', 'qpdf.exe', 'fix-qdf.exe', 'qpdf30.dll', 'zlib-flate.exe'];
+    for (const f of required) {
+        try {
+            const resPath = path.join(process.resourcesPath, 'bin', f);
+            const userPath = path.join(BIN_DIR, f);
+            
+            if (fs.existsSync(resPath)) {
+                // [HEALING] 만약 userData에 없거나 크기가 다르면 리소스에서 복사 (백신 오탐지 대응)
+                if (!fs.existsSync(userPath) || fs.statSync(resPath).size !== fs.statSync(userPath).size) {
+                    fs.copyFileSync(resPath, userPath);
+                    console.log(`[BinarySync] ${f} deployed to userData.`);
+                }
+            }
+        } catch (e) {
+            console.error(`[BinarySync] Failed to sync ${f}:`, e);
+        }
+    }
+};
+
 const resolveBinaryPath = (fileName) => {
     if (isDev) {
         const devBinPaths = [
@@ -105,12 +126,13 @@ const resolveBinaryPath = (fileName) => {
         }
     }
     
-    // [SECURITY] 배포 환경 리소스를 최우선으로 확인하여 외부 바이너리 주입 방지
+    // [SECURITY] 윈도우 보안 정책(AppLocker 등) 대응을 위해 userData 실행 권장
+    const userDataPath = path.join(BIN_DIR, fileName);
+    if (fs.existsSync(userDataPath)) return userDataPath;
+
     const resourcePath = path.join(process.resourcesPath, 'bin', fileName);
     if (fs.existsSync(resourcePath)) return resourcePath;
 
-    const userDataPath = path.join(BIN_DIR, fileName);
-    if (fs.existsSync(userDataPath)) return userDataPath;
     return null;
 };
 
@@ -277,41 +299,15 @@ ipcMain.on('open-pdf-utility', (event, initialTab) => {
         return;
     }
 
-    // [NEW] 창 크기 저장 및 복원 로직
-    const boundsFile = path.join(app.getPath('userData'), 'utility-bounds.json');
-    let savedBounds = { width: 1800, height: 1280 };
-    
-    try {
-        if (fs.existsSync(boundsFile)) {
-            savedBounds = JSON.parse(fs.readFileSync(boundsFile, 'utf8'));
-        }
-    } catch (err) {
-        console.error('Failed to load utility bounds:', err);
-    }
-
-    const display = screen.getDisplayMatching(mainWindow.getBounds());
-    const { width: displayW, height: displayH } = display.workAreaSize;
-    const { x: displayX, y: displayY } = display.workArea;
-
-    // [MODIFIED] 해상도 대응형 크기 계산 (화면의 90%를 초과하지 않도록 캡핑)
-    const maxWidth = Math.round(displayW * 0.95);
-    const maxHeight = Math.round(displayH * 0.95);
-
-    let targetWidth = Math.min(savedBounds.width || 1800, maxWidth);
-    let targetHeight = Math.min(savedBounds.height || 1280, maxHeight);
-
-    // 해상도가 매우 낮을 경우를 대비한 최소 크기 조정
-    if (targetWidth < 1200) targetWidth = Math.min(1200, maxWidth);
-    if (targetHeight < 800) targetHeight = Math.min(800, maxHeight);
-
-    const x = Math.round(displayX + (displayW - targetWidth) / 2);
-    const y = Math.round(displayY + (displayH - targetHeight) / 2);
+    // [MODIFIED] 메인 창의 크기와 위치를 완벽하게 복제합니다.
+    const mainBounds = mainWindow.getBounds();
+    const isMainMaximized = mainWindow.isMaximized();
 
     utilityWindow = new BrowserWindow({
-        width: targetWidth,
-        height: targetHeight,
-        x: x,
-        y: y,
+        width: mainBounds.width,
+        height: mainBounds.height,
+        x: mainBounds.x,
+        y: mainBounds.y,
         frame: false,
         transparent: true,
         backgroundColor: '#00000000',
@@ -322,21 +318,15 @@ ipcMain.on('open-pdf-utility', (event, initialTab) => {
             sandbox: true,
             webSecurity: false,
         },
-        resizable: true, // 사용자가 조절 가능하도록 허용
+        resizable: true,
         minWidth: 800,
         minHeight: 600,
-        show: false // [NEW] 처음 로딩 시 깜빡임 방지
+        show: false
     });
 
-    // 창 크기 변경 시 저장
-    const saveBounds = () => {
-        if (!utilityWindow) return;
-        const b = utilityWindow.getBounds();
-        fs.writeFileSync(boundsFile, JSON.stringify({ width: b.width, height: b.height }));
-    };
-
-    utilityWindow.on('resize', saveBounds);
-    utilityWindow.on('resized', saveBounds); // Windows에서 크기 조절 완료 시 명시적으로 저장
+    if (isMainMaximized) {
+        utilityWindow.maximize();
+    }
 
     utilityWindow.once('ready-to-show', () => {
         utilityWindow.show();
@@ -358,9 +348,10 @@ ipcMain.on('close-pdf-utility', () => {
     }
 });
 
-ipcMain.on('send-to-main-window', (event, filePath) => {
+ipcMain.on('send-to-main-window', (event, { filePath, width, height }) => {
     if (mainWindow && mainWindow.webContents) {
-        mainWindow.webContents.send('open-external-file', filePath);
+        mainWindow.webContents.send('open-external-file', { filePath, width, height });
+        mainWindow.focus(); // 전송 후 메인 창을 앞으로 불러오기
     }
 });
 
@@ -583,7 +574,7 @@ const mergePdfFiles = async (inputs, output) => {
         const cwd = path.dirname(qpdfPath);
         const runQpdf = (files, out) => new Promise((resolve, reject) => {
             const args = ['--empty', '--pages', ...files, '--', out];
-            execFile(qpdfPath, args, { cwd }, (err, stdout, stderr) => {
+            execFile(qpdfPath, args, { cwd, windowsHide: true }, (err, stdout, stderr) => {
                 if (err) {
                     const rawError = stderr || stdout || err.message;
                     if (rawError.includes('Permission denied')) {
@@ -685,7 +676,7 @@ ipcMain.handle('launch-remote-support', async () => {
             // %windir%\system32\quickassist.exe
             const qaPath = path.join(process.env.windir || 'C:\\Windows', 'System32', 'quickassist.exe');
             if (fs.existsSync(qaPath)) {
-                exec(`"${qaPath}"`);
+                exec(`"${qaPath}"`, { windowsHide: true });
                 return { success: true };
             } else {
                 // 구형 윈도우나 파일이 없는 경우 웹사이트 안내 등으로 대체 가능
@@ -1615,7 +1606,7 @@ ipcMain.handle('test-native-engine', async (event, exeName) => {
         const targetExe = resolveBinaryPath(exeName);
         if (!targetExe) return { success: false, error: 'Executable not found on disk' };
         return new Promise((resolve) => {
-            execFile(targetExe, [], (error, stdout, stderr) => {
+            execFile(targetExe, [], { windowsHide: true }, (error, stdout, stderr) => {
                 resolve({ success: true, output: stdout || stderr, path: targetExe });
             });
         });
@@ -1660,7 +1651,7 @@ ipcMain.handle('check-pdf', async (event, filePath) => {
     return new Promise(resolve => {
         // [ULTRA-SAFE] --show-pages는 상속된(Inherited) 속성(Rotate, MediaBox 등)을 모두 계산해서 출력합니다.
         // JSON 방식보다 상속 문제 해결에 훨씬 강력합니다.
-        execFile(qpdfPath, ['--decrypt', '--show-pages', safePath, '--'], { cwd }, async (error, stdout, stderr) => {
+        execFile(qpdfPath, ['--decrypt', '--show-pages', safePath, '--'], { cwd, windowsHide: true }, async (error, stdout, stderr) => {
             let hasRotation = false;
             let hasWarnings = false;
             let isLargePage = false;
@@ -1729,7 +1720,7 @@ ipcMain.handle('fix-pdf', async (event, filePath) => {
     const outPath = path.join(TEMP_DIR, `fixed_${Date.now()}_tmp.pdf`);
     return new Promise(resolve => {
         // [FIX] --repair-file 을 사용하여 손상된 구조를 최대한 복구합니다.
-        execFile(qpdfPath, [safePath, '--replace-input', '--repair-file'], (error) => {
+        execFile(qpdfPath, [safePath, '--replace-input', '--repair-file'], { windowsHide: true }, (error) => {
              // --replace-input을 사용했으므로 safePath가 수정됨
              if (fs.existsSync(safePath)) {
                  fs.renameSync(safePath, outPath);
@@ -1755,7 +1746,7 @@ ipcMain.handle('decrypt-pdf', async (event, filePath, password = '') => {
         // 비-암호화 파일은 자동으로 통과되어 복사본이 생성됩니다.
         const args = ['--decrypt', `--password=${password}`, safePath, outPath];
         
-        execFile(qpdfPath, args, { cwd }, (error, stdout, stderr) => {
+        execFile(qpdfPath, args, { cwd, windowsHide: true }, (error, stdout, stderr) => {
             if (safePath !== filePath) { try { fs.unlinkSync(safePath); } catch (e) { } }
             
             if (!error && fs.existsSync(outPath)) {
@@ -1846,7 +1837,7 @@ ipcMain.handle('merge-pdf-chunks', async (event, chunkPaths, defaultFileName) =>
                 if (!qpdfPath) return reject(new Error("QPDF 엔진을 찾을 수 없습니다."));
                 
                 const args = ['--empty', '--pages', ...chunkPaths, '--', targetPath];
-                execFile(qpdfPath, args, { cwd: path.dirname(qpdfPath), timeout: 300000 }, (err, stdout, stderr) => {
+                execFile(qpdfPath, args, { cwd: path.dirname(qpdfPath), timeout: 300000, windowsHide: true }, (err, stdout, stderr) => {
                     if (err) {
                         if (err.code === 'ETIMEDOUT') return reject(new Error("파일 병합 시간 초과: 5분 동안 응답이 없습니다."));
                         const rawError = stderr || stdout || err.message;
@@ -1973,14 +1964,15 @@ ipcMain.handle('save-pdf-and-open', async (event, { pdfData, fileName }) => {
         console.error("[SaveAndOpen] Failed:", e);
         return { success: false, error: e.message };
     }
-    ipcMain.handle('check-utility-binaries', async () => {
-        const qpdfPath = resolveBinaryPath('qpdf.exe');
-        const enginePath = resolveBinaryPath('EzImpoEngine.exe');
-        return {
-            qpdf: !!qpdfPath,
-            engine: !!enginePath,
-            qpdfPath,
-            enginePath
-        };
-    });
+});
+
+ipcMain.handle('check-utility-binaries', async () => {
+    const qpdfPath = resolveBinaryPath('qpdf.exe');
+    const enginePath = resolveBinaryPath('EzImpoEngine.exe');
+    return {
+        qpdf: !!qpdfPath,
+        engine: !!enginePath,
+        qpdfPath,
+        enginePath
+    };
 });

@@ -14,7 +14,7 @@ interface ToolboxPageItemProps {
   onContextMenu: (index: number, e: React.MouseEvent) => void;
 }
 
-export const ToolboxPageItem: React.FC<ToolboxPageItemProps> = (props) => {
+export function ToolboxPageItem(props: ToolboxPageItemProps) {
   const { page, index, isSelected, onToggleSelect, onRotate, onDelete, aspectRatio } = props;
 
   const [dropPosition, setDropPosition] = useState<'left' | 'right' | null>(null);

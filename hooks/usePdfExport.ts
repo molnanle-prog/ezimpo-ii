@@ -39,10 +39,9 @@ export const usePdfExport = (
             const electronAPI = (window as any).electronAPI;
             const isElectron = !!electronAPI;
 
-            // [SECURITY] 내보내기 직전 라이선스 상태 최종 강제 검증
             if (isElectron) {
                 setExportStatus('라이선스 상태 최종 확인 중...');
-                const licenseCheck = await electronAPI.license.getInfo();
+                const licenseCheck = await electronAPI.license.check();
                 if (licenseCheck.status === 'expired') {
                     throw new Error("라이선스 기간이 만료되었습니다. 관리자에게 문의하거나 체험판 모드로 계속해주세요.");
                 }

@@ -9,23 +9,25 @@ interface PaperSectionUIProps {
   paperWidth: number;
   paperHeight: number;
   rotatePaper: boolean;
-  isAspectRatioLocked: boolean; // [NEW] Aspect ratio lock state
+  isAspectRatioLocked: boolean;
   allPresets: PaperPreset[];
   selectedId: string;
   isConfirmingDelete: boolean;
   onCancelDelete: () => void;
   onPaperPresetChange: (e: React.ChangeEvent<HTMLSelectElement>) => void;
-  onDimensionChange: (dimension: 'paperWidth' | 'paperHeight', value: number, isLocked: boolean) => void; // [MODIFIED] Pass isLocked
+  onDimensionChange: (dimension: 'paperWidth' | 'paperHeight', value: number, isLocked: boolean) => void;
   onSettingChange: (field: JobSettingField, value: any) => void;
   onSaveUserPreset: () => void;
   onDeleteUserPreset: (e: React.MouseEvent<HTMLButtonElement>) => void;
-  onToggleAspectRatioLock: () => void; // [NEW] Toggle aspect ratio lock
+  onToggleAspectRatioLock: () => void;
+  isOverflow?: boolean; // [NEW] 오버플로 상태 추가
 }
 
 export const PaperSectionUI: React.FC<PaperSectionUIProps> = ({
   paperWidth,
   paperHeight,
   rotatePaper,
+  isAspectRatioLocked,
   allPresets,
   selectedId,
   isConfirmingDelete,
@@ -35,6 +37,8 @@ export const PaperSectionUI: React.FC<PaperSectionUIProps> = ({
   onSettingChange,
   onSaveUserPreset,
   onDeleteUserPreset,
+  onToggleAspectRatioLock,
+  isOverflow = false,
 }) => {
 
   const rotationAction = (
@@ -59,9 +63,11 @@ export const PaperSectionUI: React.FC<PaperSectionUIProps> = ({
           <>
             <select
               className={`flex-1 h-[clamp(20px,2.8vh,28px)] px-2 py-0 text-[clamp(10px,1.1vh,12px)] border rounded-md outline-none transition-colors cursor-pointer ${
-                isUserPresetSelected 
-                  ? 'bg-blue-600 border-blue-500 text-white font-bold' 
-                  : 'bg-zinc-900 border-zinc-700 text-zinc-300 hover:border-zinc-500'
+                isOverflow ? 'animate-pulse-warning border-red-500 bg-red-950/20' : (
+                  isUserPresetSelected 
+                    ? 'bg-blue-600 border-blue-500 text-white font-bold' 
+                    : 'bg-zinc-900 border-zinc-700 text-zinc-300 hover:border-zinc-500'
+                )
               }`}
               value={selectedId}
               onChange={onPaperPresetChange}
@@ -116,7 +122,9 @@ export const PaperSectionUI: React.FC<PaperSectionUIProps> = ({
       <div className="grid grid-cols-[1fr_1fr_auto] gap-1.5 items-end">
         <div>
           <label className="block text-[clamp(8px,1vh,10px)] text-zinc-500 mb-0.5 font-bold uppercase tracking-tighter">너비 (W)</label>
-          <div className="flex items-stretch bg-zinc-900 border border-zinc-700 rounded-md h-[clamp(20px,2.8vh,30px)] overflow-hidden">
+          <div className={`flex items-stretch bg-zinc-900 border rounded-md h-[clamp(20px,2.8vh,30px)] overflow-hidden ${
+            isOverflow ? 'animate-pulse-warning border-red-500 ring-1 ring-red-500/50' : 'border-zinc-700'
+          }`}>
             <DebouncedNumberInput
               className="w-full px-1.5 py-0 text-[clamp(11px,1.3vh,15px)] bg-transparent text-white outline-none font-bold text-right"
               value={rotatePaper ? paperHeight : paperWidth}
@@ -129,7 +137,9 @@ export const PaperSectionUI: React.FC<PaperSectionUIProps> = ({
         </div>
         <div>
           <label className="block text-[clamp(8px,1vh,10px)] text-zinc-500 mb-0.5 font-bold uppercase tracking-tighter">높이 (H)</label>
-          <div className="flex items-stretch bg-zinc-900 border border-zinc-700 rounded-md h-[clamp(20px,2.8vh,30px)] overflow-hidden">
+          <div className={`flex items-stretch bg-zinc-900 border rounded-md h-[clamp(20px,2.8vh,30px)] overflow-hidden ${
+            isOverflow ? 'animate-pulse-warning border-red-500 ring-1 ring-red-500/50' : 'border-zinc-700'
+          }`}>
             <DebouncedNumberInput
               className="w-full px-1.5 py-0 text-[clamp(11px,1.3vh,15px)] bg-transparent text-white outline-none font-bold text-right"
               value={rotatePaper ? paperWidth : paperHeight}

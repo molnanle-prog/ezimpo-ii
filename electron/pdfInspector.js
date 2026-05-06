@@ -67,7 +67,7 @@ class PdfInspector {
         return new Promise((resolve, reject) => {
             // qpdf --json --json-key=pages --json-key=objects --json-key=trailers
             // We need pages and objects to find images and fonts.
-            execFile(this.qpdfPath, ['--json', filePath], { maxBuffer: 50 * 1024 * 1024 }, (err, stdout, stderr) => {
+            execFile(this.qpdfPath, ['--json', filePath], { maxBuffer: 50 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
                 if (err) reject(err);
                 else resolve(stdout);
             });

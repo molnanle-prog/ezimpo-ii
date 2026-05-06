@@ -9,7 +9,7 @@ import { useToolboxEdit } from './hooks/useToolboxEdit';
 import { useToolboxProcessor } from './hooks/useToolboxProcessor';
 import { PdfToolboxProps, ToolboxMergeMode, ToolboxVisualPageItem, ToolboxFileItem } from './types/utility.types';
 import { PDFDocument } from 'pdf-lib';
-import { initPdfEngine } from '../../App';
+import { initPdfEngine } from '../../utils/pdfEngine';
 import { formatRangeDisplay, parseRange } from './utils/range.utils';
 import { Loader2, Download, Plus, RefreshCw, ChevronRight, RotateCcw, Trash2 } from 'lucide-react';
 import { ToolboxContextMenu } from './components/ToolboxContextMenu';
@@ -17,16 +17,23 @@ import { ToolboxPropertiesModal } from './components/ToolboxPropertiesModal';
 import { ToolboxFileManagementModal } from './components/ToolboxFileManagementModal';
 import { ToolboxAlertModal } from './components/ToolboxAlertModal'; // [NEW]
 
-export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFileLoad, initialTab }) => {
+export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfToolboxProps) {
+  const pdfjsLib = (window as any).pdfjsLib;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [engineReady, setEngineReady] = useState(false);
+  
+  // --- 1. Basic UI & Alert States ---
+  const [alertConfig, setAlertConfig] = useState<{ message: string; onConfirm?: () => void; confirmLabel?: string } | null>(null);
+  const showAlert = useCallback((message: string, onConfirm?: () => void, confirmLabel?: string) => {
+    setAlertConfig({ message, onConfirm, confirmLabel });
+  }, []);
 
+  // --- 2. Engine & Binary Initialization ---
   useEffect(() => {
     initPdfEngine()
       .then(() => setEngineReady(true))
       .catch(err => console.error("PDF Engine initialization failed in utility:", err));
 
-    // [v3.6.9] 필수 바이너리(안티바이러스 오탐지) 자가 진단
     const checkBinaries = async () => {
       const electronAPI = (window as any).electronAPI;
       if (electronAPI?.checkUtilityBinaries) {
@@ -87,13 +94,10 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
   const [gridColumns, setGridColumns] = useState(8);
   const [hasManualChanges, setHasManualChanges] = useState(false);
   const [customFileName, setCustomFileName] = useState('');
-  const [alertConfig, setAlertConfig] = useState<{ message: string; onConfirm?: () => void; confirmLabel?: string } | null>(null);
   const isInternalChange = useRef(false);
-
-  // [NEW] 커스텀 알림/확인창 표시 함수
-  const showAlert = useCallback((message: string, onConfirm?: () => void, confirmLabel?: string) => {
-    setAlertConfig({ message, onConfirm, confirmLabel });
-  }, []);
+  const isFirstMount = useRef(true);
+  const [lastSavedPath, setLastSavedPath] = useState<string | null>(null);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
 
   // --- Helper: Insert 모드에서 원본(좌측) 페이지들만 추출 ---
   const getExportablePages = useCallback((pages: ToolboxVisualPageItem[] = visualPages) => {
@@ -316,6 +320,17 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
     setIsMarginModified(false);
     setIsMergeModified(false);
   };
+
+  // [NEW] 변경 감지 (Dirty Check): 사용자의 모든 작업(사이즈, 여백, 페이지 이동 등)을 추적
+  useEffect(() => {
+    if (isFirstMount.current) {
+      isFirstMount.current = false;
+      return;
+    }
+    if (isInternalChange.current) return;
+    setHasUnsavedChanges(true);
+    setLastSavedPath(null);
+  }, [files, visualPages, targetWidth, targetHeight, margins, isFixedSize, isMirrorMargin, centerBleed]);
 
   // [SMART SYNC] Selection -> Unified Range Text
   useEffect(() => {
@@ -672,14 +687,18 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
 
            const renderPromises = Array.from({ length: pdf.numPages }).map(async (_, i) => {
              const page = await pdf.getPage(i + 1);
-             const viewport = page.getViewport({ scale: 0.2 }); // [OPTIMIZED] 0.3 -> 0.2
+             const viewport = page.getViewport({ scale: 1.0 }); 
+             const renderViewport = page.getViewport({ scale: 0.2 }); 
              const canvas = document.createElement('canvas');
              const context = canvas.getContext('2d');
              if (!context) return null;
-             canvas.height = viewport.height;
-             canvas.width = viewport.width;
-             await page.render({ canvasContext: context, viewport }).promise;
+             canvas.height = renderViewport.height;
+             canvas.width = renderViewport.width;
+             await page.render({ canvasContext: context, viewport: renderViewport }).promise;
              
+             const physW = (viewport.width * 25.4) / 72;
+             const physH = (viewport.height * 25.4) / 72;
+
              return {
                id: `${fileId}-${i}`,
                type: 'page' as const,
@@ -689,8 +708,10 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
                displayPageIndex: activePages[i]?.displayPageIndex ?? activePages[i]?.originalPageIndex,
                rotation: 0,
                isDeleted: false,
-               thumbUrl: canvas.toDataURL('image/webp', 0.3), // [OPTIMIZED] 0.4 -> 0.3
+               thumbUrl: canvas.toDataURL('image/webp', 0.3),
                aspectRatio: viewport.width / viewport.height,
+               width: physW,
+               height: physH,
                fileName: resultFile.name
              };
            });
@@ -707,6 +728,16 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
            const newPages = newPagesResults.filter((p): p is ToolboxVisualPageItem => p !== null);
            setVisualPages([...newPages, ...poolPages]);
            processor.setProgress(100);
+           
+           // [FIX] 미리보기 적용 후 설정값 초기화 (이중 적용 방지)
+           setMargins({ top: 0, bottom: 0, left: 0, right: 0 });
+           setIsSizeModified(false);   
+           setIsMarginModified(false); 
+           setIsMergeModified(false); 
+           if (newPages.length > 0) {
+             setTargetWidth(newPages[0].width || 0);
+             setTargetHeight(newPages[0].height || 0);
+           }
         } else {
           // 페이지 개수가 같은 경우 (사이즈/여백 변경)
           const fileId = `PREVIEW_${Date.now()}`;
@@ -723,7 +754,7 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
           
           const renderPromises = activeOriginalPages.map(async (origPage, resultIdx) => {
             const page = await pdf.getPage(resultIdx + 1);
-            const viewport = page.getViewport({ scale: 0.2 }); // [OPTIMIZED] 0.3 -> 0.2
+            const viewport = page.getViewport({ scale: 0.2 }); 
             const canvas = document.createElement('canvas');
             const context = canvas.getContext('2d');
             if (!context) return null;
@@ -736,9 +767,11 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
               ...origPage,
               fileId: fileId,
               originalPageIndex: resultIdx, 
-              thumbUrl: canvas.toDataURL('image/webp', 0.3), // [OPTIMIZED] 0.4 -> 0.3
+              thumbUrl: canvas.toDataURL('image/webp', 0.3),
               aspectRatio: viewport.width / viewport.height,
-              fileName: `${Math.round(viewport.width * 25.4 / (72 * 0.2))}x${Math.round(viewport.height * 25.4 / (72 * 0.2))} mm`
+              width: (viewport.width * 25.4) / (72 * 0.2), 
+              height: (viewport.height * 25.4) / (72 * 0.2),
+              fileName: `${Math.round((viewport.width * 25.4) / (72 * 0.2))}x${Math.round((viewport.height * 25.4) / (72 * 0.2))} mm`
             };
           });
 
@@ -758,17 +791,18 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
           });
 
           setVisualPages([...updatedPages, ...poolPages]);
-          processor.setProgress(100);
+          
+          // [FIX] 미리보기 적용 후 설정값 초기화 (이중 적용 방지)
+          setMargins({ top: 0, bottom: 0, left: 0, right: 0 });
+          setIsSizeModified(false);   
+          setIsMarginModified(false); 
+          setIsMergeModified(false); 
+          
+          if (updatedPages.length > 0) {
+            setTargetWidth(updatedPages[0].width || 0);
+            setTargetHeight(updatedPages[0].height || 0);
+          }
         }
-        
-        // [MOD] setExtractedPages([]) 제거: 미리보기 적용이 추출창을 닫지 않도록 함
-        // [MOD] 적용이 완료된 설정값들 중 사이즈와 여백만 초기화하여 중복 적용 방지
-        // 병합/분할 모드는 선택 상태를 유지하여 파일명에 반영되도록 함
-        setTargetWidth(0);
-        setTargetHeight(0);
-        setMargins({ top: 0, bottom: 0, left: 0, right: 0 });
-        setIsSizeModified(false);   // [NEW] 적용 완료 후 초기화
-        setIsMarginModified(false); // [NEW] 적용 완료 후 초기화
 
         // [MOD] 미리보기 렌더링 완료 후 진행바 닫기
         setTimeout(() => {
@@ -784,18 +818,40 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
   };
 
   const handleFinalSave = async () => {
+    // [NEW] 변경사항이 없고 이미 저장된 경로가 있다면 저장 건너뛰기
+    if (!hasUnsavedChanges && lastSavedPath) {
+      const electronAPI = (window as any).electronAPI;
+      if (electronAPI) {
+        const res = await electronAPI.readFileBuffer(lastSavedPath);
+        if (res.success) {
+          const finalFile = new File([res.buffer], lastSavedPath.split(/[\\\/]/).pop()!, { type: 'application/pdf' });
+          Object.defineProperty(finalFile, 'path', { value: lastSavedPath });
+          onFileLoad(finalFile, false);
+          onClose();
+          return;
+        }
+      }
+    }
+
     const exportablePages = getExportablePages();
-    // [MOD] 커스텀 파일명이 있으면 우선 사용, 없으면 자동 생성된 작업명 사용
     const finalAction = customFileName || firstActionName || getActionName();
     
-    // [FIX] 사이즈 수정이 없으면 0으로 전달
+    // [FIX] 현재 설정된 여백과 사이즈만 적용 (미리보기로 이미 반영된 것은 제외됨)
     const finalTW = isSizeModified ? targetWidth : 0;
     const finalTH = isSizeModified ? targetHeight : 0;
+    const finalMargins = isMarginModified ? margins : { top: 0, bottom: 0, left: 0, right: 0 };
 
-    await processor.executeMerge(files, exportablePages, false, finalTW, finalTH, isAutoScale, margins, isFixedSize, isMirrorMargin, centerBleed, undefined, finalAction);
-    setIsSizeModified(false);
-    setIsMarginModified(false);
-    setIsMergeModified(false);
+    const result = await processor.executeMerge(files, exportablePages, false, finalTW, finalTH, isAutoScale, finalMargins, isFixedSize, isMirrorMargin, centerBleed, undefined, finalAction, false, false);
+    
+    if (result && result.path) {
+      isInternalChange.current = true;
+      setLastSavedPath(result.path);
+      setHasUnsavedChanges(false);
+      setIsSizeModified(false);
+      setIsMarginModified(false);
+      setIsMergeModified(false);
+      setTimeout(() => { isInternalChange.current = false; }, 100);
+    }
   };
 
   const handleRemoveFile = (fileId: string) => {
@@ -1097,11 +1153,12 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
             margins={margins} setMargins={(val) => onMarginChange(() => setMargins(val))}
             isMarginSync={isMarginSync} setIsMarginSync={setIsMarginSync} isMirrorMargin={isMirrorMargin} setIsMirrorMargin={setIsMirrorMargin}
             isFixedSize={isFixedSize} setIsFixedSize={setIsFixedSize} 
-            isSizeModified={isSizeModified} isMarginModified={isMarginModified} // [NEW] 상태 전달
+            isSizeModified={isSizeModified} isMarginModified={isMarginModified} 
             handleApplyToPreview={handleApplyToPreview} handleFinalSave={handleFinalSave}
-            customFileName={customFileName} setCustomFileName={setCustomFileName} // [NEW] 파일명 연동
+            customFileName={customFileName} setCustomFileName={setCustomFileName} 
             isProcessing={processor.isProcessing} statusMessage={processor.statusMessage} progress={processor.progress}
-            onAddFile={() => fileInputRef.current?.click()} // [NEW] 파일 추가 기능 연결
+            onAddFile={() => fileInputRef.current?.click()} 
+            selectedIndices={selectedIndices} visualPages={visualPages}
           />
           
           <div className="flex-1 flex overflow-hidden">
@@ -1293,6 +1350,6 @@ export const PdfUtilityContainer: React.FC<PdfToolboxProps> = ({ onClose, onFile
 </>
 );
 
-if (isStandalone) return content;
-return createPortal(<><Backdrop />{content}</>, document.body);
-};
+  if (isStandalone) return content;
+  return createPortal(<><Backdrop />{content}</>, document.body);
+}

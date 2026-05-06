@@ -21,8 +21,8 @@ export const MarginControl: React.FC<MarginControlProps> = ({
   targetWidth, targetHeight, isAutoScale
 }) => {
   return (
-    <div className="bg-zinc-950/40 rounded-2xl border border-white/5 p-5 relative overflow-hidden group backdrop-blur-md shadow-2xl">
-      <div className="flex items-center justify-between mb-5">
+    <div className="bg-zinc-950/40 rounded-2xl border border-white/5 p-4 relative overflow-hidden group backdrop-blur-md shadow-2xl">
+      <div className="flex items-center justify-between mb-3">
         <div className="flex items-center space-x-2.5">
           <div className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_12px_rgba(16,185,129,0.8)] animate-pulse" />
           <span className="text-[13px] font-black text-zinc-200 uppercase tracking-widest">여백 설정 (MARGIN)</span>
@@ -49,7 +49,7 @@ export const MarginControl: React.FC<MarginControlProps> = ({
         </div>
       </div>
 
-      <div className="flex bg-zinc-900 p-1 rounded-xl border border-zinc-800/50 mb-3 shadow-inner relative z-10">
+      <div className="flex bg-zinc-900 p-1 rounded-xl border border-zinc-800/50 mb-2 shadow-inner relative z-10">
         <button 
           onClick={() => setIsFixedSize(false)}
           className={`flex-1 py-2 text-[11px] font-black rounded-lg transition-all duration-300 ${!isFixedSize ? 'bg-emerald-600 text-white shadow-[0_4px_15px_rgba(16,185,129,0.3)]' : 'text-zinc-600 hover:text-zinc-400 hover:bg-white/5'}`}
@@ -66,8 +66,8 @@ export const MarginControl: React.FC<MarginControlProps> = ({
       
       <div className="flex flex-col items-center space-y-0.5 mt-0">
         <div className="flex flex-col items-center">
-          <span className="text-[11px] text-zinc-500 font-black uppercase tracking-widest">TOP</span>
-          <div className="w-[70px] h-[32px] bg-zinc-950/80 border border-zinc-700/50 rounded-lg flex items-center px-2 focus-within:border-emerald-500/50 transition-all shadow-inner">
+          <span className="text-[10px] text-zinc-500 font-black uppercase tracking-widest">TOP</span>
+          <div className="w-[78px] h-[32px] bg-zinc-950/80 border border-zinc-700/50 rounded-lg flex items-center px-2 focus-within:border-emerald-500/50 transition-all shadow-inner">
             <input 
               type="number" 
               value={margins.top || ''} 
@@ -85,8 +85,8 @@ export const MarginControl: React.FC<MarginControlProps> = ({
         </div>
 
         <div className="flex items-center justify-center space-x-2 w-full">
-          <span className="text-[11px] text-zinc-500 font-black uppercase tracking-widest w-10 text-right flex-shrink-0">LEFT</span>
-          <div className="w-[70px] h-[32px] bg-zinc-950/80 border border-zinc-700/50 rounded-lg flex items-center px-2 focus-within:border-emerald-500/50 transition-all shadow-inner">
+          <span className="text-[10px] text-zinc-500 font-black uppercase tracking-widest w-9 text-right flex-shrink-0">LEFT</span>
+          <div className="w-[78px] h-[32px] bg-zinc-950/80 border border-zinc-700/50 rounded-lg flex items-center px-2 focus-within:border-emerald-500/50 transition-all shadow-inner">
             <input 
               type="number" 
               value={margins.left || ''} 
@@ -112,7 +112,7 @@ export const MarginControl: React.FC<MarginControlProps> = ({
             </div>
           </button>
 
-          <div className="w-[70px] h-[32px] bg-zinc-950/80 border border-zinc-700/50 rounded-lg flex items-center px-2 focus-within:border-emerald-500/50 transition-all shadow-inner">
+          <div className="w-[78px] h-[32px] bg-zinc-950/80 border border-zinc-700/50 rounded-lg flex items-center px-2 focus-within:border-emerald-500/50 transition-all shadow-inner">
             <input 
               type="number" 
               value={margins.right || ''} 
@@ -131,7 +131,7 @@ export const MarginControl: React.FC<MarginControlProps> = ({
         </div>
 
         <div className="flex flex-col items-center">
-          <div className="w-[70px] h-[32px] bg-zinc-950/80 border border-zinc-700/50 rounded-lg flex items-center px-2 focus-within:border-emerald-500/50 transition-all shadow-inner">
+          <div className="w-[78px] h-[32px] bg-zinc-950/80 border border-zinc-700/50 rounded-lg flex items-center px-2 focus-within:border-emerald-500/50 transition-all shadow-inner">
             <input 
               type="number" 
               value={margins.bottom || ''} 
@@ -151,7 +151,7 @@ export const MarginControl: React.FC<MarginControlProps> = ({
       </div>
 
       {(targetWidth > 0 || targetHeight > 0 || margins.top > 0 || margins.bottom > 0 || margins.left > 0 || margins.right > 0) && (
-        <div className="mt-4 pt-4 border-t border-zinc-800/50 space-y-3">
+        <div className="mt-2 pt-2 border-t border-zinc-800/50 space-y-1.5">
           <div className="flex items-center justify-between">
             <span className="text-[11px] text-zinc-500 font-black uppercase tracking-widest block">최종 결과 크기 산출식:</span>
             <span className={`text-[11px] font-black px-1.5 py-0.5 rounded ${isFixedSize ? 'bg-blue-500/20 text-blue-400' : 'bg-emerald-500/20 text-emerald-400'}`}>
@@ -176,14 +176,14 @@ export const MarginControl: React.FC<MarginControlProps> = ({
             return !isMirrorMargin ? (
               <div className="space-y-1">
                 <div className="flex justify-between items-center text-[12px] font-black">
-                  <span className="text-zinc-400 font-medium">가로: {isFixedSize ? `${baseW}(고정)` : `${baseW} + ${margins.left} + ${margins.right}`}</span>
+                  <span className="text-zinc-400 font-medium">가로: {isFixedSize ? `${baseW.toFixed(1)}(고정)` : `${baseW.toFixed(1)} + ${margins.left} + ${margins.right}`}</span>
                   <span className="text-blue-400">= {isFixedSize ? baseW.toFixed(1) : (baseW + margins.left + margins.right).toFixed(1)} mm</span>
                 </div>
                 {isFixedSize && isAutoScale && derivedHMargin > 0.1 && (
                    <div className="text-[10px] text-emerald-500 italic text-right">비율 유지로 좌우 각 {derivedHMargin.toFixed(1)}mm 자동 추가됨</div>
                 )}
                 <div className="flex justify-between items-center text-[12px] font-black">
-                  <span className="text-zinc-400 font-medium">세로: {isFixedSize ? `${baseH}(고정)` : `${baseH} + ${margins.top} + ${margins.bottom}`}</span>
+                  <span className="text-zinc-400 font-medium">세로: {isFixedSize ? `${baseH.toFixed(1)}(고정)` : `${baseH.toFixed(1)} + ${margins.top} + ${margins.bottom}`}</span>
                   <span className="text-blue-400">= {isFixedSize ? baseH.toFixed(1) : (baseH + margins.top + margins.bottom).toFixed(1)} mm</span>
                 </div>
                 {isFixedSize && isAutoScale && derivedVMargin > 0.1 && (
@@ -195,7 +195,7 @@ export const MarginControl: React.FC<MarginControlProps> = ({
                 <div className={`p-2 rounded-lg border ${isFixedSize ? 'bg-blue-500/5 border-blue-500/10' : 'bg-emerald-500/5 border-emerald-500/10'}`}>
                   <span className={`text-[11px] font-black uppercase block mb-1 ${isFixedSize ? 'text-blue-500' : 'text-emerald-500'}`}>홀수 페이지 (ODD)</span>
                   <div className="flex justify-between items-center text-[11px]">
-                    <span className="text-zinc-400">가로: {isFixedSize ? `${baseW}(고정)` : `${baseW} + ${margins.left}L + ${margins.right}R`}</span>
+                    <span className="text-zinc-400">가로: {isFixedSize ? `${baseW.toFixed(1)}(고정)` : `${baseW.toFixed(1)} + ${margins.left}L + ${margins.right}R`}</span>
                     <span className={`${isFixedSize ? 'text-blue-400' : 'text-emerald-400'} font-black`}>= {(isFixedSize ? baseW : baseW + margins.left + margins.right).toFixed(1)} mm</span>
                   </div>
                   {isFixedSize && isAutoScale && derivedVMargin > 0.1 && (
@@ -205,7 +205,7 @@ export const MarginControl: React.FC<MarginControlProps> = ({
                 <div className="p-2 rounded-lg border bg-blue-500/5 border-blue-500/10">
                   <span className="text-[11px] font-black text-blue-400 uppercase block mb-1">짝수 페이지 (EVEN)</span>
                   <div className="flex justify-between items-center text-[11px]">
-                    <span className="text-zinc-400">가로: {isFixedSize ? `${baseW}(고정)` : `${baseW} + ${margins.right}L + ${margins.left}R`}</span>
+                    <span className="text-zinc-400">가로: {isFixedSize ? `${baseW.toFixed(1)}(고정)` : `${baseW.toFixed(1)} + ${margins.right}L + ${margins.left}R`}</span>
                     <span className="text-blue-400 font-black">= {(isFixedSize ? baseW : baseW + margins.left + margins.right).toFixed(1)} mm</span>
                   </div>
                   {isFixedSize && isAutoScale && derivedVMargin > 0.1 && (

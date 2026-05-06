@@ -1,7 +1,7 @@
 import { useState, useCallback } from 'react';
 import { ToolboxFileItem, ToolboxVisualPageItem } from '../types/utility.types';
 
-export const useToolboxFiles = () => {
+export function useToolboxFiles() {
   const [files, setFiles] = useState<ToolboxFileItem[]>([]);
   const [visualPages, setVisualPages] = useState<ToolboxVisualPageItem[]>([]);
 

@@ -9,9 +9,9 @@ interface SplitSettingsProps {
   handleSplitExecution: () => void;
 }
 
-export const SplitSettings: React.FC<SplitSettingsProps> = ({
+export function SplitSettings({
   splitMode, setSplitMode, centerBleed, setCenterBleed, handleSplitExecution
-}) => {
+}: SplitSettingsProps) {
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-3 gap-2">

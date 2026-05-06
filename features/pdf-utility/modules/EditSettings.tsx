@@ -14,11 +14,11 @@ interface EditSettingsProps {
   setDeleteAfterExtract: (val: boolean) => void;
 }
 
-export const EditSettings: React.FC<EditSettingsProps> = ({
+export function EditSettings({
   targetPages, setTargetPages, insertCount, setInsertCount,
   handleBatchExecution, handleInsertBlank, handleClearDeleted, hasDeletedPages,
   deleteAfterExtract, setDeleteAfterExtract
-}) => {
+}: EditSettingsProps) {
   return (
     <div className="space-y-4">
       {/* 1. Action Selection */}
@@ -115,14 +115,6 @@ export const EditSettings: React.FC<EditSettingsProps> = ({
             onFocus={(e) => e.target.select()}
             rows={3}
           />
-          {targetPages && (
-            <button 
-              onClick={() => setTargetPages('')}
-              className="absolute right-3 top-3 p-1 text-zinc-600 hover:text-white"
-            >
-              <Eraser size={14} />
-            </button>
-          )}
         </div>
         <p className="text-[10px] text-zinc-600 font-medium px-1">
           그리드에서 페이지를 클릭하거나 범위를 직접 입력하세요.

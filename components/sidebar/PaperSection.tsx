@@ -3,11 +3,20 @@ import { useSettings } from '../../state/AppContext';
 import { PaperPreset, JobSettingField } from '../../types';
 import { PAPER_PRESETS } from '../../constants';
 import { PaperSectionUI } from './ui/PaperSectionUI';
+import { calculateRequiredPaperSize } from '../../utils/modules/layout';
 
 export const PaperSection: React.FC = React.memo(() => {
   const { state: { job, ui }, dispatch } = useSettings();
   const { userPresets } = job;
   const { selectedPaperId = '' } = ui;
+
+  // [NEW] 오버플로 감지 (실제 인쇄 내용 + 도련이 용지보다 큰지 확인)
+  const { contentWidth, contentHeight } = calculateRequiredPaperSize({ ...job, ...ui });
+  const paperW = job.rotatePaper ? job.paperHeight : job.paperWidth;
+  const paperH = job.rotatePaper ? job.paperWidth : job.paperHeight;
+  const hasFiles = !!job.filePath;
+  // [MOD] 재단선(marks)은 무시하되, 도련(Bleed)까지 포함한 인쇄 영역이 용지보다 미세하게라도 크면 경고
+  const isOverflow = hasFiles && (contentWidth > paperW + 0.01 || contentHeight > paperH + 0.01);
   
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
   const [isAspectRatioLocked, setIsAspectRatioLocked] = useState(true); // [NEW] 비율 고정 상태 추가
@@ -112,6 +121,7 @@ export const PaperSection: React.FC = React.memo(() => {
         onDeleteUserPreset={handleDeleteUserPreset}
         isAspectRatioLocked={isAspectRatioLocked} // [NEW] 비율 고정 상태 전달
         onToggleAspectRatioLock={() => setIsAspectRatioLocked(prev => !prev)} // [NEW] 비율 고정 토글 함수 전달
+        isOverflow={isOverflow} // [NEW] 오버플로 경고 상태 전달
     />
   );
 });

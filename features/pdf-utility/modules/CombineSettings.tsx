@@ -10,9 +10,9 @@ interface CombineSettingsProps {
   showAlert: (msg: string) => void; // [NEW] 알림창 표시 함수
 }
 
-export const CombineSettings: React.FC<CombineSettingsProps> = ({
+export function CombineSettings({
   mode, setMode, handleApplyMergeMode, originalFilesCount, showAlert
-}) => {
+}: CombineSettingsProps) {
     const modes = [
       { id: 'standard', label: '순차 병합', icon: <Files size={14} />, desc: '파일 순서대로 정직하게 합칩니다.' },
       { id: 'interleave', label: '교차 병합', icon: <Layout size={14} />, desc: '앞면과 뒷면 파일을 한 장씩 번갈아 합칩니다.' },

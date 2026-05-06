@@ -16,9 +16,9 @@ interface ToolboxPageGridProps {
   gridColumns: number;
 }
 
-export const ToolboxPageGrid: React.FC<ToolboxPageGridProps> = ({
+export function ToolboxPageGrid({
   pages, selectedIndices, onToggleSelect, onRotate, onDelete, onReorder, onContextMenu, aspectRatio, onUploadClick, gridColumns
-}) => {
+}: ToolboxPageGridProps) {
   if (pages.length === 0) {
     return (
       <div className="flex-1 flex items-center justify-center p-8 bg-zinc-900/30 overflow-hidden">

@@ -32,68 +32,13 @@ import { PageNumberingInspector } from './components/PageNumberingInspector';
 import { TwoPageInspector } from './components/TwoPageInspector';
 import { BlankPageInspector } from './components/BlankPageInspector';
 import { useResourceLoader } from './hooks/useResourceLoader';
-import * as pdfjsLib from 'pdfjs-dist';
-// @ts-ignore
-import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.js?url';
 import { loadLibraryLocal } from './utils/fontDb';
 import { resetLocalLicense } from './utils/licenseManager';
-import { PdfUtilityContainer } from './features/pdf-utility/PdfUtilityContainer';
+import { initPdfEngine } from './utils/pdfEngine';
 
-const pdfjs = (pdfjsLib as any).default || pdfjsLib;
+// [v3.6.9 FIX] 순환 참조 및 초기화 순서 에러 해결을 위해 지연 로딩 도입
+const PdfUtilityContainer = React.lazy(() => import('./features/pdf-utility/PdfUtilityContainer').then(m => ({ default: m.PdfUtilityContainer })));
 
-let pdfEngineInitialized = false;
-let pdfjsPathsCache: { workerSrc: string; cMapUrl: string; cMapPacked: boolean; standardFontDataUrl: string } | null = null;
-
-export const initPdfEngine = async () => {
-  if (pdfEngineInitialized && pdfjsPathsCache) return pdfjsPathsCache;
-
-  if (!pdfjs || !pdfjs.GlobalWorkerOptions) {
-    throw new Error("pdf.js not loaded");
-  }
-
-  const isElectron = !!(window as any).electronAPI;
-  let paths: { workerSrc: string; cMapUrl: string; cMapPacked: boolean; standardFontDataUrl: string };
-
-  if (isElectron) {
-    try {
-      const result = await (window as any).electronAPI.getPdfjsPaths();
-      if (result.success && result.workerSrc) {
-        // [FIX] 강제로 Vite가 번들링한 worker 사용. file:// 프로토콜에서의 CORS 문제 및 로딩 지연 방지.
-        paths = { 
-            ...result, 
-            cMapPacked: true,
-            workerSrc: pdfWorker 
-        };
-      } else {
-        throw new Error(result.error || "Failed to get PDF.js paths from main process.");
-      }
-    } catch (e) {
-      console.error("Critical: Failed to get local PDF.js paths for Electron. Previews will fail.", e);
-      paths = {
-        workerSrc: 'https://unpkg.com/pdfjs-dist@3.11.174/legacy/build/pdf.worker.min.js',
-        cMapUrl: 'https://unpkg.com/pdfjs-dist@3.11.174/cmaps/',
-        cMapPacked: true,
-        standardFontDataUrl: 'https://unpkg.com/pdfjs-dist@3.11.174/standard_fonts/'
-      };
-    }
-  } else {
-    paths = {
-      workerSrc: pdfWorker,
-      cMapUrl: 'https://unpkg.com/pdfjs-dist@3.11.174/cmaps/',
-      cMapPacked: true,
-      standardFontDataUrl: 'https://unpkg.com/pdfjs-dist@3.11.174/standard_fonts/'
-    };
-  }
-
-  pdfjs.GlobalWorkerOptions.workerSrc = paths.workerSrc;
-  pdfjs.GlobalWorkerOptions.cMapUrl = paths.cMapUrl;
-  pdfjs.GlobalWorkerOptions.cMapPacked = paths.cMapPacked;
-  pdfjs.GlobalWorkerOptions.standardFontDataUrl = paths.standardFontDataUrl;
-
-  pdfEngineInitialized = true;
-  pdfjsPathsCache = paths;
-  return pdfjsPathsCache;
-};
 
 const isNewerVersion = (current: string, latest: string) => {
   if (!current || !latest) return false;
@@ -335,11 +280,12 @@ const AppContent: React.FC = () => {
   useEffect(() => {
     const electronAPI = (window as any).electronAPI;
     if (electronAPI?.onOpenExternalFile) {
-      electronAPI.onOpenExternalFile((filePath: string) => {
+      electronAPI.onOpenExternalFile(({ filePath, width, height }: any) => {
         const fileName = filePath.split(/[\\/]/).pop() || 'external.pdf';
         const dummyFile = new File([""], fileName, { type: "application/pdf" });
         Object.defineProperty(dummyFile, 'path', { value: filePath });
-        handleFileLoad(dummyFile as any, false);
+        // [MOD] 수신된 크기 정보를 handleFileLoad에 전달
+        handleFileLoad(dummyFile as any, false, width, height);
       });
     }
 
@@ -421,16 +367,22 @@ const AppContent: React.FC = () => {
     const electronAPI = (window as any).electronAPI;
     return (
       <div className="w-screen h-screen bg-transparent p-0 overflow-hidden">
-        <PdfUtilityContainer 
-          onClose={() => electronAPI?.closePdfUtility()} 
-          onFileLoad={(file, isReplacement) => {
-            console.log("Utility window file loaded:", file.name);
-            if ((file as any).path) {
-              electronAPI?.sendToMainWindow((file as any).path);
-            }
-          }}
-          initialTab={initialTab}
-        />
+        <React.Suspense fallback={<div className="w-full h-full bg-zinc-950 flex items-center justify-center"><span className="text-zinc-500 animate-pulse">엔진 준비 중...</span></div>}>
+          <PdfUtilityContainer 
+            onClose={() => electronAPI?.closePdfUtility()} 
+            onFileLoad={(file, isReplacement, width, height) => {
+              console.log("Utility window file loaded:", file.name, width, height);
+              if ((file as any).path) {
+                electronAPI?.sendToMainWindow({ 
+                  filePath: (file as any).path, 
+                  width, 
+                  height 
+                });
+              }
+            }}
+            initialTab={initialTab}
+          />
+        </React.Suspense>
       </div>
     );
   }

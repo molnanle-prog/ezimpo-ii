@@ -82,7 +82,10 @@ function registerPdfUtilityHandlers(mainWindow, TEMP_DIR, resolveBinaryPath, SEC
                 try { fs.unlinkSync(resultOutputPath); } catch(e) {}
             }
             
-            if (openFolder) shell.showItemInFolder(finalPath);
+            // [SAFETY] 메인 임포즈로 전송(shouldLoad=true)하는 경우에는 절대로 폴더를 열지 않음
+            if (openFolder === true && !options.shouldLoad) {
+                shell.showItemInFolder(finalPath);
+            }
             
             event.sender.send('merge-progress', { status: '완료!', progress: 100 });
             return { success: true, path: finalPath };

@@ -22,15 +22,15 @@ interface ToolboxHeaderProps {
   onReset: () => void;
 }
 
-export const ToolboxHeader: React.FC<ToolboxHeaderProps> = ({
+export function ToolboxHeader({
   activeTab, setActiveTab, onClose, onMinimize,
   gridColumns, setGridColumns,
   onSelectAll, onSelectOdd, onSelectEven, onClearSelection,
   onUndo, hasUndo, onAddFile, files, onRemoveFile, onOpenFileManager, onReset
-}) => {
+}: ToolboxHeaderProps) {
   return (
     <div className="flex flex-col border-b border-zinc-800/50 bg-zinc-900/80 backdrop-blur-md w-full">
-      <div className="flex items-center h-20 w-full px-4">
+      <div className="flex items-center h-20 w-full pr-4">
         {/* Left Section: Brand & Identity - STRICTLY matching Sidebar Width (380px) */}
         <div className="w-[380px] min-w-[380px] max-w-[380px] flex items-center pl-3 pr-6 space-x-4 shrink-0 border-r border-white/5 h-full bg-black/20">
           <div className="p-2.5 bg-gradient-to-br from-blue-600 to-blue-700 rounded-xl shadow-[0_8px_20px_rgba(37,99,235,0.3)]">

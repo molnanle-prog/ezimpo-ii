@@ -28,11 +28,12 @@ export const TrimBleedSectionUI: React.FC<TrimBleedSectionUIProps> = ({ settings
   const effOriginalW = settings.contentScaleX || originalW;
   const effOriginalH = settings.contentScaleY || originalH;
 
-  // 15mm 이상 차이가 나면 경고 (정방향/역방향 모두 고려)
-  // [MOD] 입력 중(isEditing)일 때는 경고를 표시하지 않음
-  const isDiffLarge = !isEditing && effOriginalW > 0 && !settings.twoPageLayoutMode && (
-    (Math.abs(effOriginalW - trimW) > 15 || Math.abs(effOriginalH - trimH) > 15) &&
-    (Math.abs(effOriginalH - trimW) > 15 || Math.abs(effOriginalW - trimH) > 15)
+  const hasFiles = !!settings.filePath;
+  // [MOD] 사용자가 의도하지 않게 이미지가 잘려나가는 경우(재단선 < 원본)에만 경고
+  // 용지가 더 큰 경우(여백 추가)는 경고하지 않습니다.
+  const isDiffLarge = hasFiles && !isEditing && effOriginalW > 0 && !settings.twoPageLayoutMode && (
+    (trimW < effOriginalW - 0.1 || trimH < effOriginalH - 0.1) &&
+    (trimH < effOriginalW - 0.1 || trimW < effOriginalH - 0.1) // 회전 고려
   );
 
   const handleSwapDimensions = () => {

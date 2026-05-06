@@ -6,7 +6,7 @@ import { useSettings } from '../state/AppContext';
 import { sanitizePdf } from '../utils/pdfHelpers';
 import * as pdfjsLib from 'pdfjs-dist';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import { initPdfEngine } from '../App';
+import { initPdfEngine } from '../utils/pdfEngine';
 import { getSheetPageNumbers } from '../utils/modules/pageNumbering';
 
 const MAX_CONCURRENT_RENDERS = 6; // 동시에 렌더링할 최대 페이지 수
@@ -343,7 +343,7 @@ export const usePdfManager = () => {
         }
     };
 
-    const handleFileLoad = async (uploadedFile: File, isReplacement: boolean, trueOriginalFile?: File, forcedNormalizedPath?: string) => {
+    const handleFileLoad = async (uploadedFile: File, isReplacement: boolean, trueOriginalFile?: File, forcedNormalizedPath?: string, newWidth?: number, newHeight?: number) => {
         const pdfjsPaths = await initPdfEngine();
         cleanupResources();
 
@@ -607,19 +607,19 @@ export const usePdfManager = () => {
                 if (forceRes.success && forceRes.outputPath) {
                     // [RECURSIVE CALL] 정규화된 경로로 다시 한 번 로딩 프로세스 실행
                     console.log(`[Bridge-Diag] Self-correction triggered. Re-loading with: ${forceRes.outputPath}`);
-                    handleFileLoad(uploadedFile, isReplacement, undefined, forceRes.outputPath); 
+                    handleFileLoad(uploadedFile, isReplacement, undefined, forceRes.outputPath, newWidth, newHeight); 
                     return;
                 }
             }
 
-            console.log(`[Bridge-Diag] Final Dispatch Details - Path: ${workingPdfPath}, Size: ${firstW}x${firstH}`);
+            console.log(`[Bridge-Diag] Final Dispatch Details - Path: ${workingPdfPath}, Size: ${firstW}x${firstH} (External: ${newWidth}x${newHeight})`);
 
             dispatch({ 
                 type: isReplacement ? 'REPLACE_FILE_SUCCESS' : 'LOAD_FILE_SUCCESS', 
                 payload: { 
                     numPages: pdf.numPages, 
-                    width: firstW, 
-                    height: firstH, 
+                    width: newWidth || firstW, 
+                    height: newHeight || firstH, 
                     filePath: workingPdfPath, 
                     originalFileName: uploadedFile.name,
                     isMixedOrientation: isPhysicalMixed 

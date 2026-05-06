@@ -1,12 +1,12 @@
 import { useState, useCallback } from 'react';
 import { ToolboxVisualPageItem, ToolboxFileItem } from '../types/utility.types';
 
-export const useToolboxEdit = (
+export function useToolboxEdit(
   visualPages: ToolboxVisualPageItem[],
   setVisualPages: React.Dispatch<React.SetStateAction<ToolboxVisualPageItem[]>>,
   files: ToolboxFileItem[],
   setFiles: React.Dispatch<React.SetStateAction<ToolboxFileItem[]>>
-) => {
+) {
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set());
   const [lastSelectedIndex, setLastSelectedIndex] = useState<number | null>(null);
   const [undoStack, setUndoStack] = useState<{ visualPages: ToolboxVisualPageItem[], files: ToolboxFileItem[] }[]>([]);

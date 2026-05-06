@@ -66,14 +66,12 @@ async function processPdfSequence(sequence, options, onProgress) {
     }
 
     // 2. QPDF를 사용하여 모든 입력 파일을 하나의 Mega-PDF로 병합 (메모리 효율적)
-    // 각 파일이 Mega-PDF의 어디서 시작하는지 기록
     const inputOrder = uniqueSourcePaths;
     const pageOffsets = {};
     let currentOffset = 0;
 
-    // 페이지 수 확인을 위한 헬퍼
     const getPageCount = (pdfPath) => new Promise((resolve) => {
-        execFile(qpdfPath, ['--show-npages', pdfPath], (err, stdout) => {
+        execFile(qpdfPath, ['--show-npages', pdfPath], { windowsHide: true }, (err, stdout) => {
             if (err) resolve(0);
             else resolve(parseInt(stdout.trim()) || 0);
         });
@@ -85,11 +83,10 @@ async function processPdfSequence(sequence, options, onProgress) {
         currentOffset += count;
     }
 
-    // QPDF 병합 실행
     await new Promise((resolve, reject) => {
         const inputs = inputOrder.map(p => pathToPdfMap[p]);
         const args = ['--empty', '--pages', ...inputs, '--', megaInputPath];
-        execFile(qpdfPath, args, (err) => {
+        execFile(qpdfPath, args, { windowsHide: true }, (err) => {
             if (err) reject(new Error(`QPDF Merge Failed: ${err.message}`));
             else resolve();
         });
@@ -118,10 +115,8 @@ async function processPdfSequence(sequence, options, onProgress) {
             continue;
         }
 
-        // 원본 페이지 정보 (Mega-PDF 기준)
         const megaPageIndex = pageOffsets[item.path] + item.pageIndex;
         
-        // [OPTIMIZATION] 프론트엔드에서 전달된 정밀 메타데이터 사용 (qpdf 호출 최소화)
         const sW = item.originalWidth || 210; // mm
         const sH = item.originalHeight || 297; // mm
         const rotation = item.originalRotation || 0;
@@ -131,65 +126,39 @@ async function processPdfSequence(sequence, options, onProgress) {
         const visualSW = isRotated90 ? sH : sW;
         const visualSH = isRotated90 ? sW : sH;
 
-        // 여백 계산 (Mirror 적용)
         let curMLeft = mLeft;
         let curMRight = mRight;
         if (isMirrorMargin && i % 2 === 1) [curMLeft, curMRight] = [curMRight, curMLeft];
 
-        // 분할 처리 (Split)
-        if (item.split && item.split !== 'none') {
-            const bleed = parseFloat(item.bleed || 0);
-            const addSplitSheet = (sx, sy, sw, sh) => {
-                const sheet = { paperWidth: sw, paperHeight: sh, items: [] };
-                sheet.items.push({
-                    sourcePageIndex: megaPageIndex,
-                    x: -sx, y: -sy, // 원점 보정
-                    width: sW, height: sH,
-                    rotation: totalRot,
-                    stretch: true, // 유틸리티는 이미 계산된 좌표계 사용
-                    clip: { x: 0, y: 0, width: sw, height: sh } // 사실상 시트 크기로 클립
-                });
-                jobTicket.sheets.push(sheet);
-            };
-
-            if (item.split === 'horizontal') {
-                const halfH = visualSH / 2;
-                addSplitSheet(0, halfH - bleed, visualSW, halfH + bleed); // Top
-                addSplitSheet(0, 0, visualSW, halfH + bleed);             // Bottom
-            } else if (item.split === 'vertical') {
-                const halfW = visualSW / 2;
-                addSplitSheet(0, 0, halfW + bleed, visualSH);             // Left
-                addSplitSheet(halfW - bleed, 0, halfW + bleed, visualSH); // Right
-            } else if (item.split === 'saddle') {
-                const halfW = visualSW / 2;
-                addSplitSheet(halfW - bleed, 0, halfW + bleed, visualSH); // Right
-                addSplitSheet(0, 0, halfW + bleed, visualSH);             // Left
-            }
-            continue;
-        }
-
-        // 일반 페이지 처리
-        let contentW = tW > 0 ? tW : visualSW;
-        let contentH = tH > 0 ? tH : visualSH;
+        // [CORE LOGIC] 가산 방식과 고정 방식의 철저한 분리
+        let finalW, finalH, contentAreaW, contentAreaH;
 
         if (isFixedSize) {
-            contentW = Math.max(1, contentW - curMLeft - curMRight);
-            contentH = Math.max(1, contentH - mTop - mBottom);
+            // 고정 방식: 결과 종이 크기는 타겟(또는 원본) 크기로 고정하고, 그 안에서 여백만큼 내용물을 줄임
+            finalW = tW > 0 ? tW : visualSW;
+            finalH = tH > 0 ? tH : visualSH;
+            contentAreaW = Math.max(1, finalW - curMLeft - curMRight);
+            contentAreaH = Math.max(1, finalH - mTop - mBottom);
+        } else {
+            // 가산 방식: 내용물은 원본 크기(1:1)를 유지하고, 종이 크기만 밖으로 여백만큼 늘림
+            contentAreaW = visualSW;
+            contentAreaH = visualSH;
+            finalW = visualSW + curMLeft + curMRight;
+            finalH = visualSH + mTop + mBottom;
         }
-
-        let finalW = isFixedSize ? (tW > 0 ? tW : visualSW) : (contentW + curMLeft + curMRight);
-        let finalH = isFixedSize ? (tH > 0 ? tH : visualSH) : (contentH + mTop + mBottom);
 
         let scale = 1.0;
         if (isAutoScale) {
-            scale = Math.min(contentW / visualSW, contentH / visualSH);
+            scale = Math.min(contentAreaW / visualSW, contentAreaH / visualSH);
             if (!isFixedSize && scale > 1.0) scale = 1.0;
         }
 
         const scaledW = visualSW * scale;
         const scaledH = visualSH * scale;
-        const dx = curMLeft + (contentW - scaledW) / 2;
-        const dy = mBottom + (contentH - scaledH) / 2;
+        
+        // 원점 계산 (Bottom-Up 좌표계 고려)
+        const dx = curMLeft + (contentAreaW - scaledW) / 2;
+        const dy = mBottom + (contentAreaH - scaledH) / 2;
 
         jobTicket.sheets.push({
             paperWidth: finalW,
@@ -206,17 +175,15 @@ async function processPdfSequence(sequence, options, onProgress) {
         });
     }
 
-    // 5. 네이티브 엔진 실행
     fs.writeFileSync(ticketPath, JSON.stringify(jobTicket, null, 2));
 
     await new Promise((resolve, reject) => {
-        execFile(enginePath, [ticketPath], { cwd: path.dirname(enginePath) }, (err, stdout, stderr) => {
+        execFile(enginePath, [ticketPath], { cwd: path.dirname(enginePath), windowsHide: true }, (err, stdout, stderr) => {
             if (err) reject(new Error(`Native Engine Failed: ${stderr || stdout || err.message}`));
             else resolve();
         });
     });
 
-    // 6. 정리
     try {
         fs.unlinkSync(megaInputPath);
         fs.unlinkSync(ticketPath);

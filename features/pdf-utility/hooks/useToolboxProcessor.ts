@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useSettings } from '../../../state/AppContext';
 import { ToolboxFileItem, ToolboxVisualPageItem, ToolboxMergeMode } from '../types/utility.types';
 
-export const useToolboxProcessor = (onClose: () => void, onFileLoad: (file: File, isReplacement: boolean) => void) => {
+export function useToolboxProcessor(onClose: () => void, onFileLoad: (file: File, isReplacement: boolean) => void) {
   const { dispatch } = useSettings();
   const [isProcessing, setIsProcessing] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
@@ -41,7 +41,8 @@ export const useToolboxProcessor = (onClose: () => void, onFileLoad: (file: File
     centerBleed: number,
     nextPagesSource?: ToolboxVisualPageItem[],
     actionName?: string,
-    skipImpose?: boolean // [NEW] 메인 임포즈로 전송하지 않고 저장만 할지 여부
+    skipImpose?: boolean, // [NEW] 메인 임포즈로 전송하지 않고 저장만 할지 여부
+    openFolder?: boolean // [NEW] 파일 생성 후 폴더를 열지 여부
   ) => {
     const electronAPI = (window as any).electronAPI;
     if (!electronAPI) return;
@@ -98,7 +99,7 @@ export const useToolboxProcessor = (onClose: () => void, onFileLoad: (file: File
       const result = await electronAPI.mergePdfsNative({
         sequence: processSequence, 
         targetPath, 
-        openFolder: !shouldLoad, // [MOD] 파일 저장 시에만 폴더 열기 활성화
+        openFolder: openFolder ?? !shouldLoad, // [MOD] 명시적 플래그가 없으면 기존처럼 shouldLoad 반전값 사용
         centerBleed, targetWidth, targetHeight, isAutoScale, 
         isFixedSize, isMirrorMargin,
         marginTop: margins.top, marginBottom: margins.bottom, 
@@ -196,7 +197,8 @@ export const useToolboxProcessor = (onClose: () => void, onFileLoad: (file: File
       0, // centerBleed
       activePages,
       actionName,
-      true // skipImpose: true
+      true, // skipImpose: true
+      openFolder // [FIX] 전달받은 openFolder 플래그 사용
     );
   };
 

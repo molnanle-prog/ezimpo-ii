@@ -163,6 +163,49 @@ export const calculateSheetContext = (settings: JobSettings & UIState): SheetCon
 };
 
 /**
+ * 현재 레이아웃을 모두 수용하기 위해 필요한 최소 물리적 용지 크기를 계산합니다.
+ * (재단선, 도련, 작업 정보 등을 모두 포함)
+ */
+export const calculateRequiredPaperSize = (settings: JobSettings & UIState) => {
+    const context = calculateSheetContext(settings);
+    const { rows, cols, safeDist } = context;
+    const { trimWidth, trimHeight, gutterHorizontal, gutterVertical, mode, bindingGutter, showCropMarks, showJobInfo, bleed } = settings;
+
+    const isSpreadMode = mode === ImpositionMode.SaddleStitch || mode === ImpositionMode.PerfectBinding;
+    const effectiveSpineGap = (bindingGutter || 0);
+
+    let gridWidth;
+    if (isSpreadMode) {
+        const numSpines = Math.floor(cols / 2);
+        const numOuters = Math.floor((cols - 1) / 2);
+        gridWidth = (cols * trimWidth) + (numSpines * effectiveSpineGap) + (numOuters * gutterHorizontal);
+    } else if (mode === ImpositionMode.CutAndStack) {
+        gridWidth = (cols * trimWidth) + ((cols - 1) * effectiveSpineGap);
+    } else {
+        gridWidth = (cols * trimWidth) + ((cols - 1) * gutterHorizontal);
+    }
+
+    const gridHeight = (rows * trimHeight) + ((rows - 1) * gutterVertical);
+
+    // 재단선 및 마크가 차지하는 추가 공간 (상하좌우 safeDist)
+    const margin = showCropMarks ? (safeDist * 2) : 4; // 재단선이 없더라도 최소한의 여유(2mm씩) 확보
+    const jobInfoHeight = showJobInfo ? 10 : 0; // 작업 정보가 있으면 상단에 약 10mm 추가
+
+    // [NEW] 순수 작업물 + 도련(Bleed) 영역 (재단선 제외)
+    const contentWidth = gridWidth + (bleed * 2);
+    const contentHeight = gridHeight + (bleed * 2);
+
+    return {
+        requiredWidth: gridWidth + margin,
+        requiredHeight: gridHeight + margin + jobInfoHeight,
+        gridWidth,
+        gridHeight,
+        contentWidth,
+        contentHeight
+    };
+};
+
+/**
  * 특정 슬롯(행 r, 열 c)의 지오메트리를 계산합니다.
  */
 export const getSlotGeometry = (
@@ -213,17 +256,13 @@ export const getSlotGeometry = (
             baseX = startX + (col * (trimWidth + (isShiftMode ? 0 : gutterHorizontal)));
         }
         
-        // [MOD] 전체 이동값 합산 (이동 모드일 때만)
-        let finalX = baseX + shiftX;
-        // [Clamp] X 경계 제한
-        return Math.max(0, Math.min(paperWidth - trimWidth, finalX));
+        // [MOD] Clamp 제거: 내용이 용지보다 크면 밖으로 삐져나가도록 허용 (사용자 직관성 강화)
+        return baseX + shiftX;
     };
 
     const calcSlotTrim = (row: number, col: number) => {
         const baseY = startY + (row * (trimHeight + (isShiftMode ? 0 : gutterVertical)));
         let finalY = baseY + shiftY;
-        // [Clamp] Y 경계 제한
-        finalY = Math.max(0, Math.min(settings.paperHeight - trimHeight, finalY));
 
         const gBox = {
             x: calcGridBoxX(col),
@@ -240,8 +279,6 @@ export const getSlotGeometry = (
         width: trimWidth,
         height: trimHeight
     };
-    // y 좌표도 헬퍼 함수와 동일하게 Clamp 적용
-    gridBox.y = Math.max(0, Math.min(settings.paperHeight - trimHeight, gridBox.y));
 
     const trimBox = calculateTrimBox(gridBox, currentCreep, isEvenCol);
 
@@ -374,6 +411,7 @@ export const getSlotGeometry = (
     // [NEW] Page Numbering (Universal - All Modes)
     if (settings.pageNumbering?.enabled && pNum) {
         const pn = settings.pageNumbering;
+        const hasFiles = !!settings.filePath;
         const totalP = settings.sourcePageCount;
         
         // [2P MODE POLICY] 2P 상하배치는 '2페이지를 1장으로 합치는' 기능이므로, 
