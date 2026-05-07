@@ -367,6 +367,8 @@ export const usePdfManager = () => {
             let problemFlag = false;
             let wasNormalized = !!forcedNormalizedPath; 
             let detectedCorruption = false;
+            let needsBaking = false;
+            let hasRotationMetadata = false;
 
             const isImage = uploadedFile.type.startsWith('image/') || /\.(jpg|jpeg|png|webp)$/i.test(uploadedFile.name);
 
@@ -463,8 +465,8 @@ export const usePdfManager = () => {
                     if (!initialBuffer) throw new Error("데이터 읽기 실패");
 
                     // [UPGRADED] 메인 프로세스(QPDF)의 정밀 분석 결과 사용
-                    let hasRotationMetadata = checkResult.hasRotation;
-                    const needsBaking = checkResult.isLargePage;
+                    hasRotationMetadata = checkResult.hasRotation;
+                    needsBaking = checkResult.isLargePage;
                     
                     // [RELAXED GATE] 29일 이전 수준으로 완화: 단순 경고(Warnings)는 무시하고 실제 회전/좌표 문제시에만 정규화
                     if (hasRotationMetadata) {
@@ -539,8 +541,12 @@ export const usePdfManager = () => {
 
             if (!finalBlob) throw new Error("PDF 로딩 데이터 생성 실패");
 
+            // [RELAXED] 정규화(wasNormalized)가 성공적으로 완료되었다면, 원본의 회전/좌표 문제는 해결된 것이므로 
+            // detectedCorruption(단순 QPDF 경고 등)이 있더라도 문제 없는 파일로 간주합니다.
+            const isReallyProblematic = (detectedCorruption && !wasNormalized) || (needsBaking && !wasNormalized) || hasRotationMetadata;
+            
             setRasterizedPages(recoveredPages);
-            setIsProblematic(problemFlag || detectedCorruption); 
+            setIsProblematic(isReallyProblematic); 
 
             if (isElectron && (recoveredPages.length > 0 || wasNormalized || isImage)) {
                 setStatusMessage('임시 저장 중...');

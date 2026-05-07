@@ -34,7 +34,7 @@ const licenseFactory = require('./licenseFactory');
 const PdfInspector = require('./pdfInspector');
 let pdfInspector;
 
-app.commandLine.appendSwitch('js-flags', '--max-old-space-size=16384');
+app.commandLine.appendSwitch('js-flags', '--max-old-space-size=16384 --expose-gc');
 app.commandLine.appendSwitch('force-gpu-mem-available-mb', '8192');
 app.commandLine.appendSwitch('disable-gpu-memory-buffer-video-frames');
 
@@ -374,7 +374,7 @@ if (!gotTheLock) {
     app.quit();
 } else {
     app.on('second-instance', (event, commandLine, workingDirectory) => {
-        if (mainWindow) {
+        if (mainWindow && !mainWindow.isDestroyed()) {
             if (mainWindow.isMinimized()) mainWindow.restore();
             mainWindow.focus();
         }
@@ -382,6 +382,12 @@ if (!gotTheLock) {
         if (url) {
             handleCustomProtocol(url);
         }
+    });
+
+    // [FIX] 3번 문제: 메인 창 종료 시 백그라운드 프로세스 잔류 방지 (좀비 프로세스 해결)
+    app.on('window-all-closed', () => {
+        console.log("[Cleanup] All windows closed. Quitting app...");
+        app.quit();
     });
 
     // [SECURITY v3.6.8] File Integrity & Anti-Debugging
@@ -672,17 +678,9 @@ ipcMain.handle('launch-remote-support', async () => {
     try {
         const platform = os.platform();
         if (platform === 'win32') {
-            // Windows Quick Assist (빠른 지원) 실행
-            // %windir%\system32\quickassist.exe
-            const qaPath = path.join(process.env.windir || 'C:\\Windows', 'System32', 'quickassist.exe');
-            if (fs.existsSync(qaPath)) {
-                exec(`"${qaPath}"`, { windowsHide: true });
-                return { success: true };
-            } else {
-                // 구형 윈도우나 파일이 없는 경우 웹사이트 안내 등으로 대체 가능
-                shell.openExternal('https://support.microsoft.com/ko-kr/windows/quick-assist');
-                return { success: true, msg: '브라우저에서 빠른 지원을 실행합니다.' };
-            }
+            // [FIX] Windows 10/11 모두에서 확실하게 실행되는 URI 방식
+            await shell.openExternal('ms-quick-assist:');
+            return { success: true };
         } else {
             return { success: false, error: 'Windows 전용 기능입니다.' };
         }
@@ -1799,7 +1797,7 @@ ipcMain.handle('sanitize-pdf', async (event, filePath) => {
         const outPath = path.join(TEMP_DIR, `sanitized_${Date.now()}_tmp.pdf`);
         const pdfBytes = await fs.promises.readFile(safePath);
         const pdfDoc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
-        const savedBytes = await pdfDoc.save({ useObjectStreams: false });
+        const savedBytes = await pdfDoc.save(); // [OPTIMIZED] useObjectStreams: false 제거하여 파일 크기 유지
         await fs.promises.writeFile(outPath, savedBytes);
 
         if (safePath !== filePath) {
@@ -1881,9 +1879,25 @@ ipcMain.handle('create-optimized-pdf', async (event, { filePath, dpi, quality, p
         // 1. Send Request
         rasterizerWindow.webContents.send('start-optimization-bulk', { jobId, pdfPath: filePath, dpi, quality, tempDir: TEMP_DIR, pagesToProcess });
 
-        // 2. Wait Response
+        // 2. Wait Response with Timeout
         const result = await new Promise((resolve) => {
-            const handler = (event, res) => { resolve(res); };
+            let timeoutId;
+            const startTime = Date.now();
+            const handler = (event, res) => { 
+                clearTimeout(timeoutId);
+                const duration = ((Date.now() - startTime) / 1000).toFixed(1);
+                console.log(`[Main] Optimization complete for job ${jobId} in ${duration}s. Chunks: ${res.chunkPaths?.length}`);
+                resolve(res); 
+            };
+            
+            // [FIX] 2번 문제 해결: 300dpi 무한 로딩 방어. 
+            // 2분(120,000ms) 내에 렌더러 창에서 응답이 없으면 오류로 처리하여 무한 펜딩 방지
+            timeoutId = setTimeout(() => {
+                ipcMain.removeListener(`optimization-complete-${jobId}`, handler);
+                console.error(`[Main] Optimization TIMEOUT for job ${jobId} after 120s`);
+                resolve({ success: false, error: "이미지 렌더링 시간 초과: 프로그램 메모리가 부족합니다. 해상도를 낮추거나 여백/도련 설정을 확인해주세요." });
+            }, 120000);
+
             ipcMain.once(`optimization-complete-${jobId}`, handler);
         });
 

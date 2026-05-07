@@ -154,6 +154,9 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
                 } else {
                     alert("정식 라이선스 인증이 완료되었습니다.");
                 }
+                
+                // [UX ENHANCEMENT] 인증 성공 시 모달 자동 닫기
+                onClose();
             } else if (result.code === 'DEVICE_LIMIT' || result.code === 'HWID_MISMATCH') {
                 // [INTELLIGENT] 기기 정보는 이제 인증 실패 사유가 아니라 '이전' 권유 사유임
                 if (window.confirm("라이선스 기기 정보를 업데이트하시겠습니까?\n(재설치 또는 PC 부품 교체 시 필요합니다.)")) {

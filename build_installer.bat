@@ -49,7 +49,7 @@ echo --------------------------------------------------------
 if not exist "LicenseGuard.py" (
     echo [WARNING] LicenseGuard.py not found. Skipping.
 ) else (
-    call "C:\Users\CEO\AppData\Local\Packages\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\LocalCache\local-packages\Python313\Scripts\pyinstaller.exe" --onefile --noconsole --name="LicenseGuard" LicenseGuard.py
+    call "C:\Users\CEO\AppData\Local\Packages\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\LocalCache\local-packages\Python313\Scripts\pyinstaller.exe" --onedir --noupx --noconsole --name="LicenseGuard" LicenseGuard.py
     if !errorlevel! neq 0 (
         echo [ERROR] PyInstaller build failed. Try 'pip install pyinstaller'
         goto ERR_PYARMOR

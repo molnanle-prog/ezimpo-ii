@@ -5,6 +5,11 @@ const { exec } = require('child_process');
 const CryptoJS = require("crypto-js");
 const { app } = require('electron');
 
+// [DEBUG LOGGING]
+const DEBUG_LOG = (msg) => {
+    // 디버그 로깅 기능이 비활성화되었습니다. (사용자 요청)
+};
+
 /** 
  * [SECURITY] Obfuscated Secret Salt & Token
  * AI 및 문자열 검색을 통한 유출을 방지하기 위해 분할 생성합니다.
@@ -48,7 +53,10 @@ const getAppVersion = () => {
     return "3.6.9"; // Updated to current version
 };
 
-let machineIdCache = null; // [PERFORMANCE] In-memory cache for the machine ID
+let machineIdCache = null; 
+let cachedContact = null;
+let cachedUser = null;
+let migrationPerformed = false; // [FIX] 마이그레이션 중복 방지 플래그
 
 const getLegacyLicensePath = () => {
     const homeDir = os.homedir();
@@ -75,14 +83,14 @@ const getMacAddress = () => {
     return 'NO-MAC';
 };
 
-const getDiskSerial = () => {
+// [NEW] OS 레지스트리의 MachineGuid 조회 (가장 강력한 겹침 방지 수단)
+const getMachineGuid = () => {
     return new Promise((resolve) => {
-        if (os.platform() !== 'win32') return resolve('NON-WIN');
-        exec('wmic diskdrive get serialnumber', (err, stdout) => {
-            if (err) return resolve('DISK-ERR');
-            const lines = stdout.toString().split('\n');
-            const serial = lines.filter(line => line.trim() !== '' && !line.includes('SerialNumber'))[0];
-            resolve(serial ? serial.trim() : 'NO-SERIAL');
+        if (os.platform() !== 'win32') return resolve('NON-WIN-GUID');
+        exec('reg query "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Cryptography" /v MachineGuid', (err, stdout) => {
+            if (err) return resolve('REG-ERR-GUID');
+            const match = stdout.match(/([a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12})/);
+            resolve(match ? match[1].toLowerCase() : 'NO-GUID');
         });
     });
 };
@@ -97,9 +105,13 @@ const getLicensePath = () => {
 };
 
 const migrateLicenseIfNeeded = () => {
+    if (migrationPerformed) return false;
     try {
         const newPath = getLicensePath();
-        if (fs.existsSync(newPath)) return false; // 이미 현재 위치에 파일이 있으면 생략
+        if (fs.existsSync(newPath)) {
+            migrationPerformed = true;
+            return false; // 이미 현재 위치에 파일이 있으면 생략
+        }
 
         const candidates = [
             getLegacyLicensePath(),
@@ -141,39 +153,78 @@ const deleteLicenseFile = () => {
     return false;
 };
 
-const getMachineId = async () => {
-    if (machineIdCache) return machineIdCache;
+let globalOsGuid = null;
+let globalBiosUuid = null;
+const hwidCacheMap = {};
+
+const getMachineId = async (contactSalt = "") => {
+    const cacheKey = `${contactSalt}`;
+    if (hwidCacheMap[cacheKey]) {
+        DEBUG_LOG(`[getMachineId] Returning CACHED ID for [${cacheKey}]: ${hwidCacheMap[cacheKey]}`);
+        return hwidCacheMap[cacheKey];
+    }
+    DEBUG_LOG(`[getMachineId] Generating NEW ID... contactSalt: ${contactSalt}`);
 
     const platform = os.platform();
     const mac = getMacAddress();
-    const disk = await getDiskSerial();
     
-    let biosUuid = 'NO-UUID';
-    try {
-        const cmd = platform === 'win32' ? 'wmic csproduct get uuid' : 
-                    platform === 'darwin' ? 'ioreg -rd1 -c IOPlatformExpertDevice | grep IOPlatformUUID' : '';
-        
-        if (cmd) {
-            const stdout = await new Promise(r => exec(cmd, (err, out) => r(out || '')));
-            const rawId = stdout.toString();
-            if (platform === 'win32') {
-                const lines = rawId.split('\n');
-                const uuid = lines.filter(line => line.trim() !== '' && !line.includes('UUID'))[0];
-                biosUuid = uuid ? uuid.trim() : 'WIN-NO-UUID';
-            } else if (platform === 'darwin') {
-                const parts = rawId.split('=');
-                biosUuid = parts.length > 1 ? parts[1].replace(/"/g, '').trim() : 'MAC-NO-UUID';
+    // [STABILITY] 캐싱된 OS GUID 사용 (명령어 실패 방지)
+    let osGuid = globalOsGuid;
+    if (!osGuid) {
+        osGuid = await getMachineGuid();
+        globalOsGuid = osGuid;
+    }
+    
+    // [STABILITY] 캐싱된 BIOS UUID 사용 (명령어 실패 방지)
+    let biosUuid = globalBiosUuid;
+    if (!biosUuid) {
+        biosUuid = 'NO-UUID';
+        try {
+            const cmd = platform === 'win32' ? 'wmic csproduct get uuid' : 
+                        platform === 'darwin' ? 'ioreg -rd1 -c IOPlatformExpertDevice | grep IOPlatformUUID' : '';
+            
+            if (cmd) {
+                const stdout = await new Promise(r => exec(cmd, (err, out) => r(out || '')));
+                const rawId = stdout.toString();
+                if (platform === 'win32') {
+                    const lines = rawId.split('\n');
+                    const uuid = lines.filter(line => line.trim() !== '' && !line.includes('UUID'))[0];
+                    biosUuid = uuid ? uuid.trim() : 'WIN-NO-UUID';
+                } else if (platform === 'darwin') {
+                    const parts = rawId.split('=');
+                    biosUuid = parts.length > 1 ? parts[1].replace(/"/g, '').trim() : 'MAC-NO-UUID';
+                }
             }
-        }
-    } catch (e) { }
+        } catch (e) { }
+        globalBiosUuid = biosUuid;
+    }
 
-    // [ENHANCED ID v3.6.8] 3요소 조합 (BIOS + Disk + MAC)
-    const combined = `EzV3_${biosUuid}_${disk}_${mac}`;
+    // [FIX] 저가형 메인보드 겹침 현상 + MAC 변경 풀림 현상 동시 방어
+    // [STABILITY v3.6.10] 모든 공백 및 특수문자 제거하여 미세한 포맷 차이 방어
+    const cleanOsGuid = osGuid.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+    const cleanBiosUuid = biosUuid.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+    const cleanHostname = os.hostname().replace(/[^a-zA-Z0-9]/g, '').toLowerCase(); 
+    
+    // [STABILITY v3.6.14] 윈도우ID + BIOS + PC이름 + 연락처 (성함 제외)
+    const cleanContact = (contactSalt || "").replace(/[^0-9]/g, '');
+    const contactInfo = cleanContact ? CryptoJS.MD5(cleanContact).toString().substring(0, 8) : "GENERIC";
+    
+    let finalSeed = `${cleanOsGuid}_${cleanBiosUuid}_${cleanHostname}_${contactInfo}`;
+    
+    // 극단적인 예외: OS GUID와 BIOS 모두 못 읽었을 때만 MAC을 보조로 사용
+    if (cleanOsGuid.length < 5 || cleanBiosUuid.length < 5) {
+        finalSeed = `FALLBACK_${mac.replace(/[^a-zA-Z0-9]/g, '')}`; 
+    }
+
+    // [ENHANCED ID v3.6.10] MachineGuid + BIOS 조합의 초강력 안정성 확보
+    const combined = `EzV3_ULTRA_${finalSeed}`;
     const hashedId = CryptoJS.SHA256(combined).toString().substring(0, 32).toUpperCase();
     
-    machineIdCache = hashedId;
+    DEBUG_LOG(`[getMachineId] Generated Hashed ID: ${hashedId} (OS GUID: ${cleanOsGuid}, BIOS: ${cleanBiosUuid})`);
     
-    // [COMPATIBILITY] 나중에 검증을 위해 원본 BIOS UUID도 캐시에 보관
+    hwidCacheMap[cacheKey] = hashedId;
+    
+    // [COMPATIBILITY] 나중에 검증을 위해 보관
     machineIdCache_bios = biosUuid; 
     machineIdCache_mac = mac;
     
@@ -200,11 +251,29 @@ const decrypt = (cipherText) => {
 };
 
 const verifyLicense = async () => {
+    DEBUG_LOG(`[verifyLicense] Boot verification started...`);
     migrateLicenseIfNeeded();
     const filePath = getLicensePath();
-    const currentHwid = await getMachineId();
+    DEBUG_LOG(`[verifyLicense] License path: ${filePath}`);
+    
+    // [FIX] 파일에서 연락처 정보를 먼저 읽어와서 HWID 재생성에 사용
+    let savedContact = "";
+    try {
+        if (fs.existsSync(filePath)) {
+            const fileContent = fs.readFileSync(filePath, 'utf8');
+            const fileObj = JSON.parse(fileContent);
+            const decryptedData = decrypt(fileObj.data);
+            if (decryptedData) {
+                savedContact = decryptedData.contact || "";
+            }
+        }
+    } catch(e) {}
+
+    const currentHwid = await getMachineId(savedContact);
+    DEBUG_LOG(`[verifyLicense] HWID for verification: ${currentHwid}`);
 
     if (!fs.existsSync(filePath)) {
+        DEBUG_LOG(`[verifyLicense] File does not exist.`);
         return { isValid: false, msg: "라이선스 파일이 없습니다.", data: null };
     }
 
@@ -224,35 +293,52 @@ const verifyLicense = async () => {
         let isHwidMatch = (decryptedData.hwid === currentHwid);
         let needsMigration = false;
 
-        // 2. 신규 ID와 다르다면, 구형 ID들과 일치하는가?
+        // 2. [FIX] 하위 호환성 체크 로직 안전하게 수정
         if (!isHwidMatch) {
-            if (decryptedData.hwid === biosId || decryptedData.hwid === macId || decryptedData.hwid === legacyHwid) {
+            const biosHash = biosId ? CryptoJS.SHA256(`EzV3_ULTRA_NO-GUID_${biosId.replace(/[^a-zA-Z0-9]/g, '').toLowerCase()}`).toString().substring(0, 32).toUpperCase() : null;
+            const macHash = macId ? CryptoJS.SHA256(`EzV3_ULTRA_FALLBACK_${macId.replace(/[^a-zA-Z0-9]/g, '').toUpperCase()}`).toString().substring(0, 32).toUpperCase() : null;
+            
+            if (decryptedData.hwid === biosId || decryptedData.hwid === macId || decryptedData.hwid === legacyHwid || 
+                decryptedData.hwid === biosHash || decryptedData.hwid === macHash) {
                 isHwidMatch = true;
-                needsMigration = true; // 구형 방식으로 접속 성공 -> 마이그레이션 대상
+                needsMigration = true; 
             }
         }
 
-        if (!isHwidMatch) return { isValid: false, msg: "HWID 불일치 (기기 변경 감지)", data: null };
+        if (!isHwidMatch) {
+            DEBUG_LOG(`[verifyLicense] HWID mismatch! File HWID: ${decryptedData.hwid}, Current: ${currentHwid}`);
+            return { isValid: false, msg: "HWID 불일치 (기기 변경 감지)", data: null };
+        }
         
-        if (decryptedData.expiry && decryptedData.expiry < Date.now()) return { isValid: false, msg: "기간 만료", data: decryptedData };
+        if (decryptedData.expiry && decryptedData.expiry < Date.now()) {
+            DEBUG_LOG(`[verifyLicense] License expired.`);
+            return { isValid: false, msg: "기간 만료", data: decryptedData };
+        }
 
         // [SILENT MIGRATION v3.6.8] 구형 ID로 인증된 경우, 현재의 Enhanced ID 방식으로 파일을 즉시 갱신
         if (needsMigration) {
             console.log(`[License] Silent migration: ${decryptedData.hwid} -> ${currentHwid}`);
+            DEBUG_LOG(`[verifyLicense] Silent migration: ${decryptedData.hwid} -> ${currentHwid}`);
             decryptedData.hwid = currentHwid; // 신규 ID로 교체
             const encryptedString = encrypt(decryptedData);
+            // [STABILITY] 안전한 쓰기 방식 도입 (파일 손상 방지)
             const fileContainer = { version: "3.6.9", created: new Date().toISOString(), data: encryptedString };
-            fs.writeFileSync(filePath, JSON.stringify(fileContainer, null, 2));
+            const tmpPath = filePath + ".tmp";
+            fs.writeFileSync(tmpPath, JSON.stringify(fileContainer, null, 2));
+            fs.renameSync(tmpPath, filePath);
         }
 
+        DEBUG_LOG(`[verifyLicense] SUCCESS`);
         return { isValid: true, msg: "정품 인증됨", data: decryptedData };
     } catch (e) {
+        DEBUG_LOG(`[verifyLicense] Exception thrown: ${e.message}`);
         return { isValid: false, msg: `검증 오류: ${e.message}`, data: null };
     }
 };
 
 const activateLicense = async (inputKey, companyName, userName, pin, contact, forceMove = true) => {
-    const currentHwid = await getMachineId();
+    DEBUG_LOG(`[activateLicense] Started for key: ${inputKey}, forceMove: ${forceMove}`);
+    const currentHwid = await getMachineId(contact);
     let rawName = app ? app.getName() : "EzImpo";
     let progName = "EzImpo"; 
     const progVer = getAppVersion();
@@ -283,6 +369,7 @@ const activateLicense = async (inputKey, companyName, userName, pin, contact, fo
         const timeoutId = setTimeout(() => controller.abort(), 10000);
 
         try {
+            DEBUG_LOG(`[activateLicense] Sending POST to GAS...`);
             const response = await fetch(GOOGLE_SCRIPT_URL, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -292,6 +379,7 @@ const activateLicense = async (inputKey, companyName, userName, pin, contact, fo
             clearTimeout(timeoutId);
             
             const rawText = await response.text();
+            DEBUG_LOG(`[activateLicense] GAS Raw Response: ${rawText}`);
             
                 // [SECURITY v3.6.8] Payload Integrity Verification (Robustness improved)
                 const verifyPayload = (dataStr, receivedHash) => {
@@ -326,14 +414,9 @@ const activateLicense = async (inputKey, companyName, userName, pin, contact, fo
             }
 
             if (data.payload) {
-                const payload = data.payload;
-                return {
-                    valid: payload.status === 'active',
-                    status: payload.status,
-                    productName: payload.productName,
-                    expiryDate: payload.expiryDate,
-                    msg: payload.message || (payload.status === 'active' ? '인증 성공' : '라이선스가 만료되었거나 비활성 상태입니다.')
-                };
+                json = data.payload;
+            } else {
+                json = data;
             }
         } catch (fetchErr) {
             console.warn("fetch error", fetchErr);
@@ -354,6 +437,7 @@ const activateLicense = async (inputKey, companyName, userName, pin, contact, fo
         }
 
         if (json.result === 'success' || json.valid) {
+            DEBUG_LOG(`[activateLicense] Activation successful. Saving file...`);
             const licensePayload = {
                 key: json.data?.key || json.key || inputKey,
                 hwid: currentHwid,
@@ -368,11 +452,14 @@ const activateLicense = async (inputKey, companyName, userName, pin, contact, fo
             const encryptedString = encrypt(licensePayload);
             const fileContainer = { version: "1.0", created: new Date().toISOString(), data: encryptedString };
             const savePath = getLicensePath();
-            fs.writeFileSync(savePath, JSON.stringify(fileContainer, null, 2));
+            const tmpPath = savePath + ".tmp";
+            fs.writeFileSync(tmpPath, JSON.stringify(fileContainer, null, 2));
+            fs.renameSync(tmpPath, savePath);
             return { success: true, valid: true, data: licensePayload };
         } else {
             // [VERSION 3.6.6-INTELLIGENT] Support granular error codes from GAS v5.3
             const errorMsg = json.message || json.msg || "유효하지 않은 라이선스 정보입니다.";
+            DEBUG_LOG(`[activateLicense] Activation failed: ${errorMsg}`);
             return { 
                 success: false, 
                 valid: false, 
@@ -382,12 +469,30 @@ const activateLicense = async (inputKey, companyName, userName, pin, contact, fo
             };
         }
     } catch (e) {
+        DEBUG_LOG(`[activateLicense] Exception: ${e.message}`);
         return { success: false, msg: `[Build-V3.6.8-FINAL] 통신 오류: ${e.message}` };
     }
 };
 
 const checkStatusAndVersion = async (key) => {
-    const currentHwid = await getMachineId();
+    DEBUG_LOG(`[checkStatusAndVersion] Started for key: ${key}`);
+    // 저장된 파일에서 연락처 정보를 가져와 ID를 확인합니다.
+    let savedContact = "";
+    try {
+        const filePath = getLicensePath();
+        if (fs.existsSync(filePath)) {
+            const fileContent = fs.readFileSync(filePath, 'utf8');
+            const fileObj = JSON.parse(fileContent);
+            const decryptedData = decrypt(fileObj.data);
+            if (decryptedData) {
+                savedContact = decryptedData.contact || "";
+            }
+        }
+    } catch(e) {}
+    
+    const currentHwid = await getMachineId(savedContact);
+    DEBUG_LOG(`[checkStatusAndVersion] Validating key: ${key}, Generated HWID: ${currentHwid}`);
+    console.log(`[LicenseCheck] Validating key: ${key}, Generated HWID: ${currentHwid}`);
 
     let rawName = app ? app.getName() : "EzImpo";
     let progName = rawName.split(/[\s-]/)[0];
@@ -410,6 +515,7 @@ const checkStatusAndVersion = async (key) => {
     const timeoutId = setTimeout(() => controller.abort(), 10000);
 
     try {
+        DEBUG_LOG(`[checkStatusAndVersion] Sending POST to GAS...`);
         const response = await fetch(GOOGLE_SCRIPT_URL, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -418,11 +524,25 @@ const checkStatusAndVersion = async (key) => {
         });
         clearTimeout(timeoutId);
 
-        if (!response.ok) return { success: false, error: 'Server response not OK' };
+        if (!response.ok) {
+            DEBUG_LOG(`[checkStatusAndVersion] Server response NOT OK: ${response.status}`);
+            return { success: false, error: 'Server response not OK' };
+        }
 
-        const json = await response.json();
+        const rawText = await response.text();
+        DEBUG_LOG(`[checkStatusAndVersion] GAS Raw Response: ${rawText}`);
+        
+        let json;
+        try {
+            json = JSON.parse(rawText);
+        } catch (e) {
+            DEBUG_LOG(`[checkStatusAndVersion] Parse error: ${e.message}`);
+            return { success: false, error: 'Parse error' };
+        }
+        
         if (json.result === 'success') {
             const currentVersion = getAppVersion();
+            DEBUG_LOG(`[checkStatusAndVersion] SUCCESS. licenseValid: ${json.licenseValid}`);
             return {
                 success: true,
                 licenseValid: json.licenseValid,
@@ -495,8 +615,24 @@ const sendBeacon = async (forceStatus = null) => {
         if (!forceStatus && (now - lastBeaconTime < 3600000)) return;
         lastBeaconTime = now;
 
-        const currentHwid = await getMachineId();
         const filePath = getLicensePath();
+        
+        // [FIX] 비콘 전송 시에도 연락처 및 사용자 성함이 포함된 '정밀 ID'를 사용하도록 통일
+        let savedContact = "";
+        let savedUser = "";
+        try {
+            if (fs.existsSync(filePath)) {
+                const fileContent = fs.readFileSync(filePath, 'utf8');
+                const fileObj = JSON.parse(fileContent);
+                const decryptedData = decrypt(fileObj.data);
+                if (decryptedData) {
+                    savedContact = decryptedData.contact || "";
+                    savedUser = decryptedData.userName || "";
+                }
+            }
+        } catch(e) {}
+
+        const currentHwid = await getMachineId(savedContact, savedUser);
         const isInstalled = fs.existsSync(filePath);
 
         const status = isInstalled ? "App Startup" : "Fresh Install";

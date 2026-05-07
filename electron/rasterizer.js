@@ -39,32 +39,40 @@ async function renderPageAsSingleImage(page, targetDpi, useWatermark = false) {
         console.warn(`[Rasterizer] Page too large, downscaling to single texture limit (${MAX_DIMENSION}px).`);
     }
 
-    // [CRITICAL] rotation: 0 강제
+    // [CRITICAL] rotation: 0 강제 (3.5.0 호환성 복구)
     // 래스터화 시에는 PDF의 회전 태그를 무시하고, 이미지를 '보이는 그대로(Visual)' 0도 캔버스에 그립니다.
-    // 이렇게 해야 엔진에서 다시 회전시킬 때 헷갈리지 않습니다.
-    const viewport = page.getViewport({ scale });
+    const viewport = page.getViewport({ scale, rotation: 0 });
     const width = Math.floor(viewport.width);
     const height = Math.floor(viewport.height);
 
     const singlePageDoc = await PDFDocument.create();
-    // PDF page size in points (72 DPI)
     const newPage = singlePageDoc.addPage([viewport.width / scale, viewport.height / scale]); 
 
     let canvas = null;
     try {
+        console.time(`[Rasterizer-Page] Render ${width}x${height}`);
+        if (!width || !height || width <= 0 || height <= 0 || isNaN(width) || isNaN(height)) {
+            throw new Error(`잘못된 페이지 해상도 계산 오류: ${width}x${height}`);
+        }
+
         canvas = document.createElement('canvas');
         canvas.width = width;
         canvas.height = height;
-        // willReadFrequently 최적화
         const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
+        if (!ctx) {
+            throw new Error(`메모리 초과로 캔버스(${width}x${height}) 생성에 실패했습니다.`);
+        }
         
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, width, height);
 
-        await page.render({ canvasContext: ctx, viewport }).promise;
+        const renderTask = page.render({ canvasContext: ctx, viewport }).promise;
+        const timeoutTask = new Promise((_, reject) => setTimeout(() => reject(new Error("이미지 렌더링 시간 초과 (60초 한계 도달)")), 60000));
+        await Promise.race([renderTask, timeoutTask]);
         
+        console.time(`[Rasterizer-Page] Encode`);
         const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.85));
-        if (!blob) throw new Error("Blob creation failed");
+        if (!blob) throw new Error("이미지 데이터 변환(Blob)에 실패했습니다. 파일 용량 한계일 수 있습니다.");
         
         const buffer = await blob.arrayBuffer();
         const jpgImage = await singlePageDoc.embedJpg(buffer);
@@ -75,6 +83,8 @@ async function renderPageAsSingleImage(page, targetDpi, useWatermark = false) {
             width: newPage.getWidth(),
             height: newPage.getHeight()
         });
+        console.timeEnd(`[Rasterizer-Page] Encode`);
+        console.timeEnd(`[Rasterizer-Page] Render ${width}x${height}`);
 
     } catch (e) {
         console.error("Render failed", e);
