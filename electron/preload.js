@@ -49,6 +49,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // Optimize PDF (Rasterize/Downsample) for Export
   createOptimizedPdf: (filePath, dpi, quality) => ipcRenderer.invoke('create-optimized-pdf', { filePath, dpi, quality }),
+  onOptimizationProgress: (callback) => {
+    const listener = (_event, data) => callback(data);
+    ipcRenderer.on('optimization-progress', listener);
+    return () => ipcRenderer.removeListener('optimization-progress', listener);
+  },
 
   performPreflightScan: (filePath) => ipcRenderer.invoke('perform-preflight-scan', filePath),
 

@@ -8,16 +8,30 @@ const { pathToFileURL } = require('url');
 
 const pdfjs = pdfjsLib.default || pdfjsLib;
 
-// PDF.js 설정
+// PDF.js 설정 (폰트 및 워커 경로 안정화)
 try {
-    const workerPath = path.resolve(require.resolve('pdfjs-dist/legacy/build/pdf.worker.js'));
-    if (fs.existsSync(workerPath)) pdfjs.GlobalWorkerOptions.workerSrc = pathToFileURL(workerPath).href;
+    // [FIX] require.resolve 대신 __dirname 기준 상대 경로 사용 (설치 후 경로 이탈 방지)
+    const pdfjsDistDir = path.join(__dirname, '..', 'node_modules', 'pdfjs-dist');
     
-    const pdfjsDistDir = path.dirname(require.resolve('pdfjs-dist/package.json'));
+    // 워커 설정 (성능 및 안정성을 위해 min 버전 사용 가능 여부 체크)
+    const workerPath = path.join(pdfjsDistDir, 'build', 'pdf.worker.min.js');
+    const legacyWorkerPath = path.join(pdfjsDistDir, 'legacy', 'build', 'pdf.worker.js');
+    
+    if (fs.existsSync(workerPath)) {
+        pdfjs.GlobalWorkerOptions.workerSrc = pathToFileURL(workerPath).href;
+    } else if (fs.existsSync(legacyWorkerPath)) {
+        pdfjs.GlobalWorkerOptions.workerSrc = pathToFileURL(legacyWorkerPath).href;
+    }
+    
+    // 폰트 및 CMap 경로 설정 (폰트 깨짐 방지의 핵심)
     pdfjs.GlobalWorkerOptions.cMapUrl = pathToFileURL(path.join(pdfjsDistDir, 'cmaps')).href + '/';
     pdfjs.GlobalWorkerOptions.cMapPacked = true;
     pdfjs.GlobalWorkerOptions.standardFontDataUrl = pathToFileURL(path.join(pdfjsDistDir, 'standard_fonts')).href + '/';
-} catch (e) { console.error(e); }
+    
+    console.log("[Rasterizer] PDF.js Resources initialized successfully.");
+} catch (e) { 
+    console.error("[Rasterizer] Resource Init Failed:", e); 
+}
 
 // [SINGLE IMAGE ENGINE]
 // 타일링을 절대 사용하지 않고, 캔버스 크기를 조절하여 단일 이미지로 만듭니다.
@@ -138,6 +152,9 @@ ipcRenderer.on('start-optimization-bulk', async (event, { jobId, pdfPath, dpi, q
             await fs.promises.writeFile(chunkPath, chunkBytes);
             chunkPaths.push({ pageIndex: i, path: chunkPath }); // Return object with index
             
+            // [PROGRESS] Notify main process of progress
+            ipcRenderer.send(`optimization-progress-${jobId}`, { current: chunkPaths.length, total: targetPages.length });
+
             page.cleanup();
             if (global.gc) global.gc();
         }

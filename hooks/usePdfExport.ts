@@ -182,11 +182,21 @@ export const usePdfExport = (
                 // 2. finalDpi가 300이면 (사용자 선택 or 강제 전환) -> 전체 래스터화 실행
                 if (finalDpi !== 'original') {
                     setExportStatus(`이미지 최적화 및 평탄화 처리 중 (${finalDpi} DPI)...`);
-                    const optimizeRes = await electronAPI.createOptimizedPdf(sourcePath, finalDpi, exportSettings.imageQuality);
-                    if (optimizeRes.success) {
-                        sourcePath = optimizeRes.path;
-                    } else {
-                        throw new Error(`이미지 최적화 실패: ${optimizeRes.error}`);
+                    
+                    // [PROGRESS] Listen for real-time progress updates
+                    const removeListener = electronAPI.onOptimizationProgress((progress: { current: number; total: number }) => {
+                        setExportStatus(`이미지 최적화 처리 중 (${finalDpi} DPI)... (${progress.current}/${progress.total})`);
+                    });
+
+                    try {
+                        const optimizeRes = await electronAPI.createOptimizedPdf(sourcePath, finalDpi, exportSettings.imageQuality);
+                        if (optimizeRes.success) {
+                            sourcePath = optimizeRes.path;
+                        } else {
+                            throw new Error(`이미지 최적화 실패: ${optimizeRes.error}`);
+                        }
+                    } finally {
+                        if (removeListener) removeListener();
                     }
                 }
                 // 3. 'original' 선택 시 -> 이미 로딩 단계에서 정규화(QPDF)가 완료된 경로를 그대로 사용

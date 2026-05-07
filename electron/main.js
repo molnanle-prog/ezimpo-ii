@@ -1885,20 +1885,37 @@ ipcMain.handle('create-optimized-pdf', async (event, { filePath, dpi, quality, p
             const startTime = Date.now();
             const handler = (event, res) => { 
                 clearTimeout(timeoutId);
+                ipcMain.removeListener(`optimization-progress-${jobId}`, progressHandler);
                 const duration = ((Date.now() - startTime) / 1000).toFixed(1);
                 console.log(`[Main] Optimization complete for job ${jobId} in ${duration}s. Chunks: ${res.chunkPaths?.length}`);
                 resolve(res); 
             };
+
+            const progressHandler = (event, progress) => {
+                // Forward progress to all relevant windows
+                if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('optimization-progress', progress);
+                if (utilityWindow && !utilityWindow.isDestroyed()) utilityWindow.webContents.send('optimization-progress', progress);
+
+                // [WATCHDOG] Reset timeout each time we get progress
+                clearTimeout(timeoutId);
+                timeoutId = setTimeout(() => {
+                    ipcMain.removeListener(`optimization-complete-${jobId}`, handler);
+                    ipcMain.removeListener(`optimization-progress-${jobId}`, progressHandler);
+                    console.error(`[Main] Optimization WATCHDOG TIMEOUT for job ${jobId} after 120s of inactivity`);
+                    resolve({ success: false, error: "이미지 렌더링 시간 초과: 프로그램 메모리가 부족합니다. 해상도를 낮추거나 여백/도련 설정을 확인해주세요." });
+                }, 120000); // 2 minutes from LAST progress
+            };
             
-            // [FIX] 2번 문제 해결: 300dpi 무한 로딩 방어. 
-            // 2분(120,000ms) 내에 렌더러 창에서 응답이 없으면 오류로 처리하여 무한 펜딩 방지
+            // [FIX] 300dpi 대용량 처리 지원: 기본 타임아웃 10분(600,000ms)으로 연장
             timeoutId = setTimeout(() => {
                 ipcMain.removeListener(`optimization-complete-${jobId}`, handler);
-                console.error(`[Main] Optimization TIMEOUT for job ${jobId} after 120s`);
+                ipcMain.removeListener(`optimization-progress-${jobId}`, progressHandler);
+                console.error(`[Main] Optimization GLOBAL TIMEOUT for job ${jobId} after 600s`);
                 resolve({ success: false, error: "이미지 렌더링 시간 초과: 프로그램 메모리가 부족합니다. 해상도를 낮추거나 여백/도련 설정을 확인해주세요." });
-            }, 120000);
+            }, 600000);
 
             ipcMain.once(`optimization-complete-${jobId}`, handler);
+            ipcMain.on(`optimization-progress-${jobId}`, progressHandler);
         });
 
         if (result.success && result.chunkPaths.length > 0) {
