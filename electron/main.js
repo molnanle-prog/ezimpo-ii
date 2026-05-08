@@ -154,6 +154,12 @@ const sanitizeFileName = (name) => {
 
 const ensureSafePath = async (filePath) => {
     if (!filePath) return filePath;
+    
+    // [OPTIMIZE] 이미 임시 폴더 내에 있는 파일은 안전한 것으로 간주하여 즉시 반환 (중복 복사 방지)
+    if (filePath.startsWith(TEMP_DIR)) {
+        return filePath;
+    }
+
     const isOnlyAscii = /^[\x00-\x7F]*$/.test(filePath);
     if (isOnlyAscii) return filePath;
 
@@ -167,7 +173,7 @@ const ensureSafePath = async (filePath) => {
         return safePath;
     } catch (e) {
         console.error("[SafePath] Failed to create safe copy:", e);
-        return filePath; // 실패 시 원본이라도 반환
+        return filePath;
     }
 };
 
@@ -277,9 +283,17 @@ function createWindows() {
     }
 
     rasterizerWindow = new BrowserWindow({
-        show: false, width: 200, height: 200,
-        webPreferences: { nodeIntegration: true, contextIsolation: false, backgroundThrottling: false, offscreen: true }
+        show: false, // [PRODUCTION] 이제 정상 작동하므로 다시 숨김
+        width: 800, height: 600,
+        webPreferences: { 
+            nodeIntegration: true, 
+            contextIsolation: false, 
+            backgroundThrottling: false, 
+            offscreen: false // [STABILITY] 폰트 로드 안정성을 위해 실제 윈도우 사용
+        }
     });
+    // [DEBUG] 개발자 도구를 열어 로그를 확인할 수 있게 함
+    // rasterizerWindow.webContents.openDevTools({ mode: 'detach' });
 
     // [SECURITY] Prevent rasterizer from navigating away or opening windows
     rasterizerWindow.webContents.on('will-navigate', (event) => {
@@ -290,6 +304,14 @@ function createWindows() {
     });
 
     rasterizerWindow.loadFile(path.join(app.getAppPath(), 'electron', 'rasterizer.html'));
+
+    // [STABILITY] Rasterizer 프로세스 비정상 종료(OOM 등) 감지
+    rasterizerWindow.webContents.on('render-process-gone', (event, details) => {
+        console.error(`[Main] Rasterizer process gone: ${details.reason}`);
+        // 현재 실행 중인 모든 최적화 작업에 대해 에러 이벤트를 발생시킬 수 있도록 전역 상태 관리가 필요할 수 있으나,
+        // 현재는 프로세스가 사라지면 타임아웃 Watchdog이 이를 감지하여 에러를 반환하게 됩니다.
+        // 향후 필요한 경우 여기에 전역 작업 취소 로직을 추가할 수 있습니다.
+    });
 }
 
 let utilityWindow = null;
@@ -1901,18 +1923,18 @@ ipcMain.handle('create-optimized-pdf', async (event, { filePath, dpi, quality, p
                 timeoutId = setTimeout(() => {
                     ipcMain.removeListener(`optimization-complete-${jobId}`, handler);
                     ipcMain.removeListener(`optimization-progress-${jobId}`, progressHandler);
-                    console.error(`[Main] Optimization WATCHDOG TIMEOUT for job ${jobId} after 120s of inactivity`);
-                    resolve({ success: false, error: "이미지 렌더링 시간 초과: 프로그램 메모리가 부족합니다. 해상도를 낮추거나 여백/도련 설정을 확인해주세요." });
-                }, 120000); // 2 minutes from LAST progress
+                    console.error(`[Main] Optimization WATCHDOG TIMEOUT for job ${jobId} after 300s of inactivity`);
+                    resolve({ success: false, error: "이미지 렌더링 시간 초과: 프로그램 메모리가 부족하거나 페이지가 너무 복잡합니다. 해상도를 낮추거나 여백/도련 설정을 확인해주세요." });
+                }, 300000); // 5 minutes from LAST progress
             };
             
-            // [FIX] 300dpi 대용량 처리 지원: 기본 타임아웃 10분(600,000ms)으로 연장
+            // [FIX] 300dpi 대용량 처리 지원: 기본 타임아웃 20분(1,200,000ms)으로 연장
             timeoutId = setTimeout(() => {
                 ipcMain.removeListener(`optimization-complete-${jobId}`, handler);
                 ipcMain.removeListener(`optimization-progress-${jobId}`, progressHandler);
-                console.error(`[Main] Optimization GLOBAL TIMEOUT for job ${jobId} after 600s`);
-                resolve({ success: false, error: "이미지 렌더링 시간 초과: 프로그램 메모리가 부족합니다. 해상도를 낮추거나 여백/도련 설정을 확인해주세요." });
-            }, 600000);
+                console.error(`[Main] Optimization GLOBAL TIMEOUT for job ${jobId} after 1200s`);
+                resolve({ success: false, error: "이미지 렌더링 시간 초과: 프로그램 메모리가 부족하거나 작업량이 너무 많습니다. 해상도를 낮추거나 여백/도련 설정을 확인해주세요." });
+            }, 1200000);
 
             ipcMain.once(`optimization-complete-${jobId}`, handler);
             ipcMain.on(`optimization-progress-${jobId}`, progressHandler);

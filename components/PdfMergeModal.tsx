@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { PDFDocument, degrees } from 'pdf-lib';
 import * as pdfjsLib from 'pdfjs-dist';
-import { initPdfEngine } from '../App';
+import { initPdfEngine } from '../utils/pdfEngine';
 
 // Types & Utils
 import { PdfMergeModalProps, FileItem, VisualPageItem, MergeMode } from './pdf/types';

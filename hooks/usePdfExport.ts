@@ -8,7 +8,6 @@ import { generateSheetLayout } from '../utils/impositionCalc';
 import { calculateContentScale } from '../utils/modules/scalingLogic';
 import { calculateTotalSheets } from '../utils/sheetCalc';
 import { sanitizePdf } from '../utils/pdfHelpers';
-import { initPdfEngine } from '../App';
 import { SMART_KEYWORDS } from '../constants';
 
 export const usePdfExport = (

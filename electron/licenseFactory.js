@@ -180,20 +180,27 @@ const getMachineId = async (contactSalt = "") => {
     if (!biosUuid) {
         biosUuid = 'NO-UUID';
         try {
-            const cmd = platform === 'win32' ? 'wmic csproduct get uuid' : 
-                        platform === 'darwin' ? 'ioreg -rd1 -c IOPlatformExpertDevice | grep IOPlatformUUID' : '';
-            
-            if (cmd) {
-                const stdout = await new Promise(r => exec(cmd, (err, out) => r(out || '')));
-                const rawId = stdout.toString();
-                if (platform === 'win32') {
+            if (platform === 'win32') {
+                // 1. PowerShell 우선 시도 (Windows 11 대응 및 보안성 강화)
+                const psCmd = 'powershell -NoProfile -Command "(Get-CimInstance -ClassName Win32_ComputerSystemProduct).UUID"';
+                let rawId = await new Promise(r => exec(psCmd, (err, out) => r(out || '')));
+                
+                // 2. PowerShell 실패 시 WMIC로 보조 시도 (하위 호환성)
+                if (!rawId || rawId.trim() === '' || rawId.includes('Error')) {
+                    const wmicCmd = 'wmic csproduct get uuid';
+                    rawId = await new Promise(r => exec(wmicCmd, (err, out) => r(out || '')));
                     const lines = rawId.split('\n');
                     const uuid = lines.filter(line => line.trim() !== '' && !line.includes('UUID'))[0];
                     biosUuid = uuid ? uuid.trim() : 'WIN-NO-UUID';
-                } else if (platform === 'darwin') {
-                    const parts = rawId.split('=');
-                    biosUuid = parts.length > 1 ? parts[1].replace(/"/g, '').trim() : 'MAC-NO-UUID';
+                } else {
+                    biosUuid = rawId.trim();
                 }
+            } else if (platform === 'darwin') {
+                const macCmd = 'ioreg -rd1 -c IOPlatformExpertDevice | grep IOPlatformUUID';
+                const stdout = await new Promise(r => exec(macCmd, (err, out) => r(out || '')));
+                const rawId = stdout.toString();
+                const parts = rawId.split('=');
+                biosUuid = parts.length > 1 ? parts[1].replace(/"/g, '').trim() : 'MAC-NO-UUID';
             }
         } catch (e) { }
         globalBiosUuid = biosUuid;

@@ -177,18 +177,29 @@ async function processPdfSequence(sequence, options, onProgress) {
 
     fs.writeFileSync(ticketPath, JSON.stringify(jobTicket, null, 2));
 
-    await new Promise((resolve, reject) => {
-        execFile(enginePath, [ticketPath], { cwd: path.dirname(enginePath), windowsHide: true }, (err, stdout, stderr) => {
-            if (err) reject(new Error(`Native Engine Failed: ${stderr || stdout || err.message}`));
-            else resolve();
-        });
-    });
-
     try {
-        fs.unlinkSync(megaInputPath);
-        fs.unlinkSync(ticketPath);
-        tempImagePdfs.forEach(f => fs.unlinkSync(f));
-    } catch(e) {}
+        await new Promise((resolve, reject) => {
+            execFile(enginePath, [ticketPath], { cwd: path.dirname(enginePath), windowsHide: true }, (err, stdout, stderr) => {
+                if (err) reject(new Error(`Native Engine Failed: ${stderr || stdout || err.message}`));
+                else resolve();
+            });
+        });
+    } catch (e) {
+        console.error("Native Engine Failed:", e);
+        throw e;
+    } finally {
+        // [CLEANUP] 성공/실패 여부와 상관없이 무조건 임시 파일 삭제하여 디스크 폭발 방지
+        try {
+            if (fs.existsSync(megaInputPath)) fs.unlinkSync(megaInputPath);
+            if (fs.existsSync(ticketPath)) fs.unlinkSync(ticketPath);
+            tempImagePdfs.forEach(f => {
+                if (fs.existsSync(f)) fs.unlinkSync(f);
+            });
+            console.log(`[Cleanup] All temp files for ${JOB_ID} have been removed.`);
+        } catch(e) {
+            console.warn("[Cleanup] Failed during finally block:", e);
+        }
+    }
 
     return outputPath;
 }
