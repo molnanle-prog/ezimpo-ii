@@ -111,7 +111,11 @@ async function processPdfSequence(sequence, options, onProgress) {
         if (item.type === 'blank') {
             const bW = parseFloat(item.width || 210);
             const bH = parseFloat(item.height || 297);
-            jobTicket.sheets.push({ paperWidth: bW, paperHeight: bH, items: [] });
+            jobTicket.sheets.push({ 
+                paperWidth: bW, 
+                paperHeight: bH, 
+                items: [] 
+            });
             continue;
         }
 

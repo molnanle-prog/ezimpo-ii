@@ -119,9 +119,13 @@ export function generateSheetLayout(
             }
         }
 
+        const isExplicitBlank = !!(settings.blankPageIndices && pageNumber && settings.blankPageIndices.includes(pageNumber));
+        const isBlank = (!pageNumber && !twoPageLayout) || !settings.filePath || isExplicitBlank;
+
         slots.push({
             pageNumber,
             virtualPageNumber,
+            isBlank,
             isBackDoc: (settings.doubleSided && (settings.currentSheet % 2 === 0) && !!settings.backFilePath),
             numberingValue: numberingValues[idx],
             rotation: geometry.rotation,

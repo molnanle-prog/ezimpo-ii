@@ -280,12 +280,12 @@ const AppContent: React.FC = () => {
   useEffect(() => {
     const electronAPI = (window as any).electronAPI;
     if (electronAPI?.onOpenExternalFile) {
-      electronAPI.onOpenExternalFile(({ filePath, width, height }: any) => {
+      electronAPI.onOpenExternalFile(({ filePath, width, height, blankPageIndices }: any) => {
         const fileName = filePath.split(/[\\/]/).pop() || 'external.pdf';
         const dummyFile = new File([""], fileName, { type: "application/pdf" });
         Object.defineProperty(dummyFile, 'path', { value: filePath });
-        // [MOD] 수신된 크기 정보를 handleFileLoad에 전달
-        handleFileLoad(dummyFile as any, false, width, height);
+        // [MOD] 수신된 크기 및 빈 페이지 정보를 handleFileLoad에 전달
+        handleFileLoad(dummyFile as any, false, undefined, undefined, width, height, blankPageIndices);
       });
     }
 
@@ -370,13 +370,14 @@ const AppContent: React.FC = () => {
         <React.Suspense fallback={<div className="w-full h-full bg-zinc-950 flex items-center justify-center"><span className="text-zinc-500 animate-pulse">엔진 준비 중...</span></div>}>
           <PdfUtilityContainer 
             onClose={() => electronAPI?.closePdfUtility()} 
-            onFileLoad={(file, isReplacement, width, height) => {
-              console.log("Utility window file loaded:", file.name, width, height);
+            onFileLoad={(file, isReplacement, width, height, blankPageIndices) => {
+              console.log("Utility window file loaded:", file.name, width, height, blankPageIndices);
               if ((file as any).path) {
                 electronAPI?.sendToMainWindow({ 
                   filePath: (file as any).path, 
                   width, 
-                  height 
+                  height,
+                  blankPageIndices
                 });
               }
             }}

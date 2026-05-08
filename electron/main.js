@@ -865,6 +865,7 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                 layout.slots.forEach((slot, c) => {
                     const { trimBox, contentBox, pageNumber, rotation, isRotated, twoPageLayout, TwoPageLayout, cropMarkFlags, bleedClipBox, numberingValue, centerMarkX } = slot;
                     const spreadData = twoPageLayout || TwoPageLayout;
+                    let hasItem = false;
                     const slotCenterX = trimBox.x + trimBox.width / 2;
                     const slotCenterY = trimBox.y + trimBox.height / 2;
                     let targetX = contentBox.x;
@@ -872,167 +873,117 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                     let targetW = contentBox.width;
                     let targetH = contentBox.height;
 
-                    // [FIX] renderer에서 계산해온 finalRotation(자동회전+원본회전+시트회전)을 최우선 적용
                     const effectiveRotation = (rotation !== undefined) ? rotation : (isRotated ? 180 : 0);
 
                     if (pageNumber && !spreadData) {
-                            const item = {
-                                ...slot, // [NEW] renderer의 모든 스케일 및 비율 관련 속성 전달
-                                // [THE PERFECT LIE] 이미 usePdfExport에서 스왑된 너비/높이가 들어옵니다.
-                                // 엔진에게 원본도 이 크기(targetW/H)와 똑같다고 말하여 축소 로직을 회피합니다.
-                                originalSize: { width: targetW, height: targetH },
-                                scaleX: 1.0, 
-                                scaleY: 1.0,
-                                
-                                sourcePageIndex: pageNumber - 1,
-                                SourcePageIndex: pageNumber - 1, // [NEW] 별칭 지원
-                                x: targetX,
-                                X: targetX, // [NEW] 별칭 지원
-                                y: targetY,
-                                Y: targetY, // [NEW] 별칭 지원
-                                width: targetW,
-                                Width: targetW, // [NEW] 별칭 지원
-                                height: targetH,
-                                Height: targetH, // [NEW] 별칭 지원
-                                rotation: effectiveRotation,
-                                Rotation: effectiveRotation, // [NEW] 별칭 지원
-                                isTwoPageItem: false,
-                                IsTwoPageItem: false, // [NEW] 별칭 지원
-                                stretch: true, // 무조건 채우기 강제
-                            // scaleX/Y가 위에서 오버라이드 됨
+                        hasItem = true;
+                        const item = {
+                            ...slot,
+                            originalSize: { width: targetW, height: targetH },
+                            scaleX: 1.0, 
+                            scaleY: 1.0,
+                            sourcePageIndex: pageNumber - 1,
+                            x: targetX,
+                            y: targetY,
+                            width: targetW,
+                            height: targetH,
+                            rotation: effectiveRotation,
+                            isTwoPageItem: false,
+                            stretch: true,
                             keepRatio: false,
                             aspectRatioMode: 'None',
-                            showCropMarks: false, // [FIX] 개별 아이템의 자동 재단선 방지
-                            ShowCropMarks: false  // [FIX] 대문자 버전 지원
+                            showCropMarks: false,
+                            ShowCropMarks: false
                         };
                         if (bleedClipBox) item.clip = { x: bleedClipBox.x, y: bleedClipBox.y, width: bleedClipBox.width, height: bleedClipBox.height };
                         sheet.items.push(item);
                     } else if (spreadData) {
+                        hasItem = true;
                         const isOriginal = settings && settings.targetDpi === 'original';
                         const slides = spreadData.slides || spreadData.Slides || [];
                         slides.forEach(slide => {
-                            // slide property casing normalization
                             const sSourcePage = slide.sourcePage || slide.SourcePage;
                             const sBox = slide.box || slide.Box;
                             const sClipBox = slide.clipBox || slide.ClipBox;
                             const sRotation = slide.rotation !== undefined ? slide.rotation : slide.Rotation;
 
-                            const itemRotation = (sRotation !== undefined) ? sRotation : effectiveRotation;
-                            const bw = sBox.width;
-                            const bh = sBox.height;
-
                             const item = {
-                                ...slot, // [NEW] renderer의 모든 속성 전달
-                                // [THE PERFECT LIE] 원본 크기를 targetW/H와 동일하게 속임
-                                originalSize: { width: bw, height: bh },
+                                ...slot,
+                                originalSize: { width: sBox.width, height: sBox.height },
                                 scaleX: 1.0, 
                                 scaleY: 1.0,
-
-                                source: isOriginal ? 'pdf' : 'raster', // [FIX] 원본 내보내기 시 벡터 보존
+                                source: isOriginal ? 'pdf' : 'raster',
                                 sourcePageIndex: sSourcePage - 1,
-                                SourcePageIndex: sSourcePage - 1,
                                 x: sBox.x,
-                                X: sBox.x,
                                 y: sBox.y,
-                                Y: sBox.y,
                                 width: sBox.width,
-                                Width: sBox.width,
                                 height: sBox.height,
-                                Height: sBox.height,
                                 rotation: (sRotation !== undefined) ? sRotation : effectiveRotation,
-                                Rotation: (sRotation !== undefined) ? sRotation : effectiveRotation, 
                                 isTwoPageItem: true,
-                                IsTwoPageItem: true,
-                                stretch: true, // 무조건 채우기 강제
-                                // scaleX/Y가 위에서 오버라이드 됨
+                                stretch: true,
                                 keepRatio: false,
                                 aspectRatioMode: 'None',
-                                showCropMarks: false, // [FIX] 개별 아이템의 자동 재단선 방지
-                                ShowCropMarks: false  // [FIX] 대문자 버전 지원
+                                showCropMarks: false,
+                                ShowCropMarks: false
                             };
                             let finalClip = null;
                             if (sClipBox && bleedClipBox) {
                                 finalClip = getIntersection(sClipBox, bleedClipBox);
-                                if (!finalClip) finalClip = { x: 0, y: 0, width: 0, height: 0 };
                             } else if (sClipBox) finalClip = sClipBox;
                             else if (bleedClipBox) finalClip = bleedClipBox;
                             if (finalClip) item.clip = { x: finalClip.x, y: finalClip.y, width: finalClip.width, height: finalClip.height };
                             sheet.items.push(item);
-                            if (settings.twoPageBorderEnabled) {
-                                const bx = sBox.x;
-                                const by = sBox.y;
-                                const bw = sBox.width;
-                                const bh = sBox.height;
-                                const bt = Math.max(0.1, settings.twoPageBorderThickness);
-                                const bc = settings.twoPageBorderColor ? { ...settings.twoPageBorderColor } : { c: 0, m: 0, y: 0, k: 100 };
-                                const bcStr = `cmyk(${bc.c},${bc.m},${bc.y},${bc.k})`; // [FIX] 엔진 호환을 위한 문자열 형식 추가
-                                
-                                // [FIX] 2P 외각선: 모서리 빈틈 방지를 위한 '상호 교차(Extended Overlap)' 로직 적용
-                                const btPt = bt * 2.8346;
-                                const baseMark = { thickness: btPt, Thickness: btPt, color: bc, Color: bcStr };
-                                
-                                const xCenterL = bx - bt / 2, xCenterR = bx + bw + bt / 2;
-                                const yCenterT = by - bt / 2, yCenterB = by + bh + bt / 2;
-                                sheet.marks.push({ type: "Line", x1: xCenterL - btPt/2, y1: yCenterT, x2: xCenterR + btPt/2, y2: yCenterT, ...baseMark });
-                                sheet.marks.push({ type: "Line", x1: xCenterL - btPt/2, y1: yCenterB, x2: xCenterR + btPt/2, y2: yCenterB, ...baseMark });
-                                sheet.marks.push({ type: "Line", x1: xCenterL, y1: yCenterT - btPt/2, x2: xCenterL, y2: yCenterB + btPt/2, ...baseMark });
-                                sheet.marks.push({ type: "Line", x1: xCenterR, y1: yCenterT - btPt/2, x2: xCenterR, y2: yCenterB + btPt/2, ...baseMark });
-                            }
                         });
                     }
 
-                    // [EZIMPO STANDARD] 렌더러와 동일한 실시간 클리핑(Clipping) 로직 적용
                     const mOff = settings.cropMarkOffset || 3;
                     const mLen = 3;
-                    const hGap = settings.gutterHorizontal || 0;
-                    const vGap = settings.gutterVertical || 0;
-                    const bGap = settings.bindingGutter || 0;
+                    // [REFINED] 빈 페이지 판별 로직 (데이터 존재 여부 + 명시적 옵션 체크)
+                    const hasContent = !!(hasItem || spreadData);
+                    const isExplicitBlank = settings.blankPageIndices && pageNumber && settings.blankPageIndices.includes(pageNumber);
+                    const isBlankSlot = !hasContent || isExplicitBlank;
+                    const shouldSkipMarks = settings && !!settings.skipBlankMarks && isBlankSlot;
 
-                        if (cropMarkFlags) {
-                            const { x, y, width, height } = trimBox;
-                            const totalC = slot.totalCols ?? 1;
-                            const totalR = slot.totalRows ?? 1;
+                    if (cropMarkFlags && !shouldSkipMarks) {
+                        const { x, y, width, height } = trimBox;
 
-                            // 상하 재단선 (세로줄)
-                            if (cropMarkFlags.top) { 
-                                const avail = (slot.distTop !== undefined && slot.distTop !== null) ? (slot.distTop - (mOff * 2)) : mLen;
-                                const actLen = Math.max(0, Math.min(mLen, avail));
-                                if (actLen > 0) {
-                                    sheet.marks.push({ type: "Line", x1: x, y1: y - mOff, x2: x, y2: y - mOff - actLen, X1: x, Y1: y - mOff, X2: x, Y2: y - mOff - actLen, thickness: 0.2, Thickness: 0.2 }); 
-                                    sheet.marks.push({ type: "Line", x1: x + width, y1: y - mOff, x2: x + width, y2: y - mOff - actLen, X1: x + width, Y1: y - mOff, X2: x + width, Y2: y - mOff - actLen, thickness: 0.2, Thickness: 0.2 }); 
-                                }
-                            }
-                            if (cropMarkFlags.bottom) { 
-                                const avail = (slot.distBottom !== undefined && slot.distBottom !== null) ? (slot.distBottom - (mOff * 2)) : mLen;
-                                const actLen = Math.max(0, Math.min(mLen, avail));
-                                if (actLen > 0) {
-                                    sheet.marks.push({ type: "Line", x1: x, y1: y + height + mOff, x2: x, y2: y + height + mOff + actLen, X1: x, Y1: y + height + mOff, X2: x, Y2: y + height + mOff + actLen, thickness: 0.2, Thickness: 0.2 }); 
-                                    sheet.marks.push({ type: "Line", x1: x + width, y1: y + height + mOff, x2: x + width, y2: y + height + mOff + actLen, X1: x + width, Y1: y + height + mOff, X2: x + width, Y2: y + height + mOff + actLen, thickness: 0.2, Thickness: 0.2 }); 
-                                }
-                            }
-                            
-                            // 좌우 재단선 (가로줄)
-                            if (cropMarkFlags.left) { 
-                                const avail = (slot.distLeft !== undefined && slot.distLeft !== null) ? (slot.distLeft - (mOff * 2)) : mLen;
-                                const actLen = Math.max(0, Math.min(mLen, avail));
-                                if (actLen > 0) {
-                                    sheet.marks.push({ type: "Line", x1: x - mOff, y1: y, x2: x - mOff - actLen, y2: y, X1: x - mOff, Y1: y, X2: x - mOff - actLen, Y2: y, thickness: 0.2, Thickness: 0.2 }); 
-                                    sheet.marks.push({ type: "Line", x1: x - mOff, y1: y + height, x2: x - mOff - actLen, y2: y + height, X1: x - mOff, Y1: y + height, X2: x - mOff - actLen, Y2: y + height, thickness: 0.2, Thickness: 0.2 }); 
-                                }
-                            }
-                            if (cropMarkFlags.right) { 
-                                const avail = (slot.distRight !== undefined && slot.distRight !== null) ? (slot.distRight - (mOff * 2)) : mLen;
-                                const actLen = Math.max(0, Math.min(mLen, avail));
-                                if (actLen > 0) {
-                                    sheet.marks.push({ type: "Line", x1: x + width + mOff, y1: y, x2: x + width + mOff + actLen, y2: y, X1: x + width + mOff, Y1: y, X2: x + width + mOff + actLen, Y2: y, thickness: 0.2, Thickness: 0.2 }); 
-                                    sheet.marks.push({ type: "Line", x1: x + width + mOff, y1: y + height, x2: x + width + mOff + actLen, y2: y + height, X1: x + width + mOff, Y1: y + height, X2: x + width + mOff + actLen, Y2: y + height, thickness: 0.2, Thickness: 0.2 }); 
-                                }
+                        if (cropMarkFlags.top) { 
+                            const avail = (slot.distTop !== undefined && slot.distTop !== null) ? (slot.distTop - (mOff * 2)) : mLen;
+                            const actLen = Math.max(0, Math.min(mLen, avail));
+                            if (actLen > 0) {
+                                sheet.marks.push({ type: "Line", x1: x, y1: y - mOff, x2: x, y2: y - mOff - actLen, thickness: 0.2 }); 
+                                sheet.marks.push({ type: "Line", x1: x + width, y1: y - mOff, x2: x + width, y2: y - mOff - actLen, thickness: 0.2 }); 
                             }
                         }
-                    if (centerMarkX != null) {
+                        if (cropMarkFlags.bottom) { 
+                            const avail = (slot.distBottom !== undefined && slot.distBottom !== null) ? (slot.distBottom - (mOff * 2)) : mLen;
+                            const actLen = Math.max(0, Math.min(mLen, avail));
+                            if (actLen > 0) {
+                                sheet.marks.push({ type: "Line", x1: x, y1: y + height + mOff, x2: x, y2: y + height + mOff + actLen, thickness: 0.2 }); 
+                                sheet.marks.push({ type: "Line", x1: x + width, y1: y + height + mOff, x2: x + width, y2: y + height + mOff + actLen, thickness: 0.2 }); 
+                            }
+                        }
+                        if (cropMarkFlags.left) { 
+                            const avail = (slot.distLeft !== undefined && slot.distLeft !== null) ? (slot.distLeft - (mOff * 2)) : mLen;
+                            const actLen = Math.max(0, Math.min(mLen, avail));
+                            if (actLen > 0) {
+                                sheet.marks.push({ type: "Line", x1: x - mOff, y1: y, x2: x - mOff - actLen, y2: y, thickness: 0.2 }); 
+                                sheet.marks.push({ type: "Line", x1: x - mOff, y1: y + height, x2: x - mOff - actLen, y2: y + height, thickness: 0.2 }); 
+                            }
+                        }
+                        if (cropMarkFlags.right) { 
+                            const avail = (slot.distRight !== undefined && slot.distRight !== null) ? (slot.distRight - (mOff * 2)) : mLen;
+                            const actLen = Math.max(0, Math.min(mLen, avail));
+                            if (actLen > 0) {
+                                sheet.marks.push({ type: "Line", x1: x + width + mOff, y1: y, x2: x + width + mOff + actLen, y2: y, thickness: 0.2 }); 
+                                sheet.marks.push({ type: "Line", x1: x + width + mOff, y1: y + height, x2: x + width + mOff + actLen, y2: y + height, thickness: 0.2 }); 
+                            }
+                        }
+                    }
+                    if (centerMarkX != null && !shouldSkipMarks) {
                         const yTop = trimBox.y; const yBottom = trimBox.y + trimBox.height;
-                        sheet.marks.push({ type: "Line", x1: centerMarkX, y1: yTop - mOff, x2: centerMarkX, y2: yTop - mOff - mLen, X1: centerMarkX, Y1: yTop - mOff, X2: centerMarkX, Y2: yTop - mOff - mLen, thickness: 0.2, Thickness: 0.2 });
-                        sheet.marks.push({ type: "Line", x1: centerMarkX, y1: yBottom + mOff, x2: centerMarkX, y2: yBottom + mOff + mLen, X1: centerMarkX, Y1: yBottom + mOff, X2: centerMarkX, Y2: yBottom + mOff + mLen, thickness: 0.2, Thickness: 0.2 });
+                        sheet.marks.push({ type: "Line", x1: centerMarkX, y1: yTop - mOff, x2: centerMarkX, y2: yTop - mOff - mLen, thickness: 0.2 });
+                        sheet.marks.push({ type: "Line", x1: centerMarkX, y1: yBottom + mOff, x2: centerMarkX, y2: yBottom + mOff + mLen, thickness: 0.2 });
                     }
                     if (settings && settings.numbering && settings.numbering.enabled && numberingValue !== null) {
                         const nb = settings.numbering;

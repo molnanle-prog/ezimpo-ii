@@ -32,9 +32,9 @@ export type Action =
   | { type: 'SET_SELECTED_PAPER'; payload: string }
   | { type: 'SET_SELECTED_TEMPLATE'; payload: string }
   | { type: 'APPLY_TEMPLATE', payload: { templateSettings: StorableJobSettings; sourcePageCount: number; originalSize?: { width: number; height: number }; fileName?: string; filePath?: string } }
-  | { type: 'LOAD_FILE_SUCCESS'; payload: { numPages: number; width: number; height: number; filePath?: string; originalFileName?: string; isMixedOrientation?: boolean } }
-  | { type: 'REPLACE_FILE_SUCCESS'; payload: { numPages: number; width: number; height: number; filePath?: string; originalFileName?: string; isMixedOrientation?: boolean } }
-  | { type: 'LOAD_BACK_FILE_SUCCESS'; payload: { numPages: number; width: number; height: number; filePath?: string; originalFileName?: string } }
+  | { type: 'LOAD_FILE_SUCCESS'; payload: { numPages: number; width: number; height: number; filePath?: string; originalFileName?: string; isMixedOrientation?: boolean; blankPageIndices?: number[] } }
+  | { type: 'REPLACE_FILE_SUCCESS'; payload: { numPages: number; width: number; height: number; filePath?: string; originalFileName?: string; isMixedOrientation?: boolean; blankPageIndices?: number[] } }
+  | { type: 'LOAD_BACK_FILE_SUCCESS'; payload: { numPages: number; width: number; height: number; filePath?: string; originalFileName?: string; blankPageIndices?: number[] } }
   | { type: 'TOGGLE_TWO_PAGE_LAYOUT'; payload: { enabled: boolean } }
   | { type: 'UNDO' }
   | { type: 'REDO' }
@@ -92,6 +92,7 @@ export const FACTORY_INITIAL_JOB: JobSettings = {
   showCropMarks: true,
   showBleedMarks: true,
   showJobInfo: false,
+  skipBlankMarks: true,
   fixPageGeometry: true,
   enableAutoRotate: false,
   shiftModeGap: 4,
@@ -254,6 +255,10 @@ export const initialState: AppState = {
     gutterHorizontal: sticky.gutterHorizontal !== undefined ? sticky.gutterHorizontal : FACTORY_INITIAL_JOB.gutterHorizontal,
     gutterVertical: sticky.gutterVertical !== undefined ? sticky.gutterVertical : FACTORY_INITIAL_JOB.gutterVertical,
     fixPageGeometry: sticky.fixPageGeometry !== undefined ? sticky.fixPageGeometry : FACTORY_INITIAL_JOB.fixPageGeometry,
+    showCropMarks: sticky.showCropMarks !== undefined ? sticky.showCropMarks : FACTORY_INITIAL_JOB.showCropMarks,
+    showBleedMarks: sticky.showBleedMarks !== undefined ? sticky.showBleedMarks : FACTORY_INITIAL_JOB.showBleedMarks,
+    showJobInfo: sticky.showJobInfo !== undefined ? sticky.showJobInfo : FACTORY_INITIAL_JOB.showJobInfo,
+    skipBlankMarks: sticky.skipBlankMarks !== undefined ? sticky.skipBlankMarks : FACTORY_INITIAL_JOB.skipBlankMarks,
     numbering: sticky.numbering ? ensureNumberingValidity(sticky.numbering) : FACTORY_INITIAL_JOB.numbering,
     userPresets: getPaperPresets(),
     jobTemplates: getJobTemplates()
@@ -309,6 +314,7 @@ function determineSmartSettings(
     contentScaleX: width,
     contentScaleY: height,
     fileName: fileName,
+    blankPageIndices: currentJob.blankPageIndices
   };
 
   // 1순위: 사용자 정의 키워드 감지
@@ -415,7 +421,11 @@ function saveStickySettings(job: JobSettings) {
     stepAndRepeatRotateBackside: job.stepAndRepeatRotateBackside,
     shiftModeGap: job.shiftModeGap,
     isContentScaleUserDefined: job.isContentScaleUserDefined,
-    repeatBackPage: job.repeatBackPage
+    repeatBackPage: job.repeatBackPage,
+    skipBlankMarks: job.skipBlankMarks,
+    showCropMarks: job.showCropMarks,
+    showBleedMarks: job.showBleedMarks,
+    showJobInfo: job.showJobInfo
   };
   localStorage.setItem(STICKY_SETTINGS_KEY, JSON.stringify(stickyData));
 }
@@ -576,16 +586,16 @@ function rawReducer(state: AppState, action: Action): AppState {
       return { ...state, job: { ...initialState.job, userPresets: state.job.userPresets, jobTemplates: state.job.jobTemplates, ...templateSettings, numbering: fixedNumbering, blankPageConfig: fixedBlankPage, pageNumbering: templateSettings.pageNumbering || initialState.job.pageNumbering, sourcePageCount, originalSize, fileName: fileName || state.job.fileName, filePath: filePath || state.job.filePath, contentScaleX: templateSettings.contentScaleX ?? (originalSize?.width ?? initialState.job.contentScaleX), contentScaleY: templateSettings.contentScaleY ?? (originalSize?.height ?? initialState.job.contentScaleY), isContentScaleUserDefined: templateSettings.isContentScaleUserDefined ?? false }, ui: { ...state.ui, currentSheet: 1, selectedPaperId: newSelectedPaperId, showBlankPageInspector: false } };
     }
     case 'LOAD_FILE_SUCCESS': {
-      const { numPages, width, height, filePath, originalFileName, isMixedOrientation } = action.payload as any;
+      const { numPages, width, height, filePath, originalFileName, isMixedOrientation, blankPageIndices } = action.payload as any;
       const fn = originalFileName || (filePath ? filePath.split(/[\\/]/).pop() || '' : '');
-      const uj = { ...state.job, sourcePageCount: numPages, originalSize: { width, height }, trimWidth: width, trimHeight: height, contentScaleX: width, contentScaleY: height, fileName: fn, filePath: filePath };
+      const uj = { ...state.job, sourcePageCount: numPages, originalSize: { width, height }, trimWidth: width, trimHeight: height, contentScaleX: width, contentScaleY: height, fileName: fn, filePath: filePath, blankPageIndices: blankPageIndices };
       const ss = determineSmartSettings(uj, fn, state.userKeywords);
       return { ...state, job: ss, ui: { ...state.ui, currentSheet: 1, totalPageCount: numPages, isMixedOrientation: isMixedOrientation || false } };
     }
     case 'REPLACE_FILE_SUCCESS': {
-      const { numPages, width, height, filePath, originalFileName, isMixedOrientation } = action.payload as any;
+      const { numPages, width, height, filePath, originalFileName, isMixedOrientation, blankPageIndices } = action.payload as any;
       const fn = originalFileName || (filePath ? filePath.split(/[\\/]/).pop() || '' : '');
-      const uj = { ...state.job, sourcePageCount: numPages, originalSize: { width, height }, contentScaleX: width, contentScaleY: height, fileName: fn, filePath: filePath };
+      const uj = { ...state.job, sourcePageCount: numPages, originalSize: { width, height }, contentScaleX: width, contentScaleY: height, fileName: fn, filePath: filePath, blankPageIndices: blankPageIndices };
       const ss = determineSmartSettings(uj, fn, state.userKeywords);
       return { ...state, job: ss, ui: { ...state.ui, currentSheet: 1, totalPageCount: numPages, isMixedOrientation: isMixedOrientation || false } };
     }

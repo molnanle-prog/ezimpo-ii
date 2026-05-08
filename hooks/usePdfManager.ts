@@ -343,7 +343,7 @@ export const usePdfManager = () => {
         }
     };
 
-    const handleFileLoad = async (uploadedFile: File, isReplacement: boolean, trueOriginalFile?: File, forcedNormalizedPath?: string, newWidth?: number, newHeight?: number) => {
+    const handleFileLoad = async (uploadedFile: File, isReplacement: boolean, trueOriginalFile?: File, forcedNormalizedPath?: string, newWidth?: number, newHeight?: number, blankPageIndices?: number[]) => {
         const pdfjsPaths = await initPdfEngine();
         cleanupResources();
 
@@ -581,8 +581,30 @@ export const usePdfManager = () => {
             let firstW = 0, firstH = 0;
             let previewRotationDetected = false;
 
+            const autoBlankIndices: number[] = [];
             for (let i = 1; i <= pdf.numPages; i++) {
                 const pg = await pdf.getPage(i);
+                
+                // [NEW] 자동 빈 페이지 감지 (Operator List 기반)
+                const ops = await pg.getOperatorList();
+                // [REFINED] 유효 컨텐츠 중심 감지 로직 (텍스트, 이미지, 실제 채우기/선긋기 명령어가 있어야 내용이 있는 것으로 간주)
+                const hasPaintingOps = ops.fnArray.some(fn => {
+                    return fn === pdfjs.OPS.showText || 
+                           fn === pdfjs.OPS.showSpacedText || 
+                           fn === pdfjs.OPS.showTextJS ||
+                           fn === pdfjs.OPS.paintImageXObject || 
+                           fn === pdfjs.OPS.paintInlineImageXObject || 
+                           fn === pdfjs.OPS.paintImageMaskXObject ||
+                           fn === pdfjs.OPS.fill || 
+                           fn === pdfjs.OPS.eoFill || 
+                           fn === pdfjs.OPS.stroke || 
+                           fn === pdfjs.OPS.fillAndStroke ||
+                           fn === pdfjs.OPS.shadingFill;
+                });
+                if (!hasPaintingOps) {
+                    autoBlankIndices.push(i);
+                }
+
                 const vp = pg.getViewport({ scale: 1 });
                 const curW = Math.round(vp.width * 25.4 / 72);
                 const curH = Math.round(vp.height * 25.4 / 72);
@@ -613,7 +635,7 @@ export const usePdfManager = () => {
                 if (forceRes.success && forceRes.outputPath) {
                     // [RECURSIVE CALL] 정규화된 경로로 다시 한 번 로딩 프로세스 실행
                     console.log(`[Bridge-Diag] Self-correction triggered. Re-loading with: ${forceRes.outputPath}`);
-                    handleFileLoad(uploadedFile, isReplacement, undefined, forceRes.outputPath, newWidth, newHeight); 
+                    handleFileLoad(uploadedFile, isReplacement, undefined, forceRes.outputPath, newWidth, newHeight, blankPageIndices); 
                     return;
                 }
             }
@@ -628,13 +650,13 @@ export const usePdfManager = () => {
                     height: newHeight || firstH, 
                     filePath: workingPdfPath, 
                     originalFileName: uploadedFile.name,
-                    isMixedOrientation: isPhysicalMixed 
+                    isMixedOrientation: isPhysicalMixed,
+                    blankPageIndices: Array.from(new Set([...(blankPageIndices || []), ...autoBlankIndices]))
                 } 
             });
 
             setFile(finalBlob);
             if (finalBlob) docUrlRef.current = URL.createObjectURL(finalBlob);
-
         } catch (e: any) {
             if (e.name !== "ActionCancelled") {
                 alert(`로드 실패: ${e.message}`);

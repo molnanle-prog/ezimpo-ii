@@ -24,6 +24,18 @@ export const MarksSectionUI: React.FC<MarksSectionUIProps> = ({ settings, onSett
             />
             <span className="text-[clamp(9px,1.1vh,12px)] text-zinc-300">재단선 표시</span>
           </label>
+
+          {/* [NEW] 빈 페이지 재단선 제외 옵션 - 재단선 표시 옆으로 이동 */}
+          <label className={`flex items-center space-x-2 cursor-pointer whitespace-nowrap transition-all ${settings.showCropMarks ? 'opacity-100' : 'opacity-30 pointer-events-none'}`}>
+            <input
+              type="checkbox"
+              className="rounded text-blue-600 bg-zinc-700 border-zinc-600"
+              checked={settings.skipBlankMarks}
+              onChange={(e) => onSettingChange('skipBlankMarks', e.target.checked)}
+            />
+            <span className="text-[clamp(9px,1.1vh,12px)] text-zinc-300" title="실제 내용이 없는 빈 페이지 영역에는 재단선을 그리지 않습니다">빈 페이지 제외</span>
+          </label>
+
           <div className={`flex items-center space-x-2 ${settings.showCropMarks ? '' : 'invisible pointer-events-none'}`}>
             <span className="text-[clamp(9px,1.1vh,11px)] text-zinc-400">Offset</span>
             <div className="bg-zinc-900 rounded border border-zinc-700 px-1.5 py-0 flex items-center h-[clamp(20px,2.8vh,30px)]">
@@ -37,7 +49,6 @@ export const MarksSectionUI: React.FC<MarksSectionUIProps> = ({ settings, onSett
           </div>
         </div>
         
-        {/* [Modified] Layout updated to group checkboxes closer */}
         <div className="flex items-center space-x-6">
           <label className="flex items-center space-x-2 cursor-pointer whitespace-nowrap">
             <input

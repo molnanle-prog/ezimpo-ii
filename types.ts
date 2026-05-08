@@ -141,6 +141,7 @@ export interface JobSettings {
   showCropMarks: boolean;
   showBleedMarks: boolean;
   showJobInfo: boolean; // [NEW] 작업 파일명 표시
+  skipBlankMarks: boolean; // [NEW] 빈 페이지 재단선 표시 제외
   fixPageGeometry: boolean;
   enableAutoRotate: boolean; // [NEW] 가로 문서 자동 회전 기능 제어
   isExported?: boolean; // [GOLDEN STATE] 내보내기 여부 플래그
@@ -148,6 +149,7 @@ export interface JobSettings {
   saddleStitchCopy?: boolean; // [NEW] 중철 복제 기능
   stepAndRepeatRotateBackside?: boolean; // [NEW] 뒷면 180도 회전 기능
   numbering: NumberingSettings;
+  blankPageIndices?: number[];
   userPresets: PaperPreset[];
   jobTemplates: JobTemplate[];
   preTwoPageTrimWidth?: number;
@@ -192,7 +194,7 @@ export type StorableJobSettings = Pick<JobSettings,
   'pageNumbering' | 'blankPageConfig' |
   'bleed' | 'cropMarkOffset' | 'gutterHorizontal' | 'gutterVertical' | 'bindingGutter' | 'fullBleedMode' | 'creepMargin' | 'creepPaperWeight' |
   'rotatePage1' | 'doubleSided' | 'shiftModeGap' |
-  'showCropMarks' | 'showBleedMarks' | 'showJobInfo' | 'fixPageGeometry' | 'enableAutoRotate' | 'saddleStitchCopy' | 'stepAndRepeatRotateBackside' |
+  'showCropMarks' | 'showBleedMarks' | 'showJobInfo' | 'skipBlankMarks' | 'fixPageGeometry' | 'enableAutoRotate' | 'saddleStitchCopy' | 'stepAndRepeatRotateBackside' |
   'numbering' |
   'backFilePath' | 'backFileName' | 'backSourcePageCount' | 'repeatBackPage'
 >;
@@ -212,6 +214,7 @@ export interface ExportHistoryItem {
 export interface SlotLayout {
   pageNumber: number | null;
   virtualPageNumber?: number | null; // [NEW] 실제 컨텐츠는 없지만 논리적인 페이지 번호 (빈 페이지 표시용)
+  isBlank?: boolean;
   isBackDoc?: boolean; // [NEW] 해당 슬롯이 뒷면 로드된 파일(backPdfDoc)에서 온 것인지 여부
   numberingValue: number | null;
   rotation: number; // [NEW] 최종 회전 각도 (자동 회전 + 메타데이터 회전)

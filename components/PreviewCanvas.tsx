@@ -533,7 +533,7 @@ const wheelTimeoutRef = useRef<number | null>(null);
 
             if (showBleedMarks && bleed > 0) {
                 s += `<g stroke="#2563eb" stroke-width="0.3" stroke-dasharray="2 2" fill="none" shape-rendering="crispEdges">`;
-                slots.forEach(slot => { s += `<rect x="${slot.bleedClipBox.x}" y="${slot.bleedClipBox.y}" width="${slot.bleedClipBox.width}" height="${slot.bleedClipBox.height}" />`; });
+                slots.filter(s => !(!!settings.skipBlankMarks && s.isBlank)).forEach(slot => { s += `<rect x="${slot.bleedClipBox.x}" y="${slot.bleedClipBox.y}" width="${slot.bleedClipBox.width}" height="${slot.bleedClipBox.height}" />`; });
                 s += `</g>`;
             }
 
@@ -544,8 +544,12 @@ const wheelTimeoutRef = useRef<number | null>(null);
                 const safeDist = (Math.max(bleedVal, off) * 2) + len + 1; // Match layout.ts
                 
                 slots.forEach((slot, idx) => {
-                    const { x, y, width, height } = slot.trimBox;
+                    const { trimBox, isBlank } = slot;
+                    const { x, y, width, height } = trimBox;
                     
+                    // [REFINED] 빈 페이지라도 '빈 페이지 제외' 옵션이 켜져 있을 때만 마크를 숨깁니다.
+                    if (!!settings.skipBlankMarks && isBlank) return;
+
                     // [FIX] 주입된 위치 정보를 우선 사용 (추측 배제)
                     const c = slot.colIndex ?? (idx % (jobSettings.cols || 1));
                     const r = slot.rowIndex ?? Math.floor(idx / (jobSettings.cols || 1));

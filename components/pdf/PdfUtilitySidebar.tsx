@@ -63,7 +63,8 @@ export const PdfUtilitySidebar: React.FC<PdfUtilitySidebarProps> = (props) => {
     files, openAccordion, setOpenAccordion, handleBatchExecution, handleMerge,
     targetWidth, setTargetWidth, targetHeight, setTargetHeight, isAutoScale, setIsAutoScale,
     margins, setMargins, isMarginSync, setIsMarginSync, isMirrorMargin, setIsMirrorMargin,
-    isFixedSize, setIsFixedSize, insertPos, setInsertPos, insertCount, setInsertCount,
+    isFixedSize, setIsFixedSize, 
+    insertPos, setInsertPos, insertCount, setInsertCount,
     targetPages, setTargetPages,
     handleInsertBlank, onClose, mode, setMode, handleApplyMergeMode, splitMode, setSplitMode,
     centerBleed, setCenterBleed, handleSplitExecution, batchMode, setBatchMode,
@@ -173,6 +174,8 @@ export const PdfUtilitySidebar: React.FC<PdfUtilitySidebarProps> = (props) => {
               {renderApplyButton(() => handleMerge(true), "여백 설정 반영", isSizeDirty, <RefreshCw size={16} />)}
             </div>
           ))}
+
+
 
           {renderAccordionItem('split', '페이지 분할 설정', <Scissors size={18} />, (
             <div className="space-y-3">

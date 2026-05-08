@@ -48,6 +48,8 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
   const [isMarginSync, setIsMarginSync] = useState(true);
   const [isMirrorMargin, setIsMirrorMargin] = useState(false);
   const [isFixedSize, setIsFixedSize] = useState(false);
+  const [showCropMarks, setShowCropMarks] = useState(true);
+  const [skipBlankMarks, setSkipBlankMarks] = useState(true);
 
   const [isProcessing, setIsProcessing] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -364,7 +366,8 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
           sequence: processSequence, targetPath, openFolder: false, // [MOD] 전송 시 폴더 열림 방지 (Silent Save)
           centerBleed, targetWidth, targetHeight, isAutoScale, 
           marginTop: margins.top, marginBottom: margins.bottom, 
-          marginLeft: margins.left, marginRight: margins.right
+          marginLeft: margins.left, marginRight: margins.right,
+          showCropMarks, skipBlankMarks
         });
         if (!result.success) throw new Error(result.error);
 
@@ -392,7 +395,13 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
           if (res.success) {
             const finalFile = new File([res.buffer], outputName, { type: 'application/pdf' });
             Object.defineProperty(finalFile, 'path', { value: result.path });
-            onFileLoad(finalFile, false);
+            // [NEW] 빈 페이지 인덱스 추출 (1-based)
+            const blankIndices = targetPages
+              .filter(p => !p.isDeleted)
+              .map((p, idx) => p.type === 'blank' ? idx + 1 : -1)
+              .filter(idx => idx !== -1);
+
+            onFileLoad(finalFile, false, targetWidth, targetHeight, blankIndices);
           }
           setIsProcessing(false); setProgress(0); setStatusMessage('');
           onClose();
@@ -552,6 +561,7 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
             targetWidth={targetWidth} setTargetWidth={setTargetWidth} targetHeight={targetHeight} setTargetHeight={setTargetHeight} isAutoScale={isAutoScale} setIsAutoScale={setIsAutoScale}
             margins={margins} setMargins={setMargins} isMarginSync={isMarginSync} setIsMarginSync={setIsMarginSync}
             isMirrorMargin={isMirrorMargin} setIsMirrorMargin={setIsMirrorMargin} isFixedSize={isFixedSize} setIsFixedSize={setIsFixedSize}
+            skipBlankMarks={skipBlankMarks} setSkipBlankMarks={setSkipBlankMarks}
             insertPos={insertPos} setInsertPos={setInsertPos} targetPages={targetPages} setTargetPages={setTargetPages} insertCount={insertCount} setInsertCount={setInsertCount} 
             handleInsertBlank={handleInsertBlank} onClose={onClose}
           />

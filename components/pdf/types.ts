@@ -22,6 +22,6 @@ export interface VisualPageItem {
 
 export interface PdfMergeModalProps {
   onClose: () => void;
-  onFileLoad: (file: File, isReplacement: boolean) => void;
+  onFileLoad: (file: File, isReplacement: boolean, width?: number, height?: number, blankPageIndices?: number[]) => void;
   initialTab?: 'combine' | 'split' | 'edit' | 'size';
 }

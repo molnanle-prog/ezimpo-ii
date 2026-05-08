@@ -363,13 +363,21 @@ export const getSlotGeometry = (
     const cropMarkContext = { rows, cols, mode, fullBleedMode, cropMarkOffset, markLen: 3, neighbors: finalNeighbors };
     const rawFlags = calculateCropMarkFlags(r, c, cropMarkContext, isShiftMode);
     
-    // [FIX] 전역 재단선 설정(showCropMarks)이 꺼져 있으면 모든 플래그를 비활성화합니다.
-    const cropMarkFlags = settings.showCropMarks ? rawFlags : { top: false, bottom: false, left: false, right: false };
+    // [REFINED] 빈 페이지 재단선 제외 로직 강화 (유틸리티 빈 페이지 리스트 반영)
+    const hasFile = !!settings.filePath;
+    const isExplicitBlank = settings.blankPageIndices && pageInfo?.pageNumber && settings.blankPageIndices.includes(pageInfo.pageNumber);
+    const isBlankSlot = (!pageInfo?.pageNumber || pageInfo.pageNumber <= 0) || !hasFile || isExplicitBlank;
+    const shouldSkipMarks = !!settings.skipBlankMarks && isBlankSlot;
+
+    // [FIX] 전역 재단선 설정(showCropMarks)이 꺼져 있거나 빈 페이지 제외 대상이면 모든 플래그를 비활성화합니다.
+    const cropMarkFlags = (settings.showCropMarks && !shouldSkipMarks) ? rawFlags : { top: false, bottom: false, left: false, right: false };
 
     let centerMarkX: number | null = null;
     const threshold = cropMarkOffset + 3 + 0.5;
     const effectiveGap = (bindingGutter || 0) + (isShiftMode ? (settings.shiftModeGap ?? 4) : 0);
-    if (((isSpreadMode && isEvenCol && c < cols - 1) || (mode === ImpositionMode.CutAndStack && c < cols - 1)) && (!isShiftMode || effectiveGap < 0.1) && (effectiveGap > threshold)) {
+    
+    // 센터 마크도 빈 페이지 제외 설정이 켜져 있으면 생성하지 않음
+    if (!shouldSkipMarks && ((isSpreadMode && isEvenCol && c < cols - 1) || (mode === ImpositionMode.CutAndStack && c < cols - 1)) && (!isShiftMode || effectiveGap < 0.1) && (effectiveGap > threshold)) {
         const gap = calcSlotTrim(r, c + 1).x - (trimBox.x + trimBox.width);
         centerMarkX = (trimBox.x + trimBox.width) + (gap / 2);
     }
