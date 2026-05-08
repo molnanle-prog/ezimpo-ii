@@ -876,33 +876,40 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                     const effectiveRotation = (rotation !== undefined) ? rotation : (isRotated ? 180 : 0);
 
                     if (pageNumber && !spreadData) {
-                        hasItem = true;
-                        const item = {
-                            ...slot,
-                            originalSize: { width: targetW, height: targetH },
-                            scaleX: 1.0, 
-                            scaleY: 1.0,
-                            sourcePageIndex: pageNumber - 1,
-                            x: targetX,
-                            y: targetY,
-                            width: targetW,
-                            height: targetH,
-                            rotation: effectiveRotation,
-                            isTwoPageItem: false,
-                            stretch: true,
-                            keepRatio: false,
-                            aspectRatioMode: 'None',
-                            showCropMarks: false,
-                            ShowCropMarks: false
-                        };
-                        if (bleedClipBox) item.clip = { x: bleedClipBox.x, y: bleedClipBox.y, width: bleedClipBox.width, height: bleedClipBox.height };
-                        sheet.items.push(item);
+                        const isBlank = !!settings.skipBlankMarks && !!slot.isBlank;
+                        if (!isBlank) {
+                            hasItem = true;
+                            const item = {
+                                ...slot,
+                                originalSize: { width: targetW, height: targetH },
+                                scaleX: 1.0, 
+                                scaleY: 1.0,
+                                sourcePageIndex: pageNumber - 1,
+                                x: targetX,
+                                y: targetY,
+                                width: targetW,
+                                height: targetH,
+                                rotation: effectiveRotation,
+                                isTwoPageItem: false,
+                                stretch: true,
+                                keepRatio: false,
+                                aspectRatioMode: 'None',
+                                showCropMarks: false,
+                                ShowCropMarks: false
+                            };
+                            if (bleedClipBox) item.clip = { x: bleedClipBox.x, y: bleedClipBox.y, width: bleedClipBox.width, height: bleedClipBox.height };
+                            sheet.items.push(item);
+                        }
                     } else if (spreadData) {
                         hasItem = true;
                         const isOriginal = settings && settings.targetDpi === 'original';
                         const slides = spreadData.slides || spreadData.Slides || [];
                         slides.forEach(slide => {
                             const sSourcePage = slide.sourcePage || slide.SourcePage;
+                            // [REFINED] 2P 모드에서도 빈 페이지 제외 옵션이 켜져 있으면 데이터를 완전히 생략합니다.
+                            if (!!settings.skipBlankMarks && settings.blankPageIndices && settings.blankPageIndices.includes(sSourcePage)) {
+                                return;
+                            }
                             const sBox = slide.box || slide.Box;
                             const sClipBox = slide.clipBox || slide.ClipBox;
                             const sRotation = slide.rotation !== undefined ? slide.rotation : slide.Rotation;
