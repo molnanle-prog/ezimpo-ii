@@ -98,6 +98,14 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
   const isFirstMount = useRef(true);
   const [lastSavedPath, setLastSavedPath] = useState<string | null>(null);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  
+  // [NEW] 가로/세로 혼합 문서 감지 로직
+  const isMixedOrientation = useMemo(() => {
+    if (visualPages.length < 2) return false;
+    const first = visualPages[0];
+    const firstIsLandscape = (first.width || 0) > (first.height || 0);
+    return visualPages.some(p => ((p.width || 0) > (p.height || 0)) !== firstIsLandscape);
+  }, [visualPages]);
 
   // --- Helper: Insert 모드에서 원본(좌측) 페이지들만 추출 ---
   const getExportablePages = useCallback((pages: ToolboxVisualPageItem[] = visualPages) => {
@@ -288,6 +296,11 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
         setIsMergeModified(false);
         setCustomFileName('');
         setFirstActionName('');
+        // [FIX] 초기화 시 문서 크기 설정을 기본값으로 리셋
+        setTargetWidth(0);
+        setTargetHeight(0);
+        setIsFixedSize(false);
+        setMargins({ top: 0, bottom: 0, left: 0, right: 0 });
       },
       "초기화하기"
     );
@@ -361,10 +374,13 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
       setIsFixedSize(true);
     }
     const oldWidth = targetWidth;
-    setTargetWidth(val);
+    const roundedVal = Math.round(val * 10) / 10;
+    setTargetWidth(roundedVal);
+
     if (isAutoScale && oldWidth > 0 && targetHeight > 0) {
       const ratio = oldWidth / targetHeight;
-      setTargetHeight(Math.round((val / ratio) * 100) / 100);
+      const newHeight = Math.round((roundedVal / ratio) * 10) / 10;
+      setTargetHeight(newHeight);
     }
   };
 
@@ -376,10 +392,13 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
       setIsFixedSize(true);
     }
     const oldHeight = targetHeight;
-    setTargetHeight(val);
+    const roundedVal = Math.round(val * 10) / 10;
+    setTargetHeight(roundedVal);
+
     if (isAutoScale && targetWidth > 0 && oldHeight > 0) {
       const ratio = targetWidth / oldHeight;
-      setTargetWidth(Math.round((val * ratio) * 100) / 100);
+      const newWidth = Math.round((roundedVal * ratio) * 10) / 10;
+      setTargetWidth(newWidth);
     }
   };
 
@@ -712,7 +731,9 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
                aspectRatio: viewport.width / viewport.height,
                width: physW,
                height: physH,
-               fileName: resultFile.name
+               fileName: resultFile.name,
+               // [CRITICAL FIX] 원본 페이지의 방향 정보를 반드시 유지
+               isSourceLandscape: activePages[i]?.isSourceLandscape
              };
            });
 
@@ -771,6 +792,7 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
               aspectRatio: viewport.width / viewport.height,
               width: (viewport.width * 25.4) / (72 * 0.2), 
               height: (viewport.height * 25.4) / (72 * 0.2),
+              isSourceLandscape: origPage.isSourceLandscape, // [CRITICAL] 원본 방향 정보 유지
               fileName: `${Math.round((viewport.width * 25.4) / (72 * 0.2))}x${Math.round((viewport.height * 25.4) / (72 * 0.2))} mm`
             };
           });
@@ -1025,13 +1047,19 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
                 isDeleted: false, 
                 fileName: file.name,
                 width: Math.round(vWidth * 25.4 / 72),
-                height: Math.round(vHeight * 25.4 / 72)
+                height: Math.round(vHeight * 25.4 / 72),
+                // [CRITICAL] 최초 로딩 시 시각적 방향을 확정. 이후 미리보기/저장을 거쳐도 절대 변경되지 않음.
+                isSourceLandscape: vWidth > vHeight
               });
             });
 
-            if (files.length === 0 && targetWidth === 0 && targetHeight === 0 && newPages.length > 0) {
+            // [FIX] 파일 목록이 비어있었던 경우(=처음 파일 추가) 에만 크기를 새 파일 첫 페이지 기준으로 갱신
+            // 이미 다른 파일이 있는 경우 기존 크기 설정 유지
+            if (files.length === 0 && newPages.length > 0) {
               setTargetWidth(newPages[0].width || 0);
               setTargetHeight(newPages[0].height || 0);
+              setIsSizeModified(false);
+              setIsFixedSize(false);
             }
           } else {
             // 이미지 파일 처리
@@ -1058,9 +1086,11 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
               height: h
             });
 
-            if (files.length === 0 && targetWidth === 0 && targetHeight === 0) {
+            if (files.length === 0) {
               setTargetWidth(w);
               setTargetHeight(h);
+              setIsSizeModified(false);
+              setIsFixedSize(false);
             }
           }
 
@@ -1141,13 +1171,13 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
             openAccordion={openAccordion} setOpenAccordion={handleAccordionChange}
             mode={mode} setMode={setMode} handleApplyMergeMode={handleApplyMergeMode}
             originalFilesCount={originalFilesCount}
-            showAlert={showAlert} // [NEW] 알림 함수 전달
+            showAlert={showAlert} 
             splitMode={splitMode} setSplitMode={setSplitMode} centerBleed={centerBleed} setCenterBleed={setCenterBleed} handleSplitExecution={handleSplitExecution}
             targetPages={targetPages} setTargetPages={onTargetPagesChange}
             handleBatchExecution={handleBatchExecution} insertCount={insertCount} setInsertCount={setInsertCount} handleInsertBlank={handleInsertBlank}
             handleClearDeleted={handleClearDeleted} hasDeletedPages={visualPages.some(p => p.isDeleted)}
             deleteAfterExtract={deleteAfterExtract}
-            handleToggleDeleteAfterExtract={handleToggleDeleteAfterExtract} // [NEW] 핸들러 전달
+            handleToggleDeleteAfterExtract={handleToggleDeleteAfterExtract}
             targetWidth={targetWidth} setTargetWidth={handleWidthChange} targetHeight={targetHeight} setTargetHeight={handleHeightChange}
             isAutoScale={isAutoScale} setIsAutoScale={setIsAutoScale} 
             margins={margins} setMargins={(val) => onMarginChange(() => setMargins(val))}
@@ -1159,6 +1189,7 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
             isProcessing={processor.isProcessing} statusMessage={processor.statusMessage} progress={processor.progress}
             onAddFile={() => fileInputRef.current?.click()} 
             selectedIndices={selectedIndices} visualPages={visualPages}
+            isMixedOrientation={isMixedOrientation}
           />
           
           <div className="flex-1 flex overflow-hidden">
@@ -1210,7 +1241,7 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
                 onDelete={deletePage}
                 onReorder={handlePageReorder}
                 onContextMenu={handleContextMenu}
-                aspectRatio={targetWidth && targetHeight ? targetWidth / targetHeight : 0.707}
+                aspectRatio={isMixedOrientation ? 0 : (targetWidth && targetHeight ? targetWidth / targetHeight : 0.707)}
                 onUploadClick={() => fileInputRef.current?.click()}
                 gridColumns={mode === 'insert' || extractedPages.length > 0 ? 4 : gridColumns}
               />
@@ -1270,7 +1301,7 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
                   onDelete={() => {}}
                   onReorder={() => {}}
                   onContextMenu={() => {}}
-                  aspectRatio={targetWidth && targetHeight ? targetWidth / targetHeight : 0.707}
+                  aspectRatio={isMixedOrientation ? 0 : (targetWidth && targetHeight ? targetWidth / targetHeight : 0.707)}
                   onUploadClick={() => fileInputRef.current?.click()}
                   gridColumns={4}
                 />

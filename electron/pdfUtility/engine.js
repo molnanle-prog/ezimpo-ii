@@ -27,7 +27,7 @@ async function processPdfSequence(sequence, options, onProgress) {
     const isAutoScale = opt.isAutoScale !== false;
     const isFixedSize = opt.isFixedSize === true;
     const isMirrorMargin = opt.isMirrorMargin === true;
-    
+
     const mTop = parseFloat(opt.marginTop || 0); // mm
     const mBottom = parseFloat(opt.marginBottom || 0); // mm
     const mLeft = parseFloat(opt.marginLeft || 0); // mm
@@ -121,11 +121,11 @@ async function processPdfSequence(sequence, options, onProgress) {
 
         const megaPageIndex = pageOffsets[item.path] + item.pageIndex;
         
-        const sW = item.originalWidth || 210; // mm
-        const sH = item.originalHeight || 297; // mm
-        const rotation = item.originalRotation || 0;
-
-        const totalRot = (rotation + (item.rotation || 0)) % 360;
+        const sW = item.originalWidth || 210; 
+        const sH = item.originalHeight || 297;
+        const totalRot = ((item.originalRotation || 0) + (item.rotation || 0)) % 360;
+        
+        // [CORE FIX] 시각적 크기(Visual Dimensions)를 회전값에 따라 정확히 스왑
         const isRotated90 = (totalRot === 90 || totalRot === 270);
         const visualSW = isRotated90 ? sH : sW;
         const visualSH = isRotated90 ? sW : sH;
@@ -134,17 +134,43 @@ async function processPdfSequence(sequence, options, onProgress) {
         let curMRight = mRight;
         if (isMirrorMargin && i % 2 === 1) [curMLeft, curMRight] = [curMRight, curMLeft];
 
-        // [CORE LOGIC] 가산 방식과 고정 방식의 철저한 분리
+        // [CORE LOGIC] 가로/세로 혼합 문서 지능형 대응
         let finalW, finalH, contentAreaW, contentAreaH;
+        let finalRotation = totalRot;
 
         if (isFixedSize) {
-            // 고정 방식: 결과 종이 크기는 타겟(또는 원본) 크기로 고정하고, 그 안에서 여백만큼 내용물을 줄임
-            finalW = tW > 0 ? tW : visualSW;
-            finalH = tH > 0 ? tH : visualSH;
+            // [CORE FIX] 시각적 방향(Visual Aspect)을 절대적 기준으로 삼음
+            const isSourceLandscape = (item.isSourceLandscape !== undefined) 
+                ? item.isSourceLandscape 
+                : (visualSW > visualSH);
+            const isTargetLandscape = tW > tH;
+
+            let currentTargetW = tW > 0 ? tW : visualSW;
+            let currentTargetH = tH > 0 ? tH : visualSH;
+
+            // 시각적 방향과 타겟 방향이 다르면 종이 규격을 스왑
+            if (tW > 0 && tH > 0 && isSourceLandscape !== isTargetLandscape) {
+                currentTargetW = tH;
+                currentTargetH = tW;
+            }
+
+            finalW = currentTargetW;
+            finalH = currentTargetH;
+
+            // [NEW] 종이 방향이 정해졌다면, 내용은 그 종이에 '똑바로' 안착되어야 함
+            const isFinalLandscape = finalW > finalH;
+            if (isSourceLandscape === isFinalLandscape) {
+                // 시각적 방향과 종이 방향이 일치하면 회전을 제거(0도)하거나 사용자 추가 회전만 반영
+                finalRotation = item.rotation || 0;
+            } else {
+                // 강제로 방향을 틀어야 하는 경우(예: 가로를 세로 종이에)에만 기존 회전 유지
+                finalRotation = totalRot;
+            }
+
             contentAreaW = Math.max(1, finalW - curMLeft - curMRight);
             contentAreaH = Math.max(1, finalH - mTop - mBottom);
         } else {
-            // 가산 방식: 내용물은 원본 크기(1:1)를 유지하고, 종이 크기만 밖으로 여백만큼 늘림
+            // 가산 방식 (여백 추가)
             contentAreaW = visualSW;
             contentAreaH = visualSH;
             finalW = visualSW + curMLeft + curMRight;
@@ -160,7 +186,7 @@ async function processPdfSequence(sequence, options, onProgress) {
         const scaledW = visualSW * scale;
         const scaledH = visualSH * scale;
         
-        // 원점 계산 (Bottom-Up 좌표계 고려)
+        // 원점 계산 (중앙 정렬)
         const dx = curMLeft + (contentAreaW - scaledW) / 2;
         const dy = mBottom + (contentAreaH - scaledH) / 2;
 
@@ -173,7 +199,7 @@ async function processPdfSequence(sequence, options, onProgress) {
                 y: dy,
                 width: scaledW,
                 height: scaledH,
-                rotation: totalRot,
+                rotation: finalRotation,
                 stretch: true
             }]
         });

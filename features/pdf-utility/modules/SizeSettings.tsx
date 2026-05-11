@@ -9,6 +9,7 @@ interface SizeSettingsProps {
   setTargetHeight: (val: number) => void;
   isAutoScale: boolean;
   setIsAutoScale: (val: boolean) => void;
+  isMixedOrientation: boolean;
 }
 
 export function SizeSettings(props: SizeSettingsProps) {
@@ -25,6 +26,7 @@ export function SizeSettings(props: SizeSettingsProps) {
         setTargetHeight={props.setTargetHeight}
         isAutoScale={props.isAutoScale}
         setIsAutoScale={props.setIsAutoScale}
+        isMixedOrientation={props.isMixedOrientation}
       />
     </div>
   );

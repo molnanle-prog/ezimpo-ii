@@ -113,12 +113,20 @@ export function ToolboxPageItem(props: ToolboxPageItemProps) {
         )}
 
         {/* Status Badges */}
-        <div className="absolute top-2 left-2 flex space-x-1">
+        <div className="absolute top-2 left-2 flex flex-col space-y-1">
           {isSelected && (
-            <div className="bg-blue-600 text-white p-1 rounded-full shadow-lg border border-white/20 animate-in zoom-in duration-300">
+            <div className="bg-blue-600 text-white p-1 rounded-full shadow-lg border border-white/20 animate-in zoom-in duration-300 w-fit">
               <CheckCircle2 size={12} />
             </div>
           )}
+          {/* Orientation Badge [NEW] - 가시성 개선 */}
+          <div className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-tight border shadow-lg flex items-center justify-center min-w-[32px] ${
+            (page.width || 0) > (page.height || 0) 
+              ? 'bg-purple-600 border-purple-400 text-white shadow-[0_0_10px_rgba(168,85,247,0.5)]' 
+              : 'bg-blue-600 border-blue-400 text-white shadow-[0_0_10px_rgba(37,99,235,0.5)]'
+          }`}>
+            {(page.width || 0) > (page.height || 0) ? '가로' : '세로'}
+          </div>
         </div>
 
         {/* Quick Action Overlay (Now in corners to prevent accidental clicks) */}

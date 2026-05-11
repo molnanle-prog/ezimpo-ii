@@ -26,6 +26,7 @@ export interface ToolboxVisualPageItem {
   aspectRatio?: number;
   width?: number;  // [NEW] 가로 크기 (mm)
   height?: number; // [NEW] 세로 크기 (mm)
+  isSourceLandscape?: boolean; // [NEW] 원본의 시각적 가로 여부 (가로/세로 혼합 문서 대응)
 }
 
 export interface PdfToolboxProps {

@@ -66,6 +66,7 @@ interface ToolboxSidebarProps {
   isProcessing: boolean;
   statusMessage: string;
   progress: number;
+  isMixedOrientation: boolean;
 }
 
 export function ToolboxSidebar(props: ToolboxSidebarProps) {
@@ -157,6 +158,7 @@ export function ToolboxSidebar(props: ToolboxSidebarProps) {
             targetWidth={props.targetWidth} setTargetWidth={props.setTargetWidth}
             targetHeight={props.targetHeight} setTargetHeight={props.setTargetHeight}
             isAutoScale={props.isAutoScale} setIsAutoScale={props.setIsAutoScale}
+            isMixedOrientation={props.isMixedOrientation}
           />,
           !!props.isSizeModified
         )}

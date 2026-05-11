@@ -70,7 +70,13 @@ export function useToolboxProcessor(onClose: () => void, onFileLoad: (file: File
           bleed: p.centerBleed || 0,
           originalWidth: p.width,
           originalHeight: p.height,
-          originalRotation: p.baseRotation
+          originalRotation: p.baseRotation || 0,
+          // [CRITICAL FIX] 현재 width/height는 미리보기 후 변형될 수 있으므로,
+          // 원본 로딩 시 한 번만 확정된 isSourceLandscape 값을 우선 신뢰함.
+          // 없을 경우에만 현재 크기로 폴백 계산.
+          isSourceLandscape: p.isSourceLandscape !== undefined 
+            ? p.isSourceLandscape 
+            : (p.width || 0) > (p.height || 0)
         };
       });
 
