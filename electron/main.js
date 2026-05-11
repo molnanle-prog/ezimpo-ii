@@ -64,7 +64,7 @@ let lastLoadedFilePath = null; // [DEBUG] Tracking for sidebar debug tools
 const initDirs = () => {
     if (!fs.existsSync(TEMP_DIR)) fs.mkdirSync(TEMP_DIR, { recursive: true });
     if (!fs.existsSync(BIN_DIR)) fs.mkdirSync(BIN_DIR, { recursive: true });
-    syncBinaries(); // [v3.6.9] 바이너리 자가 치유 실행
+    syncBinaries(); // [v3.7.0] 바이너리 자가 치유 실행
     if (!fs.existsSync(USER_FONTS_DIR)) {
         try {
             fs.mkdirSync(USER_FONTS_DIR, { recursive: true });
@@ -415,8 +415,8 @@ if (!gotTheLock) {
     // [SECURITY v3.6.8] File Integrity & Anti-Debugging
     function checkIntegrity() {
         try {
-            const enginePath = path.join(engineDir, targetExe);
-            if (!fs.existsSync(enginePath)) {
+            const enginePath = resolveBinaryPath('EzImpoEngine.exe');
+            if (!enginePath || !fs.existsSync(enginePath)) {
                 console.error("[SECURITY] Core engine missing.");
                 return false;
             }

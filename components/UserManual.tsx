@@ -2001,6 +2001,18 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
   const renderHistoryGuide = () => {
     const historyData = [
       {
+        version: 'v3.7.0',
+        date: '2026-05-11',
+        title: '최종 안정화 및 PDF 암호화 문서 대응 강화',
+        highlights: [
+          { title: 'PDF 암호화 문서 완벽 지원', content: "암호가 걸린 PDF를 불러올 때 즉시 비밀번호 입력을 요청하며, 올바른 암호 입력 시 자동으로 잠금을 해제하여 조판 작업을 계속할 수 있도록 개선했습니다." },
+          { title: '네이티브 엔진 구동 무결성 강화', content: "백신 오탐지로 인해 엔진 파일이 손상되거나 삭제된 경우를 정밀하게 감지하고 자가 치유(Self-Healing)하는 로직을 고도화했습니다." },
+          { title: '대용량 파일 렌더링 성능 최적화', content: "300dpi 고해상도 및 대용량 문서 내보내기 시 타임아웃 문제를 해결하고 메모리 사용량을 최적화했습니다." },
+          { title: 'UI/UX 구문 오류 전수 수정', content: "프로그램 전반의 구문 에러를 해결하고 프리플라이트 보고서의 시인성을 개선하여 안정성을 확보했습니다." }
+        ],
+        isLatest: true
+      },
+      {
         version: 'v3.6.9',
         date: '2026-05-06',
         title: '유틸리티 창 해상도 최적화 및 미리보기 정합성 개선',
@@ -2010,7 +2022,7 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
           { title: 'PDF 유틸리티 첫 미리보기 방향 오류 수정', content: "첫 번째 '미리보기 적용' 시 용지 방향이 세로로 틀어지던 버그를 해결하고 원본 규격을 완벽히 유지합니다." },
           { title: 'UI 설정 값 영속성 및 위치 고정', content: "미리보기 적용 후에도 사용자 설정값이 초기화되지 않으며, 창이 헤드를 가리지 않도록 위치 계산 로직을 최적화했습니다." }
         ],
-        isLatest: true
+        isLatest: false
       },
       {
         version: 'v3.6.8',
@@ -2182,7 +2194,7 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
           <h3 className="text-2xl font-black text-zinc-900 flex items-center">
             <RefreshCw className="mr-3 text-blue-500" size={28} /> 전체 업데이트 내역
           </h3>
-          <span className="text-[10px] bg-zinc-100 text-zinc-500 px-3 py-1 rounded-full font-bold">Total History (v1.0.0 ~ v3.6.9)</span>
+          <span className="text-[10px] bg-zinc-100 text-zinc-500 px-3 py-1 rounded-full font-bold">Total History (v1.0.0 ~ v3.7.0)</span>
         </div>
 
         <div className="space-y-3">
