@@ -46,48 +46,58 @@ async function processPdfSequence(sequence, options, onProgress) {
         if (['jpg', 'jpeg', 'png'].includes(ext)) {
             // 이미지는 메모리 절약을 위해 개별적으로 PDF로 변환
             const imgData = fs.readFileSync(p);
-            const tempPdf = await PDFDocument.create();
-            let img;
-            if (ext === 'png') img = await tempPdf.embedPng(imgData);
-            else img = await tempPdf.embedJpg(imgData);
-            
-            const page = tempPdf.addPage([img.width, img.height]);
-            page.drawImage(img, { x: 0, y: 0, width: img.width, height: img.height });
-            
-            const pdfBytes = await tempPdf.save();
-            const tempPath = path.join(TEMP_DIR, `img_temp_${JOB_ID}_${i}.pdf`);
+            const tempPath = path.join(TEMP_DIR, `img_conv_${Date.now()}_${Math.random().toString(36).substring(7)}.pdf`);
+            const pdfBytes = await convertImageToPdf(imgData);
             fs.writeFileSync(tempPath, pdfBytes);
-            
             tempImagePdfs.push(tempPath);
-            pathToPdfMap[p] = tempPath;
+            pathToPdfMap[p] = tempPath; // 이미지 원본 경로 대신 변환된 PDF 경로 저장
         } else {
             pathToPdfMap[p] = p;
         }
     }
 
-    // 2. QPDF를 사용하여 모든 입력 파일을 하나의 Mega-PDF로 병합 (메모리 효율적)
-    const inputOrder = uniqueSourcePaths;
+    // 2. 비-ASCII 경로 대응을 위한 안전한 임시 경로 확보 (QPDF 입력용)
+    const ensureSafePath = options.ensureSafePath || (p => Promise.resolve(p));
+    const safeSourcePaths = []; // QPDF 병합에 직접 사용될 ASCII 경로 목록
+
+    for (const p of uniqueSourcePaths) {
+        const currentPdfPath = pathToPdfMap[p];
+        const safePdfPath = await ensureSafePath(currentPdfPath, TEMP_DIR);
+        
+        // 원본 경로 키를 유지하면서 실제 QPDF가 읽을 수 있는 경로로 업데이트
+        pathToPdfMap[p] = safePdfPath;
+        safeSourcePaths.push(safePdfPath);
+    }
+
+    // 3. 페이지 수 및 오프셋 계산 (정규화된 경로 사용)
     const pageOffsets = {};
     let currentOffset = 0;
 
     const getPageCount = (pdfPath) => new Promise((resolve) => {
-        execFile(qpdfPath, ['--show-npages', pdfPath], { windowsHide: true }, (err, stdout) => {
-            if (err) resolve(0);
-            else resolve(parseInt(stdout.trim()) || 0);
+        execFile(qpdfPath, ['--show-npages', pdfPath], { maxBuffer: 100 * 1024 * 1024, windowsHide: true }, (err, stdout) => {
+            // [FIX] 종료 코드 1(경고) 이어도 stdout이 있으면 페이지 수 파싱 시도
+            if (err && err.code !== 1 && !stdout) {
+                console.warn(`[GetPageCount] Failed for ${pdfPath}:`, err.message);
+                resolve(0);
+            } else {
+                resolve(parseInt(stdout?.trim()) || 0);
+            }
         });
     });
 
-    for (const p of inputOrder) {
+    for (const p of uniqueSourcePaths) {
         pageOffsets[p] = currentOffset;
         const count = await getPageCount(pathToPdfMap[p]);
         currentOffset += count;
     }
 
+    // 4. QPDF를 사용하여 모든 입력 파일을 하나의 Mega-PDF로 병합
     await new Promise((resolve, reject) => {
-        const inputs = inputOrder.map(p => pathToPdfMap[p]);
-        const args = ['--empty', '--pages', ...inputs, '--', megaInputPath];
-        execFile(qpdfPath, args, { windowsHide: true }, (err) => {
-            if (err) reject(new Error(`QPDF Merge Failed: ${err.message}`));
+        const args = ['--empty', '--pages', ...safeSourcePaths, '--', megaInputPath];
+        execFile(qpdfPath, args, { maxBuffer: 100 * 1024 * 1024, windowsHide: true }, (err) => {
+            // [FIX] 종료 코드 1(경고)은 성공으로 간주
+            const isRealError = err && err.code !== 1;
+            if (isRealError) reject(new Error(`QPDF Merge Failed: ${err.message}`));
             else resolve();
         });
     });
@@ -209,7 +219,7 @@ async function processPdfSequence(sequence, options, onProgress) {
 
     try {
         await new Promise((resolve, reject) => {
-            execFile(enginePath, [ticketPath], { cwd: path.dirname(enginePath), windowsHide: true }, (err, stdout, stderr) => {
+            execFile(enginePath, [ticketPath], { cwd: path.dirname(enginePath), maxBuffer: 50 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
                 if (err) reject(new Error(`Native Engine Failed: ${stderr || stdout || err.message}`));
                 else resolve();
             });

@@ -9,6 +9,7 @@ const { PDFDocument, rgb, degrees, PDFName } = require('pdf-lib');
 const chokidar = require('chokidar');
 const { normalizePdf } = require('../pdfNormalizer_standalone');
 const { registerPdfUtilityHandlers } = require('./pdfUtilityHandlers');
+const { sanitizeFileName, ensureSafePath } = require('./pathUtils');
 
 /** 
  * [SECURITY] Obfuscated Handshake Token Generator
@@ -64,7 +65,7 @@ let lastLoadedFilePath = null; // [DEBUG] Tracking for sidebar debug tools
 const initDirs = () => {
     if (!fs.existsSync(TEMP_DIR)) fs.mkdirSync(TEMP_DIR, { recursive: true });
     if (!fs.existsSync(BIN_DIR)) fs.mkdirSync(BIN_DIR, { recursive: true });
-    syncBinaries(); // [v3.7.0] 바이너리 자가 치유 실행
+    syncBinaries(); // [v3.7.1] 바이너리 자가 치유 실행
     if (!fs.existsSync(USER_FONTS_DIR)) {
         try {
             fs.mkdirSync(USER_FONTS_DIR, { recursive: true });
@@ -139,43 +140,7 @@ const resolveBinaryPath = (fileName) => {
 // Initialize PDF Inspector with resolved path
 pdfInspector = new PdfInspector(resolveBinaryPath('qpdf.exe'));
 
-/**
- * [NEW] 비-ASCII(한글 등) 경로가 외부 실행파일에서 문제를 일으키지 않도록
- * 안전한 임시 경로(ASCII)로 복사하고 해당 경로를 반환합니다.
- */
-/**
- * [SECURITY] 파일명에서 경로 탐색 문자 및 위험한 문자를 제거합니다.
- */
-const sanitizeFileName = (name) => {
-    if (typeof name !== 'string') return '';
-    // 경로 구분자(\, /), 널 문자(\0), 맨 앞의 점(.) 등을 제거하여 상위 디렉토리 접근 차단
-    return name.replace(/[\\\/]/g, '').replace(/\0/g, '').replace(/^\.+/g, '');
-};
-
-const ensureSafePath = async (filePath) => {
-    if (!filePath) return filePath;
-    
-    // [OPTIMIZE] 이미 임시 폴더 내에 있는 파일은 안전한 것으로 간주하여 즉시 반환 (중복 복사 방지)
-    if (filePath.startsWith(TEMP_DIR)) {
-        return filePath;
-    }
-
-    const isOnlyAscii = /^[\x00-\x7F]*$/.test(filePath);
-    if (isOnlyAscii) return filePath;
-
-    try {
-        const ext = path.extname(filePath);
-        const safeName = `tmp_safe_${Date.now()}_${Math.random().toString(36).substring(7)}${ext}`;
-        const safePath = path.join(TEMP_DIR, safeName);
-
-        await fs.promises.copyFile(filePath, safePath);
-        console.log(`[SafePath] Path converted: ${path.basename(filePath)} -> ${safeName}`);
-        return safePath;
-    } catch (e) {
-        console.error("[SafePath] Failed to create safe copy:", e);
-        return filePath;
-    }
-};
+// [MOVED] sanitizeFileName and ensureSafePath moved to ./pathUtils.js
 
 function createWindows() {
     let windowState = { width: 1600, height: 1000, x: undefined, y: undefined, isMaximized: false };
@@ -210,7 +175,7 @@ function createWindows() {
     });
 
     // [NEW] PDF 유틸리티 핸들러 등록 (v2.0 Native 연동)
-    registerPdfUtilityHandlers(mainWindow, TEMP_DIR, resolveBinaryPath, SECURE_TOKEN);
+    registerPdfUtilityHandlers(mainWindow, TEMP_DIR, resolveBinaryPath, SECURE_TOKEN, ensureSafePath);
 
     if (windowState.isMaximized) mainWindow.maximize();
 
@@ -602,8 +567,10 @@ const mergePdfFiles = async (inputs, output) => {
         const cwd = path.dirname(qpdfPath);
         const runQpdf = (files, out) => new Promise((resolve, reject) => {
             const args = ['--empty', '--pages', ...files, '--', out];
-            execFile(qpdfPath, args, { cwd, windowsHide: true }, (err, stdout, stderr) => {
-                if (err) {
+            execFile(qpdfPath, args, { cwd, maxBuffer: 100 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+                // [FIX] 종료 코드 1은 경고이므로 성공으로 간주합니다.
+                const isRealError = err && err.code !== 1;
+                if (isRealError) {
                     const rawError = stderr || stdout || err.message;
                     if (rawError.includes('Permission denied')) {
                         reject(new Error(`[파일 열림 오류]\n저장하려는 파일이 다른 프로그램(PDF 뷰어 등)에서 열려 있습니다.\n파일을 닫고 다시 시도해주세요.\n\n경로: ${out}`));
@@ -1100,7 +1067,7 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
             fs.writeFileSync(ticketPath, JSON.stringify(jobTicket, null, 2));
             const timeoutMs = 300000; // 5 minutes
             await new Promise((resolve, reject) => {
-                execFile(targetExe, [ticketPath], { cwd: engineDir, timeout: timeoutMs }, (error, stdout, stderr) => {
+                execFile(targetExe, [ticketPath], { cwd: engineDir, timeout: timeoutMs, maxBuffer: 50 * 1024 * 1024 }, (error, stdout, stderr) => {
                     if (safeInputPath !== originalFilePath) { try { fs.unlinkSync(safeInputPath); } catch (e) { } }
                     
                     if (error) {
@@ -1251,8 +1218,9 @@ ipcMain.handle('flatten-pdf', async (event, filePath, targetPath) => {
             webContents.send('flatten-progress', { current: 0, total: 100, stage: 'repairing' });
             await new Promise((res, rej) => {
                 // --empty --pages 는 가장 강력한 수리 방식 중 하나입니다.
-                execFile(qpdfPath, ['--empty', '--pages', safePath, '1-z', '--', '--decrypt', '--linearize', repairPath], (err) => {
-                    if (err) return rej(err);
+                execFile(qpdfPath, ['--empty', '--pages', safePath, '1-z', '--', '--decrypt', '--linearize', repairPath], { maxBuffer: 100 * 1024 * 1024 }, (err) => {
+                    // [FIX] 종료 코드 1(경속)은 성공으로 간주
+                    if (err && err.code !== 1) return rej(err);
                     res();
                 });
             });
@@ -1266,8 +1234,9 @@ ipcMain.handle('flatten-pdf', async (event, filePath, targetPath) => {
         
         // 1. 페이지 수 확인
         const pageCount = await new Promise((resolve, reject) => {
-            execFile(qpdfPath, ['--show-npages', inputToProcess], (err, stdout) => {
-                if (err) return reject(new Error("PDF 페이지 수를 읽을 수 없습니다. 파일이 심각하게 손상되었습니다."));
+            execFile(qpdfPath, ['--show-npages', inputToProcess], { maxBuffer: 100 * 1024 * 1024 }, (err, stdout) => {
+                // [FIX] 종료 코드 1이어도 stdout이 있으면 페이지 수 파싱 시도
+                if (err && err.code !== 1 && !stdout) return reject(new Error("PDF 페이지 수를 읽을 수 없습니다. 파일이 심각하게 손상되었습니다."));
                 resolve(parseInt(stdout.trim()));
             });
         });
@@ -1293,8 +1262,8 @@ ipcMain.handle('flatten-pdf', async (event, filePath, targetPath) => {
         await new Promise((resolve, reject) => {
             // qpdf --empty --pages p1.pdf p2.pdf ... -- out.pdf
             const args = ['--empty', '--pages', ...pageFiles, '--', finalOutputPath];
-            execFile(qpdfPath, args, (err) => {
-                if (err) return reject(err);
+            execFile(qpdfPath, args, { maxBuffer: 100 * 1024 * 1024 }, (err) => {
+                if (err && err.code !== 1) return reject(err);
                 resolve();
             });
         });
@@ -1322,8 +1291,8 @@ async function renderSinglePageToPdf(inputPath, pageIndex, outputPath) {
             // 1. QPDF로 해당 페이지만 단독 추출 (1-page PDF 생성)
             // 이를 통해 Chromium이 전체 파일의 오류 때문에 뒤쪽 페이지를 못 읽는 문제를 방지합니다.
             await new Promise((res, rej) => {
-                execFile(qpdfPath, ['--empty', '--pages', inputPath, String(pageIndex), '--', tempExtractPath], (err) => {
-                    if (err) return rej(err);
+                execFile(qpdfPath, ['--empty', '--pages', inputPath, String(pageIndex), '--', tempExtractPath], { maxBuffer: 100 * 1024 * 1024 }, (err) => {
+                    if (err && err.code !== 1) return rej(err);
                     res();
                 });
             });
@@ -1388,8 +1357,8 @@ ipcMain.handle('rescue-pdf-page', async (event, filePath, pageIndex) => {
         
         // 1. QPDF로 해당 페이지만 단독 추출
         await new Promise((res, rej) => {
-            execFile(qpdfPath, ['--empty', '--pages', safePath, String(pageIndex), '--', TEMP_EXTRACT], (err) => {
-                if (err) return rej(err);
+            execFile(qpdfPath, ['--empty', '--pages', safePath, String(pageIndex), '--', TEMP_EXTRACT], { maxBuffer: 100 * 1024 * 1024 }, (err) => {
+                if (err && err.code !== 1) return rej(err);
                 res();
             });
         });
@@ -1629,11 +1598,13 @@ ipcMain.handle('check-pdf', async (event, filePath) => {
     return new Promise(resolve => {
         // [ULTRA-SAFE] --show-pages는 상속된(Inherited) 속성(Rotate, MediaBox 등)을 모두 계산해서 출력합니다.
         // JSON 방식보다 상속 문제 해결에 훨씬 강력합니다.
-        execFile(qpdfPath, ['--decrypt', '--show-pages', safePath, '--'], { cwd, windowsHide: true }, async (error, stdout, stderr) => {
+        execFile(qpdfPath, ['--decrypt', '--show-pages', safePath, '--'], { cwd, maxBuffer: 100 * 1024 * 1024, windowsHide: true }, async (error, stdout, stderr) => {
             let hasRotation = false;
             let hasWarnings = false;
             let isLargePage = false;
-            let needsRepair = !!error || (stderr && stderr.toLowerCase().includes('error'));
+            // [FIX] 종료 코드 1(경고)은 수리가 필요한 상태로 보지 않습니다.
+            const isRealError = error && error.code !== 1;
+            let needsRepair = isRealError || (stderr && stderr.toLowerCase().includes('error') && !stderr.toLowerCase().includes('warning'));
             let pageCount = 0;
 
             if (stdout) {
@@ -1698,8 +1669,8 @@ ipcMain.handle('fix-pdf', async (event, filePath) => {
     const outPath = path.join(TEMP_DIR, `fixed_${Date.now()}_tmp.pdf`);
     return new Promise(resolve => {
         // [FIX] --repair-file 을 사용하여 손상된 구조를 최대한 복구합니다.
-        execFile(qpdfPath, [safePath, '--replace-input', '--repair-file'], { windowsHide: true }, (error) => {
-             // --replace-input을 사용했으므로 safePath가 수정됨
+        execFile(qpdfPath, [safePath, '--replace-input', '--repair-file'], { maxBuffer: 100 * 1024 * 1024, windowsHide: true }, (error) => {
+             // --replace-input을 사용했으므로 safePath가 수정됨 (종료 코드 1도 수정 성공으로 간주)
              if (fs.existsSync(safePath)) {
                  fs.renameSync(safePath, outPath);
                  resolve({ success: true, path: outPath });
@@ -1724,14 +1695,58 @@ ipcMain.handle('decrypt-pdf', async (event, filePath, password = '') => {
         // 비-암호화 파일은 자동으로 통과되어 복사본이 생성됩니다.
         const args = ['--decrypt', `--password=${password}`, safePath, outPath];
         
-        execFile(qpdfPath, args, { cwd, windowsHide: true }, (error, stdout, stderr) => {
-            if (safePath !== filePath) { try { fs.unlinkSync(safePath); } catch (e) { } }
+        execFile(qpdfPath, args, { cwd, maxBuffer: 100 * 1024 * 1024, windowsHide: true }, async (error, stdout, stderr) => {
+            // [FIX] 종료 코드 1(경고)도 성공으로 간주
+            const isRealError = error && error.code !== 1;
             
-            if (!error && fs.existsSync(outPath)) {
-                // 성공: 암호가 없거나, 제공된 암호가 맞거나, 암호화되지 않은 경우
+            if (!isRealError && fs.existsSync(outPath)) {
+                if (safePath !== filePath) { try { fs.unlinkSync(safePath); } catch (e) { } }
                 resolve({ success: true, decrypted: true, path: outPath });
             } else {
+                // [AGGRESSIVE FALLBACK 1] PDF-LIB 'Washing' (비실행형 정규화)
+                // 사용자가 PDF/X로 저장하면 된다는 힌트를 주었으므로, 구조를 재작성하는 pdf-lib 방식을 시도합니다.
+                console.warn("[Decrypt] Normal decrypt failed, attempting PDF-LIB washing...");
+                try {
+                    const { PDFDocument } = require('pdf-lib');
+                    const fileBytes = fs.readFileSync(safePath);
+                    const pdfDoc = await PDFDocument.load(fileBytes, { ignoreEncryption: true });
+                    const savedBytes = await pdfDoc.save({ useObjectStreams: false });
+                    fs.writeFileSync(outPath, savedBytes);
+                    
+                    if (safePath !== filePath) { try { fs.unlinkSync(safePath); } catch (e) { } }
+                    console.log("[Decrypt] PDF-LIB washing success!");
+                    return resolve({ success: true, decrypted: true, path: outPath });
+                } catch (libErr) {
+                    console.warn("[Decrypt] PDF-LIB washing also failed:", libErr.message);
+                }
+
+                // [AGGRESSIVE FALLBACK 2] QPDF Deep Repair
+                console.warn("[Decrypt] Attempting QPDF deep repair fallback...");
+                const repairPath = path.join(TEMP_DIR, `repair_dec_${Date.now()}.pdf`);
+                
+                try {
+                    await new Promise((res, rej) => {
+                        // --empty --pages 방식은 최후의 수단으로 구조를 완전히 재구축합니다.
+                        execFile(qpdfPath, ['--empty', '--pages', safePath, '1-z', '--', '--decrypt', repairPath], { maxBuffer: 100 * 1024 * 1024 }, (err) => {
+                            if (err && err.code !== 1) return rej(err);
+                            res();
+                        });
+                    });
+                    
+                    if (fs.existsSync(repairPath)) {
+                        if (fs.existsSync(outPath)) { try { fs.unlinkSync(outPath); } catch(e){} }
+                        fs.renameSync(repairPath, outPath);
+                        if (safePath !== filePath) { try { fs.unlinkSync(safePath); } catch (e) { } }
+                        console.log("[Decrypt] QPDF deep repair success!");
+                        return resolve({ success: true, decrypted: true, path: outPath });
+                    }
+                } catch (repairErr) {
+                    console.error("[Decrypt] Aggressive repair also failed:", repairErr.message);
+                }
+
                 const errStr = stderr || stdout || "";
+                if (safePath !== filePath) { try { fs.unlinkSync(safePath); } catch (e) { } }
+                
                 // [CRITICAL] 실제 비밀번호가 필요한 경우에만 특정 에러 코드를 전송
                 if (errStr.includes("password required") || errStr.includes("incorrect password")) {
                     resolve({ success: false, error: "PASSWORD_REQUIRED" });
@@ -1815,8 +1830,9 @@ ipcMain.handle('merge-pdf-chunks', async (event, chunkPaths, defaultFileName) =>
                 if (!qpdfPath) return reject(new Error("QPDF 엔진을 찾을 수 없습니다."));
                 
                 const args = ['--empty', '--pages', ...chunkPaths, '--', targetPath];
-                execFile(qpdfPath, args, { cwd: path.dirname(qpdfPath), timeout: 300000, windowsHide: true }, (err, stdout, stderr) => {
-                    if (err) {
+                execFile(qpdfPath, args, { cwd: path.dirname(qpdfPath), timeout: 300000, maxBuffer: 100 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+                    const isRealError = err && err.code !== 1;
+                    if (isRealError) {
                         if (err.code === 'ETIMEDOUT') return reject(new Error("파일 병합 시간 초과: 5분 동안 응답이 없습니다."));
                         const rawError = stderr || stdout || err.message;
                         if (rawError.includes('Permission denied')) {

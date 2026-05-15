@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useSettings } from '../../../state/AppContext';
 import { ToolboxFileItem, ToolboxVisualPageItem, ToolboxMergeMode } from '../types/utility.types';
 
-export function useToolboxProcessor(onClose: () => void, onFileLoad: (file: File, isReplacement: boolean) => void) {
+export function useToolboxProcessor(onClose: () => void, onFileLoad: (file: File, isReplacement: boolean, width?: number, height?: number, blankPageIndices?: number[]) => void) {
   const { dispatch } = useSettings();
   const [isProcessing, setIsProcessing] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');

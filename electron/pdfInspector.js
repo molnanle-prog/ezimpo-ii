@@ -24,8 +24,7 @@ class PdfInspector {
             };
         }
         try {
-            const jsonOutput = await this.getQpdfJson(filePath);
-            const data = JSON.parse(jsonOutput);
+            const data = await this.getQpdfJson(filePath);
 
             const results = {
                 pages: [],
@@ -67,9 +66,18 @@ class PdfInspector {
         return new Promise((resolve, reject) => {
             // qpdf --json --json-key=pages --json-key=objects --json-key=trailers
             // We need pages and objects to find images and fonts.
-            execFile(this.qpdfPath, ['--json', filePath], { maxBuffer: 50 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
-                if (err) reject(err);
-                else resolve(stdout);
+            execFile(this.qpdfPath, ['--json', filePath], { maxBuffer: 100 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+                // [FIX] 종료 코드 1(경고)은 JSON이 정상적으로 출력되었다면 무시합니다.
+                if (err && err.code !== 1) {
+                    console.error("[QPDF Error]", stderr || err.message);
+                    reject(err);
+                } else {
+                    try {
+                        resolve(JSON.parse(stdout));
+                    } catch (e) {
+                        reject(new Error(`JSON Parsing failed: ${e.message}`));
+                    }
+                }
             });
         });
     }

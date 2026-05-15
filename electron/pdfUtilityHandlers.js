@@ -11,7 +11,7 @@ const { processPdfSequence } = require('./pdfUtility/engine');
  * @param {Function} resolveBinaryPath 
  * @param {string} SECURE_TOKEN 
  */
-function registerPdfUtilityHandlers(mainWindow, TEMP_DIR, resolveBinaryPath, SECURE_TOKEN) {
+function registerPdfUtilityHandlers(mainWindow, TEMP_DIR, resolveBinaryPath, SECURE_TOKEN, ensureSafePath) {
     // 기존 핸들러 제거 후 재등록
     ipcMain.removeHandler('open-folder');
     ipcMain.handle('open-folder', async (event, { folderPath }) => {
@@ -58,7 +58,8 @@ function registerPdfUtilityHandlers(mainWindow, TEMP_DIR, resolveBinaryPath, SEC
                 TEMP_DIR,
                 qpdfPath,
                 enginePath,
-                authToken: SECURE_TOKEN
+                authToken: SECURE_TOKEN,
+                ensureSafePath
             };
 
             // 핵심 로직 처리 (이제 결과 파일의 경로를 반환받음)

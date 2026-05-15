@@ -202,7 +202,7 @@ def save_local_license(key, contact, pin):
 # --- Main Entry Point ---
 
 config = load_config()
-PRODUCT_VERSION = config.get('version', '3.7.0')
+PRODUCT_VERSION = config.get('version', '3.7.1')
 TARGET_EXE = config.get('targetExecutable')
 PRODUCT_NAME = config.get('productName', 'EzImpo Studio')
 
@@ -320,6 +320,6 @@ btn_submit = tk.Button(root, text="인증하기", bg="#4f46e5", fg="white", font
 btn_submit.pack(fill="x", padx=25, pady=25)
 
 # [NEW] 푸터 안내
-tk.Label(root, text="EzImpo Security Hardened v3.7.0", fg="gray", font=("Arial", 8)).pack(side="bottom", pady=5)
+tk.Label(root, text="EzImpo Security Hardened v3.7.1", fg="gray", font=("Arial", 8)).pack(side="bottom", pady=5)
 
 root.mainloop()

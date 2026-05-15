@@ -30,10 +30,10 @@ export const TrimBleedSectionUI: React.FC<TrimBleedSectionUIProps> = ({ settings
 
   const hasFiles = !!settings.filePath;
   // [MOD] 사용자가 의도하지 않게 이미지가 잘려나가는 경우(재단선 < 원본)에만 경고
-  // 용지가 더 큰 경우(여백 추가)는 경고하지 않습니다.
+  // [MOD] 임계값 완화 (사용자 요청: 양쪽 3mm씩 총 6mm 미만 차이는 허용)
   const isDiffLarge = hasFiles && !isEditing && effOriginalW > 0 && !settings.twoPageLayoutMode && (
-    (trimW < effOriginalW - 0.1 || trimH < effOriginalH - 0.1) &&
-    (trimH < effOriginalW - 0.1 || trimW < effOriginalH - 0.1) // 회전 고려
+    (trimW < effOriginalW - 6.0 || trimH < effOriginalH - 6.0) &&
+    (trimH < effOriginalW - 6.0 || trimW < effOriginalH - 6.0) // 회전 고려
   );
 
   const handleSwapDimensions = () => {

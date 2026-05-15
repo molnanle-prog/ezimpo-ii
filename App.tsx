@@ -36,7 +36,7 @@ import { loadLibraryLocal } from './utils/fontDb';
 import { resetLocalLicense } from './utils/licenseManager';
 import { initPdfEngine } from './utils/pdfEngine';
 
-// [v3.7.0 FIX] 순환 참조 및 초기화 순서 에러 해결을 위해 지연 로딩 도입
+// [v3.7.1 FIX] 순환 참조 및 초기화 순서 에러 해결을 위해 지연 로딩 도입
 const PdfUtilityContainer = React.lazy(() => import('./features/pdf-utility/PdfUtilityContainer').then(m => ({ default: m.PdfUtilityContainer })));
 
 
@@ -370,7 +370,7 @@ const AppContent: React.FC = () => {
         <React.Suspense fallback={<div className="w-full h-full bg-zinc-950 flex items-center justify-center"><span className="text-zinc-500 animate-pulse">엔진 준비 중...</span></div>}>
           <PdfUtilityContainer 
             onClose={() => electronAPI?.closePdfUtility()} 
-            onFileLoad={(file, isReplacement, width, height, blankPageIndices) => {
+            onFileLoad={(file: File, isReplacement: boolean, width?: number, height?: number, blankPageIndices?: number[]) => {
               console.log("Utility window file loaded:", file.name, width, height, blankPageIndices);
               if ((file as any).path) {
                 electronAPI?.sendToMainWindow({ 

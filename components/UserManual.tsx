@@ -1857,9 +1857,7 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
     <div className="space-y-6 text-zinc-800 relative">
       <h3 className="text-xl font-bold border-b pb-2 text-zinc-900">시스템 리소스 상태</h3>
 
-      {/* Status Overview */}
       <div className="grid grid-cols-2 gap-4">
-        {/* JS Libraries */}
         <div className="border rounded-xl p-4 bg-zinc-50">
           <h4 className="font-bold mb-3 flex items-center"><Binary className="mr-2" size={16} />웹 엔진 (WASM)</h4>
           <ul className="space-y-2 text-xs">
@@ -1874,7 +1872,6 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
           </ul>
         </div>
 
-        {/* Native Binaries */}
         <div className="border rounded-xl p-4 bg-zinc-50">
           <h4 className="font-bold mb-3 flex items-center"><Cpu className="mr-2" size={16} />네이티브 엔진 (Electron)</h4>
           <ul className="space-y-2 text-xs">
@@ -1890,7 +1887,6 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
         </div>
       </div>
 
-      {/* Font Status */}
       <div className="border rounded-xl p-4 bg-zinc-50">
         <h4 className="font-bold mb-3 flex items-center"><Type className="mr-2" size={16} />폰트 시스템</h4>
         <div className="grid grid-cols-2 gap-x-8 gap-y-2 text-xs">
@@ -1906,7 +1902,6 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
         </div>
       </div>
 
-      {/* Actions (Protected) */}
       <div className="space-y-3 pt-2 relative">
         <div className="flex items-center space-x-2">
           <h4 className="font-bold text-sm">리소스 관리 도구</h4>
@@ -1921,7 +1916,6 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
           )}
         </div>
 
-        {/* Upload Log */}
         {isUploading && (
           <div className="bg-blue-50 text-blue-700 p-3 rounded-lg text-xs font-mono mb-2 border border-blue-100 flex items-center">
             <Loader2 size={14} className="animate-spin mr-2" />
@@ -2001,16 +1995,28 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
   const renderHistoryGuide = () => {
     const historyData = [
       {
+        version: 'v3.7.1',
+        date: '2026-05-15',
+        title: '대용량 PDF 로직 안정화 및 UI 임계값 최적화',
+        highlights: [
+          { title: '대용량 PDF 복구 체인 구축', content: '구조적으로 손상되거나 700페이지 이상의 대규모 문서를 안전하게 로드하기 위해 3단계 자동 복구 파이프라인을 도입했습니다.' },
+          { title: '재단 사이즈 경고 수치 완화', content: '사용자의 의도적인 조절을 존중하기 위해 재단 사이즈 경고 기준을 6mm(양쪽 3mm)로 상향하여 불필요한 알림을 줄였습니다.' },
+          { title: 'JSON 데이터 처리 오류 해결', content: '대용량 파일 분석 보고서 생성 시 발생하던 파싱 에러를 수정하여 프리플라이트 보고서의 무결성을 확보했습니다.' },
+          { title: '시스템 청소 및 최적화', content: '프로그램 내부에 누적된 임시 파일 및 테스트 데이터를 정리하여 실행 환경을 쾌적하게 개선했습니다.' }
+        ],
+        isLatest: true
+      },
+      {
         version: 'v3.7.0',
         date: '2026-05-11',
         title: '최종 안정화 및 PDF 암호화 문서 대응 강화',
         highlights: [
-          { title: 'PDF 암호화 문서 완벽 지원', content: "암호가 걸린 PDF를 불러올 때 즉시 비밀번호 입력을 요청하며, 올바른 암호 입력 시 자동으로 잠금을 해제하여 조판 작업을 계속할 수 있도록 개선했습니다." },
-          { title: '네이티브 엔진 구동 무결성 강화', content: "백신 오탐지로 인해 엔진 파일이 손상되거나 삭제된 경우를 정밀하게 감지하고 자가 치유(Self-Healing)하는 로직을 고도화했습니다." },
-          { title: '대용량 파일 렌더링 성능 최적화', content: "300dpi 고해상도 및 대용량 문서 내보내기 시 타임아웃 문제를 해결하고 메모리 사용량을 최적화했습니다." },
-          { title: 'UI/UX 구문 오류 전수 수정', content: "프로그램 전반의 구문 에러를 해결하고 프리플라이트 보고서의 시인성을 개선하여 안정성을 확보했습니다." }
+          { title: 'PDF 암호화 문서 완벽 지원', content: '암호가 걸린 PDF를 불러올 때 즉시 비밀번호 입력을 요청하며, 올바른 암호 입력 시 자동으로 잠금을 해제하여 조판 작업을 계속할 수 있도록 개선했습니다.' },
+          { title: '네이티브 엔진 구동 무결성 강화', content: '백신 오탐지로 인해 엔진 파일이 손상되거나 삭제된 경우를 정밀하게 감지하고 자가 치유(Self-Healing)하는 로직을 고도화했습니다.' },
+          { title: '대용량 파일 렌더링 성능 최적화', content: '300dpi 고해상도 및 대용량 문서 내보내기 시 타임아웃 문제를 해결하고 메모리 사용량을 최적화했습니다.' },
+          { title: 'UI/UX 구문 오류 전수 수정', content: '프로그램 전반의 구문 에러를 해결하고 프리플라이트 보고서의 시인성을 개선하여 안정성을 확보했습니다.' }
         ],
-        isLatest: true
+        isLatest: false
       },
       {
         version: 'v3.6.9',
@@ -2194,7 +2200,7 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
           <h3 className="text-2xl font-black text-zinc-900 flex items-center">
             <RefreshCw className="mr-3 text-blue-500" size={28} /> 전체 업데이트 내역
           </h3>
-          <span className="text-[10px] bg-zinc-100 text-zinc-500 px-3 py-1 rounded-full font-bold">Total History (v1.0.0 ~ v3.7.0)</span>
+          <span className="text-[10px] bg-zinc-100 text-zinc-500 px-3 py-1 rounded-full font-bold">Total History (v1.0.0 ~ v3.7.1)</span>
         </div>
 
         <div className="space-y-3">
