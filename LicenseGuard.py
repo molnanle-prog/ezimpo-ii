@@ -177,11 +177,6 @@ def check_local_license():
                 data['machineId'] = current_id
                 save_local_license(data.get('key'), data.get('contact'), "RETRY" if data.get('pinLen') else "")
 
-            # [NEW] TEST 라이선스인 경우, 런처에서 자동으로 넘어가지 않고
-            # 사용자가 정보를 수정할 수 있도록 UI를 강제 표시함 (단, valid인 경우만 체크)
-            if data.get('key') == 'TEST':
-                return False 
-                
             return data.get('valid', False)
     except:
         return False

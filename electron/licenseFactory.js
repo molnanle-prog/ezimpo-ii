@@ -352,11 +352,10 @@ const activateLicense = async (inputKey, companyName, userName, pin, contact, fo
     const progVer = getAppVersion();
 
     try {
-        const isTestKey = inputKey.toUpperCase() === 'TEST';
         let json = {};
 
         const payload = {
-            action: isTestKey ? 'TEST_ACTIVATED' : 'verify',
+            action: 'verify',
             key: inputKey,
             pin: pin,
             machineId: currentHwid,
@@ -431,18 +430,6 @@ const activateLicense = async (inputKey, companyName, userName, pin, contact, fo
             return { valid: false, msg: `서버 연결 실패: ${fetchErr.message}`, code: 'NETWORK_ERROR' };
         }
 
-        // [FIX] TEST 모드일 때는 서버 응답이 실패하거나 거절(다른 캐시에 의한)되어도 무조건 50일 로컬 부여
-        if (isTestKey && (!json || json.result !== 'success')) {
-            console.log("[License] TEST mode fallback - Granting 50 days locally.");
-            json = {
-                result: 'success',
-                data: {
-                    key: 'TEST',
-                    company: companyName,
-                    expiryDate: Date.now() + (50 * 24 * 60 * 60 * 1000) // 50 days
-                }
-            };
-        }
 
         if (json.result === 'success' || json.valid) {
             DEBUG_LOG(`[activateLicense] Activation successful. Saving file...`);

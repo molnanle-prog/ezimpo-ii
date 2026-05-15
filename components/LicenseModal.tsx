@@ -39,11 +39,9 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
     // [FIX] 상태가 변경되면 즉시 반영되도록 확실하게 계산
     const isFullActive = currentInfo.status === 'active' && !!currentInfo.company && currentInfo.company.trim() !== '';
 
-    // [NEW] 테스트 모드인지 확인 (테스트 모드일 경우 입력창 잠금 해제하여 전환 가능하게 함)
-    const isTestMode = currentInfo.licenseKey === 'TEST';
 
-    // [NEW] 실제 UI 잠금 상태: 활성 상태이면서 테스트 모드나 강제 수정 모드가 아닐 때만 잠금
-    const isLocked = isFullActive && !isTestMode && !forceEdit;
+    // [NEW] 실제 UI 잠금 상태: 활성 상태이면서 강제 수정 모드가 아닐 때만 잠금
+    const isLocked = isFullActive && !forceEdit;
 
     useEffect(() => {
         if (isOpen) {
@@ -96,10 +94,6 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
     // [UPDATED] 라이선스 키 입력: 4자리마다 하이픈(-) 자동 삽입 및 영문/숫자 필터링
     const handleKeyChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         const val = e.target.value.toUpperCase();
-        if (val === 'TEST') {
-            setInputKey('TEST');
-            return;
-        }
         
         const clean = val.replace(/[^A-Z0-9]/g, '');
         let formatted = '';
@@ -149,11 +143,7 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
                 setInputPin('*'.repeat(newPinLen));
                 setForceEdit(false);
 
-                if (cleanKey === "TEST") {
-                    alert("테스트 모드 인증이 완료되었습니다.\n(50일간 모든 기능을 제한 없이 사용할 수 있습니다.)");
-                } else {
-                    alert("정식 라이선스 인증이 완료되었습니다.");
-                }
+                alert("정식 라이선스 인증이 완료되었습니다.");
                 
                 // [UX ENHANCEMENT] 인증 성공 시 모달 자동 닫기
                 onClose();
@@ -421,16 +411,6 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
                                         {!isLocked && <p className="text-[10px] text-zinc-500 ml-1">010-0000-0000 형식으로 입력하세요.</p>}
                                     </div>
                                 </div>
-                                {!isFullActive && (
-                                    <p className="text-[10px] text-amber-500/80 ml-1 font-bold -mt-1">
-                                        * Test 모드 사용: 키 입력란에 'test' 입력 (모든 정보 입력 필수)
-                                    </p>
-                                )}
-                                {isTestMode && (
-                                    <p className="text-[10px] text-blue-400 ml-1 font-bold -mt-1 animate-pulse">
-                                        * 현재 TEST 모드 사용 중입니다. 정식 키를 입력하여 전환하세요.
-                                    </p>
-                                )}
 
                                 <div className="space-y-1.5">
                                     <label className="text-[12px] font-medium text-zinc-400 flex items-center">
@@ -474,11 +454,9 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({ isOpen, onClose, onL
                                     disabled={loading || (isLocked && !forceEdit)}
                                     className={`w-full py-3.5 text-white rounded-md font-bold text-sm transition-all active:scale-[0.98] shadow-lg flex items-center justify-center space-x-2 ${isLocked && !forceEdit
                                             ? 'bg-zinc-800 text-zinc-500 cursor-default opacity-50'
-                                            : isTestMode
-                                                ? 'bg-purple-600 hover:bg-purple-500 shadow-purple-900/20'
-                                                : forceEdit 
-                                                    ? 'bg-green-600 hover:bg-green-500 shadow-green-900/20'
-                                                    : 'bg-[#2563eb] hover:bg-[#3b82f6] shadow-blue-900/20'
+                                            : forceEdit 
+                                                ? 'bg-green-600 hover:bg-green-500 shadow-green-900/20'
+                                                : 'bg-[#2563eb] hover:bg-[#3b82f6] shadow-blue-900/20'
                                         }`}
                                 >
                                     {loading ? (
