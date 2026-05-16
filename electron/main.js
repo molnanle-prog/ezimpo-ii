@@ -753,9 +753,24 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
             const fontAssetsPaths = {};
             const isAutoRotateEnabled = settings ? (settings.enableAutoRotate === true) : false;
 
-            const safeInputPath = await ensureSafePath(originalFilePath);
+            let finalInputPath = await ensureSafePath(originalFilePath);
+
+            // [FIX] 3.7.0/3.6.9에서 검증된 정규화(Bake) 로직 적용
+            // 원본 모드(Lossless) 내보내기 시 PDF 회전 메타데이터가 엔진 결과에 영향을 주지 않도록 물리적으로 고정합니다.
+            if (settings && settings.targetDpi === 'original') {
+                try {
+                    const buffer = await fs.promises.readFile(finalInputPath);
+                    const { data } = await normalizePdf(buffer);
+                    const normalizedPath = path.join(TEMP_DIR, `norm_export_${Date.now()}.pdf`);
+                    await fs.promises.writeFile(normalizedPath, data);
+                    finalInputPath = normalizedPath;
+                } catch (e) {
+                    console.error("[Export Normalization Failed]", e);
+                }
+            }
+
             const jobTicket = {
-                inputPath: safeInputPath,
+                inputPath: finalInputPath,
                 outputPath: outputPath,
                 authToken: SECURE_TOKEN, // [SECURITY] 방어 토큰 (은닉됨)
                 contentRotation: settings ? (settings.contentRotation || 0) : 0, 
@@ -861,8 +876,7 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                                 stretch: true,
                                 keepRatio: false,
                                 aspectRatioMode: 'None',
-                                showCropMarks: false,
-                                ShowCropMarks: false
+                                showCropMarks: false
                             };
                             if (bleedClipBox) item.clip = { x: bleedClipBox.x, y: bleedClipBox.y, width: bleedClipBox.width, height: bleedClipBox.height };
                             sheet.items.push(item);
@@ -881,7 +895,7 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                             const sClipBox = slide.clipBox || slide.ClipBox;
                             const sRotation = slide.rotation !== undefined ? slide.rotation : slide.Rotation;
 
-                            const item = {
+                             const item = {
                                 ...slot,
                                 originalSize: { width: sBox.width, height: sBox.height },
                                 scaleX: 1.0, 
@@ -897,8 +911,7 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                                 stretch: true,
                                 keepRatio: false,
                                 aspectRatioMode: 'None',
-                                showCropMarks: false,
-                                ShowCropMarks: false
+                                showCropMarks: false
                             };
                             let finalClip = null;
                             if (sClipBox && bleedClipBox) {
@@ -1068,7 +1081,7 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
             const timeoutMs = 300000; // 5 minutes
             await new Promise((resolve, reject) => {
                 execFile(targetExe, [ticketPath], { cwd: engineDir, timeout: timeoutMs, maxBuffer: 50 * 1024 * 1024 }, (error, stdout, stderr) => {
-                    if (safeInputPath !== originalFilePath) { try { fs.unlinkSync(safeInputPath); } catch (e) { } }
+                    if (finalInputPath !== originalFilePath) { try { fs.unlinkSync(finalInputPath); } catch (e) { } }
                     
                     if (error) {
                         let errMsg = stderr || stdout || error.message;

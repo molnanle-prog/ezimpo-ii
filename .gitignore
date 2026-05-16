@@ -7,7 +7,17 @@ build/
 .env
 .idea/
 .vscode/
-*.exe
+
+# [BINARIES] 필수 바이너리는 포함 (단, 빌드 결과물은 제외)
+build/
+bin/
+obj/
+
+# [NATIVE ENGINE] 소스 코드는 포함하되 빌드 결과물만 제외
+native-engine/bin/
+native-engine/obj/
+
+# [EXCEPTIONS] 무시 규칙에서 제외할 파일들
 !build_engine.bat
 !build_installer.bat
 !install_dependencies.bat
@@ -15,5 +25,13 @@ build/
 !reinstall_64bit.bat
 !start_dev.bat
 !미리보기_실행.bat
-native-engine/
-# native-engine은 별도 바이너리이므로 제외 (용량 이슈 방지)
+
+# 핵심 실행 파일 강제 포함 (exe 무시 규칙보다 우선순위 높음)
+!electron/bin/EzImpoEngine.exe
+!public/bin/qpdf.exe
+!public/bin/fix-qdf.exe
+!public/bin/zlib-flate.exe
+
+# 폰트 소스 포함
+!public/fonts/*.ttf
+!public/fonts/*.otf

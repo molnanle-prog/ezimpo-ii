@@ -1,77 +1,106 @@
-const { PDFDocument, degrees } = require('pdf-lib');
+const { PDFDocument, degrees, PDFName } = require('pdf-lib');
 
 /**
- * [Standalone PDF Normalizer]
- * Bakes rotation and CropBox into a clean MediaBox for downstream engine compatibility.
- * This is used to fix files that look correct in viewers but fail in imposition engines.
+ * PDF Normalizer Standalone Module
+ * 
+ * 기능: PDF의 물리적 회전 적용, 메타데이터 제거, 벡터 데이터 무손실 보존
+ * 사용법: 
+ *   const { normalizePdf } = require('./pdfNormalizer');
+ *   const result = await normalizePdf(buffer);
  */
-const normalizePdf = async (buffer) => {
-    const warnings = [];
-    try {
-        const srcDoc = await PDFDocument.load(buffer, { ignoreEncryption: true });
-        const destDoc = await PDFDocument.create();
-        const pageCount = srcDoc.getPageCount();
+async function normalizePdf(fileBuffer) {
+  const srcDoc = await PDFDocument.load(fileBuffer, { ignoreEncryption: true });
+  const destDoc = await PDFDocument.create();
+  const srcPages = srcDoc.getPages();
+  const warnings = [];
+  
+  for (let i = 0; i < srcPages.length; i++) {
+    const srcPage = srcPages[i];
 
-        for (let i = 0; i < pageCount; i++) {
-            const srcPage = srcDoc.getPage(i);
-            const { width: srcW, height: srcH } = srcPage.getSize();
-            const rotation = (srcPage.getRotation().angle % 360 + 360) % 360;
-            
-            const crop = srcPage.getCropBox();
-            // Use CropBox if it exists, otherwise use full page size
-            const embedRect = crop ? {
-                left: crop.x,
-                bottom: crop.y,
-                right: crop.x + crop.width,
-                top: crop.y + crop.height
-            } : {
-                left: 0,
-                bottom: 0,
-                right: srcW,
-                top: srcH
-            };
+    // 1. 박스 정보 및 회전값 추출
+    const mediaBox = srcPage.getMediaBox();
+    const cropBox = srcPage.getCropBox() || mediaBox;
+    const rotationAngle = srcPage.getRotation().angle;
+    const userUnit = (srcPage.node.get(PDFName.of('UserUnit')) || { asNumber: () => 1 }).asNumber?.() || 1;
 
-            const bakedW = embedRect.right - embedRect.left;
-            const bakedH = embedRect.top - embedRect.bottom;
-
-            // Visual dimensions after baking rotation
-            const isSwapped = rotation === 90 || rotation === 270;
-            const visualW = isSwapped ? bakedH : bakedW;
-            const visualH = isSwapped ? bakedW : bakedH;
-
-            const newPage = destDoc.addPage([visualW, visualH]);
-            const embedded = await destDoc.embedPage(srcPage, embedRect);
-
-            // Calculate translation for rotation baking
-            let tx = 0, ty = 0;
-            if (rotation === 0) {
-                tx = 0; ty = 0;
-            } else if (rotation === 90) {
-                tx = 0; ty = visualH;
-            } else if (rotation === 180) {
-                tx = visualW; ty = visualH;
-            } else if (rotation === 270) {
-                tx = visualW; ty = 0;
-            }
-
-            newPage.drawPage(embedded, {
-                x: tx,
-                y: ty,
-                rotate: degrees(-rotation)
-            });
-            
-            // Normalize all boxes to the new page size
-            newPage.setMediaBox(0, 0, visualW, visualH);
-            newPage.setCropBox(0, 0, visualW, visualH);
-        }
-
-        const pdfBytes = await destDoc.save({ useObjectStreams: false });
-        return { data: pdfBytes, warnings };
-    } catch (e) {
-        console.error("[NormalizeStandalone] Critical Error:", e);
-        // Fallback: return original buffer if transformation fails but load was okay
-        return { data: buffer, warnings: [`정규화 실패 (원본 유지): ${e.message}`] };
+    // 2. Contents 누락 복구 (상속 구조 포함)
+    if (!srcPage.node.Contents()) {
+      try {
+        const emptyStream = srcDoc.context.register(srcDoc.context.stream(''));
+        srcPage.node.set(PDFName.of('Contents'), emptyStream);
+      } catch (err) {}
     }
-};
+
+    // 3. 새 페이지 크기 결정 (MediaBox 전체 수용)
+    const isRotated = rotationAngle === 90 || rotationAngle === 270;
+    const newMediaW = (isRotated ? mediaBox.height : mediaBox.width) * userUnit;
+    const newMediaH = (isRotated ? mediaBox.width : mediaBox.height) * userUnit;
+
+    const newPage = destDoc.addPage([newMediaW, newMediaH]);
+    newPage.setRotation(degrees(0)); // [STRICT] Ensure 0-metadata base
+
+    try {
+      // 4. 무손실 임베딩 (MediaBox 전체를 가져와서 잘림 방지)
+      const embeddedPage = await destDoc.embedPage(srcPage, {
+        left: mediaBox.x,
+        bottom: mediaBox.y,
+        right: mediaBox.x + mediaBox.width,
+        top: mediaBox.y + mediaBox.height,
+      });
+
+      const mw = mediaBox.width * userUnit;
+      const mh = mediaBox.height * userUnit;
+      const rotateAngle = -rotationAngle;
+
+      let tx = 0, ty = 0;
+
+      // 5. 물리적 회전 좌표 보정
+      if (rotationAngle === 0) {
+        tx = 0; ty = 0;
+      } else if (rotationAngle === 90) {
+        tx = 0; ty = mw;
+      } else if (rotationAngle === 180) {
+        tx = mw; ty = mh;
+      } else if (rotationAngle === 270) {
+        tx = mh; ty = 0;
+      }
+
+      newPage.drawPage(embeddedPage, {
+        x: tx,
+        y: ty,
+        width: mw,
+        height: mh,
+        rotate: degrees(rotateAngle),
+      });
+
+      // 6. 가상 대지(CropBox) 복구 - 아크로뱃 뷰 동기화
+      const relX = (cropBox.x - mediaBox.x) * userUnit;
+      const relY = (cropBox.y - mediaBox.y) * userUnit;
+      const relW = cropBox.width * userUnit;
+      const relH = cropBox.height * userUnit;
+
+      if (rotationAngle === 0) {
+        newPage.setCropBox(relX, relY, relW, relH);
+      } else if (rotationAngle === 90) {
+        newPage.setCropBox(relY, mw - relX - relW, relH, relW);
+      } else if (rotationAngle === 180) {
+        newPage.setCropBox(mw - relX - relW, mh - relY - relH, relW, relH);
+      } else if (rotationAngle === 270) {
+        newPage.setCropBox(mh - relY - relH, relX, relH, relW);
+      }
+
+      // [ZERO-METADATA GREETING]
+      if (rotationAngle !== 0) {
+        console.log(`[Normalizer] Baked ${rotationAngle}deg into Page ${i+1}`);
+      }
+
+    } catch (e) {
+      warnings.push(`Page ${i + 1} Error: ${e.message}`);
+    }
+  }
+
+  const data = await destDoc.save();
+  return { data, warnings };
+}
 
 module.exports = { normalizePdf };
