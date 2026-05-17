@@ -468,7 +468,8 @@ export const usePdfManager = () => {
                     hasRotationMetadata = checkResult.hasRotation;
                     needsBaking = checkResult.isLargePage;
                     
-                    // [RELAXED GATE] 29일 이전 수준으로 완화: 단순 경고(Warnings)는 무시하고 실제 회전/좌표 문제시에만 정규화
+                    // [RELAXED GATE] v3.7.1 안정 버젼 복구: 자동 물리 정규화(Pre-baking)를 비활성화하여 이중 회전 방지
+                    /*
                     if (hasRotationMetadata) {
                         setStatusMessage('고화질 무손실 물리 정규화 중...');
                         console.log(`[Bridge-Diag] Triggering normalization for: ${pathForSanitization}`);
@@ -495,6 +496,8 @@ export const usePdfManager = () => {
                             console.error(`[Bridge-Diag] Normalization logic failed: ${normRes.error}`);
                         }
                     }
+                    */
+                    console.log("[Bridge-Diag] Skipping experimental pre-normalization to maintain stable v3.7.1 rotation parity.");
 
                     // Spread 처리 (기존대로 묻기)
                     if (needsBaking && !wasNormalized) {

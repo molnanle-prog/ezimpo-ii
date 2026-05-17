@@ -1995,6 +1995,17 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
   const renderHistoryGuide = () => {
     const historyData = [
       {
+        version: 'v3.7.2',
+        date: '2026-05-17',
+        title: '전체 시스템 버전 표기 통합 및 3.7.2 릴리즈',
+        highlights: [
+          { title: '시스템 버전 일괄 업데이트', content: 'UI, 메인 프로세스, 라이선스 매니저, 그리고 코어 모듈을 포함한 전체 에코시스템 버전을 3.7.2로 상향하여 연동 안정성을 극대화했습니다.' },
+          { title: 'PDF 엔진 회전 정합성 보장', content: '300DPI 래스터화 및 고해상도 PDF 내보내기 시 미리보기 방향과 최종 출력물 간의 1:1 회전 일치를 견고하게 다듬었습니다.' },
+          { title: '라이선스 팩토리 무결성 개선', content: '보안 기기 이전 및 기기 이전 비콘 전송 시의 신규/구형 기기 식별 데이터 무결성을 보강했습니다.' }
+        ],
+        isLatest: true
+      },
+      {
         version: 'v3.7.1',
         date: '2026-05-15',
         title: '대용량 PDF 로직 안정화 및 UI 임계값 최적화',
@@ -2004,7 +2015,7 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
           { title: 'JSON 데이터 처리 오류 해결', content: '대용량 파일 분석 보고서 생성 시 발생하던 파싱 에러를 수정하여 프리플라이트 보고서의 무결성을 확보했습니다.' },
           { title: '시스템 청소 및 최적화', content: '프로그램 내부에 누적된 임시 파일 및 테스트 데이터를 정리하여 실행 환경을 쾌적하게 개선했습니다.' }
         ],
-        isLatest: true
+        isLatest: false
       },
       {
         version: 'v3.7.0',
@@ -2200,7 +2211,7 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
           <h3 className="text-2xl font-black text-zinc-900 flex items-center">
             <RefreshCw className="mr-3 text-blue-500" size={28} /> 전체 업데이트 내역
           </h3>
-          <span className="text-[10px] bg-zinc-100 text-zinc-500 px-3 py-1 rounded-full font-bold">Total History (v1.0.0 ~ v3.7.1)</span>
+          <span className="text-[10px] bg-zinc-100 text-zinc-500 px-3 py-1 rounded-full font-bold">Total History (v1.0.0 ~ v3.7.2)</span>
         </div>
 
         <div className="space-y-3">

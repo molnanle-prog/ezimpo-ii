@@ -50,7 +50,7 @@ const getAppVersion = () => {
         }
     } catch (e) { }
 
-    return "3.7.1"; // Updated to current version
+    return "3.7.2"; // Updated to current version
 };
 
 let machineIdCache = null; 
@@ -330,7 +330,7 @@ const verifyLicense = async () => {
             decryptedData.hwid = currentHwid; // 신규 ID로 교체
             const encryptedString = encrypt(decryptedData);
             // [STABILITY] 안전한 쓰기 방식 도입 (파일 손상 방지)
-            const fileContainer = { version: "3.7.1", created: new Date().toISOString(), data: encryptedString };
+            const fileContainer = { version: "3.7.2", created: new Date().toISOString(), data: encryptedString };
             const tmpPath = filePath + ".tmp";
             fs.writeFileSync(tmpPath, JSON.stringify(fileContainer, null, 2));
             fs.renameSync(tmpPath, filePath);

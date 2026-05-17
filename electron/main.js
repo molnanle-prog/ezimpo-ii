@@ -560,52 +560,81 @@ const getIntersection = (r1, r2) => {
     return { x: x1, y: y1, width: x2 - x1, height: y2 - y1 };
 };
 
-const mergePdfFiles = async (inputs, output) => {
+const mergePdfFiles = async (inputs, output, options = {}) => {
     const qpdfPath = resolveBinaryPath('qpdf.exe');
-    if (qpdfPath) {
-        const BATCH_SIZE = 50;
-        const cwd = path.dirname(qpdfPath);
-        const runQpdf = (files, out) => new Promise((resolve, reject) => {
-            const args = ['--empty', '--pages', ...files, '--', out];
-            execFile(qpdfPath, args, { cwd, maxBuffer: 100 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
-                // [FIX] 종료 코드 1은 경고이므로 성공으로 간주합니다.
-                const isRealError = err && err.code !== 1;
-                if (isRealError) {
-                    const rawError = stderr || stdout || err.message;
-                    if (rawError.includes('Permission denied')) {
-                        reject(new Error(`[파일 열림 오류]\n저장하려는 파일이 다른 프로그램(PDF 뷰어 등)에서 열려 있습니다.\n파일을 닫고 다시 시도해주세요.\n\n경로: ${out}`));
-                    } else {
-                        reject(new Error(rawError));
-                    }
+    if (!qpdfPath) throw new Error("QPDF 엔진을 찾을 수 없습니다.");
+    
+    const BATCH_SIZE = 50;
+    const cwd = path.dirname(qpdfPath);
+    
+    const runQpdf = (files, out, isFinal = false) => new Promise((resolve, reject) => {
+        // [Unicode Support] Non-ASCII 경로 대응을 위해 ASCII 전용 임시 경로를 먼저 사용합니다.
+        const isOutputSafe = /^[\x00-\x7F]*$/.test(out);
+        let effectiveOut = out;
+        let isTempOut = false;
+        
+        if (!isOutputSafe) {
+            const tempOut = path.join(TEMP_DIR, `m_safe_${Date.now()}_${Math.random().toString(36).substring(7)}.pdf`);
+            effectiveOut = tempOut;
+            isTempOut = true;
+        }
+
+        // [Safe-RIP / Vector-X] 최종 병합 단계에서 구형 장비 호환성 옵션 적용
+        const safeRipArgs = (isFinal && options.safeRip) ? [
+            '--flatten-annotations=all',
+            '--object-streams=disable',
+            '--force-version=1.4'
+        ] : [];
+
+        const args = ['--empty', '--pages', ...files, '--', ...safeRipArgs, effectiveOut];
+        execFile(qpdfPath, args, { cwd, maxBuffer: 100 * 1024 * 1024, windowsHide: true }, async (err, stdout, stderr) => {
+            // [FIX] 종료 코드 1은 경고이므로 성공으로 간주합니다.
+            const isRealError = err && err.code !== 1;
+            if (isRealError) {
+                const rawError = stderr || stdout || err.message;
+                if (isTempOut && fs.existsSync(effectiveOut)) { try { fs.unlinkSync(effectiveOut); } catch(e){} }
+                
+                if (rawError.includes('Permission denied')) {
+                    reject(new Error(`[파일 열림 오류]\n저장하려는 파일이 다른 프로그램(PDF 뷰어 등)에서 열려 있습니다.\n파일을 닫고 다시 시도해주세요.\n\n경로: ${out}`));
+                } else {
+                    reject(new Error(rawError));
                 }
-                else resolve();
-            });
+            } else {
+                if (isTempOut) {
+                    try {
+                        // 임시 파일에서 최종 경로로 복사 (이후 원본 삭제)
+                        await fs.promises.copyFile(effectiveOut, out);
+                        await fs.promises.unlink(effectiveOut);
+                        resolve();
+                    } catch (copyErr) {
+                        if (fs.existsSync(effectiveOut)) { try { fs.unlinkSync(effectiveOut); } catch(e){} }
+                        if (copyErr.code === 'EPERM' || copyErr.code === 'EBUSY') {
+                            reject(new Error(`[파일 열림 오류]\n저장하려는 파일이 다른 프로그램에서 열려 있습니다.`));
+                        } else {
+                            reject(new Error(`파일 저장 실패: ${copyErr.message}`));
+                        }
+                    }
+                } else {
+                    resolve();
+                }
+            }
         });
-        if (inputs.length <= BATCH_SIZE) {
-            await runQpdf(inputs, output);
-        } else {
+    });
+
+    if (inputs.length <= BATCH_SIZE) {
+        await runQpdf(inputs, output, true);
+    } else {
             const intermediates = [];
             let batchIdx = 0;
             const files = [...inputs];
             while (files.length > 0) {
                 const batch = files.splice(0, BATCH_SIZE);
                 const tmpName = path.join(TEMP_DIR, `merge_batch_${Date.now()}_${batchIdx++}.pdf`);
-                await runQpdf(batch, tmpName);
+                await runQpdf(batch, tmpName, false);
                 intermediates.push(tmpName);
             }
-            await mergePdfFiles(intermediates, output);
+            await mergePdfFiles(intermediates, output, options);
             intermediates.forEach(f => { try { fs.unlinkSync(f); } catch (e) { } });
-        }
-    } else {
-        const finalDoc = await PDFDocument.create();
-        for (const chunk of inputs) {
-            const chunkBytes = await fs.promises.readFile(chunk);
-            const chunkDoc = await PDFDocument.load(chunkBytes);
-            const copiedPages = await finalDoc.copyPages(chunkDoc, chunkDoc.getPageIndices());
-            copiedPages.forEach(p => finalDoc.addPage(p));
-        }
-        const savedBytes = await finalDoc.save();
-        await fs.promises.writeFile(output, savedBytes);
     }
 };
 
@@ -1272,14 +1301,8 @@ ipcMain.handle('flatten-pdf', async (event, filePath, targetPath) => {
         webContents.send('flatten-progress', { current: pageCount, total: pageCount, stage: 'merging' });
         const finalOutputPath = targetPath || path.join(TEMP_DIR, `flattened_${Date.now()}.pdf`);
         
-        await new Promise((resolve, reject) => {
-            // qpdf --empty --pages p1.pdf p2.pdf ... -- out.pdf
-            const args = ['--empty', '--pages', ...pageFiles, '--', finalOutputPath];
-            execFile(qpdfPath, args, { maxBuffer: 100 * 1024 * 1024 }, (err) => {
-                if (err && err.code !== 1) return reject(err);
-                resolve();
-            });
-        });
+        // [REFINED] Improved merge logic with Unicode & Batching support
+        await mergePdfFiles(pageFiles, finalOutputPath);
 
         // 4. 임시 페이지 파일 삭제
         pageFiles.forEach(f => { try { fs.unlinkSync(f); } catch(e){} });
@@ -1678,14 +1701,17 @@ ipcMain.handle('check-pdf', async (event, filePath) => {
 ipcMain.handle('fix-pdf', async (event, filePath) => {
     const qpdfPath = resolveBinaryPath('qpdf.exe');
     if (!qpdfPath) return { success: true, path: filePath };
+    
     const safePath = await ensureSafePath(filePath);
     const outPath = path.join(TEMP_DIR, `fixed_${Date.now()}_tmp.pdf`);
+    
     return new Promise(resolve => {
-        // [FIX] --repair-file 을 사용하여 손상된 구조를 최대한 복구합니다.
-        execFile(qpdfPath, [safePath, '--replace-input', '--repair-file'], { maxBuffer: 100 * 1024 * 1024, windowsHide: true }, (error) => {
-             // --replace-input을 사용했으므로 safePath가 수정됨 (종료 코드 1도 수정 성공으로 간주)
-             if (fs.existsSync(safePath)) {
-                 fs.renameSync(safePath, outPath);
+        // [FIXED] --replace-input 대신 명시적 출력 경로를 지정하여 원본 파일을 보호합니다.
+        execFile(qpdfPath, ['--repair-file', safePath, outPath], { maxBuffer: 100 * 1024 * 1024, windowsHide: true }, (error) => {
+             // [FIX] 임시 안전 경로 삭제 (원본이 아닌 경우에만)
+             if (safePath !== filePath) { try { fs.unlinkSync(safePath); } catch (e) { } }
+
+             if (fs.existsSync(outPath)) {
                  resolve({ success: true, path: outPath });
              } else {
                  resolve({ success: false, error: "Repair failed" });
@@ -1837,25 +1863,8 @@ ipcMain.handle('merge-pdf-chunks', async (event, chunkPaths, defaultFileName) =>
     
     while (true) { 
         try { 
-            // [STALL-PROTECTION] 병합 과정에도 5분 타임아웃 적용
-            await new Promise((resolve, reject) => {
-                const qpdfPath = resolveBinaryPath('qpdf.exe');
-                if (!qpdfPath) return reject(new Error("QPDF 엔진을 찾을 수 없습니다."));
-                
-                const args = ['--empty', '--pages', ...chunkPaths, '--', targetPath];
-                execFile(qpdfPath, args, { cwd: path.dirname(qpdfPath), timeout: 300000, maxBuffer: 100 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
-                    const isRealError = err && err.code !== 1;
-                    if (isRealError) {
-                        if (err.code === 'ETIMEDOUT') return reject(new Error("파일 병합 시간 초과: 5분 동안 응답이 없습니다."));
-                        const rawError = stderr || stdout || err.message;
-                        if (rawError.includes('Permission denied')) {
-                            reject(new Error(`[파일 열림 오류]\n저장하려는 파일이 다른 프로그램에서 열려 있습니다.`));
-                        } else {
-                            reject(new Error(rawError));
-                        }
-                    } else resolve();
-                });
-            });
+            // [REFINED] Improved merge logic with Unicode, Batching & Safe-RIP support
+            await mergePdfFiles(chunkPaths, targetPath, { safeRip: true });
             
             shell.showItemInFolder(targetPath); 
             return { success: true, filePath: targetPath, renamed: attempt > 0 }; 
