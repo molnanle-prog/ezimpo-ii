@@ -365,12 +365,11 @@ const wheelTimeoutRef = useRef<number | null>(null);
                             }
 
                             s += `</g>`;
-                            // [FIX] 외각선이 클립 패스에 의해 잘리지 않도록 <g> 태그 밖으로 이동
+                            // [FIX] 외각선이 안티앨리어싱으로 인해 이미지와 분리되어 보이는 현상 해결을 위해 테두리 중앙 정렬 사용
                             if (twoPageBorderEnabled) {
                                 const bColor = cmykToColor(twoPageBorderColor);
                                 const bThick = twoPageBorderThickness || 0.1;
-                                // [FIX] 외각선이 이미지와 겹치지 않도록 밖으로(Outward) 두께 형성
-                                s += `<rect x="${box.x - bThick / 2}" y="${box.y - bThick / 2}" width="${box.width + bThick}" height="${box.height + bThick}" fill="none" stroke="${bColor}" stroke-width="${bThick}" pointer-events="none" />`;
+                                s += `<rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" fill="none" stroke="${bColor}" stroke-width="${bThick}" pointer-events="none" />`;
                             }
                         });
                     } else {

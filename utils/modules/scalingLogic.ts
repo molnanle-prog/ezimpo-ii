@@ -33,13 +33,20 @@ export const calculateContentScale = (params: ScalingParams): number => {
  * 표준 슬롯 맞춤 로직 (유일하게 남겨둔 축소 지점)
  */
 const calculateStandardFit = (params: ScalingParams): number => {
-    const { settings, pageWidth, pageHeight, slotWidth, slotHeight, referenceWidth, referenceHeight } = params;
+    const { settings, pageWidth, pageHeight, slotWidth, slotHeight, referenceWidth, referenceHeight, isMixedOrientation } = params;
 
     // [FINAL-DECOUPLING-SHIELD] 
     // 사용자가 조절 중인 '현재 재단선(slotWidth)'이 아니라, 
     // 파일의 '고정된 원본 크기' 혹은 '최초 로드 시의 기준값'을 목표로 삼습니다.
-    const targetW = referenceWidth || settings.originalSize?.width || slotWidth;
-    const targetH = referenceHeight || (settings.originalSize ? settings.originalSize.height : slotHeight);
+    let targetW = referenceWidth || settings.originalSize?.width || slotWidth;
+    let targetH = referenceHeight || (settings.originalSize ? settings.originalSize.height : slotHeight);
+
+    // [FIX] 혼합 문서일 때는 첫 페이지 크기(originalSize)가 아니라 각 슬롯의 실제 크기를 타겟으로 삼아야 합니다.
+    // 그래야지 이미 회전이 완료된 문서나 원래 맞는 문서가 불필요하게 축소(autoShrink)되는 문제를 방지합니다.
+    if (isMixedOrientation) {
+        targetW = slotWidth;
+        targetH = slotHeight;
+    }
 
     const isOversized = (pageWidth > targetW + 0.1) || (pageHeight > targetH + 0.1);
     

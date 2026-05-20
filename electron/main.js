@@ -949,6 +949,21 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
                             else if (bleedClipBox) finalClip = bleedClipBox;
                             if (finalClip) item.clip = { x: finalClip.x, y: finalClip.y, width: finalClip.width, height: finalClip.height };
                             sheet.items.push(item);
+
+                            // [FIX] 2P 상하배치 외곽선 내보내기 마크 추가
+                            if (settings && settings.twoPageBorderEnabled) {
+                                const bThick = settings.twoPageBorderThickness || 0.1;
+                                const bColor = settings.twoPageBorderColor || { c: 0, m: 0, y: 0, k: 100 };
+                                sheet.marks.push({
+                                    type: "Rect",
+                                    x1: sBox.x,
+                                    y1: sBox.y,
+                                    width: sBox.width,
+                                    height: sBox.height,
+                                    thickness: bThick,
+                                    color: bColor
+                                });
+                            }
                         });
                     }
 

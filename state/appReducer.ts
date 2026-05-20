@@ -595,9 +595,9 @@ function rawReducer(state: AppState, action: Action): AppState {
     case 'REPLACE_FILE_SUCCESS': {
       const { numPages, width, height, filePath, originalFileName, isMixedOrientation, blankPageIndices } = action.payload as any;
       const fn = originalFileName || (filePath ? filePath.split(/[\\/]/).pop() || '' : '');
+      // [FIX] 파일 교체 시 스마트 설정(determineSmartSettings)으로 초기화하지 않고 현재 작업 설정(state.job)을 그대로 유지합니다.
       const uj = { ...state.job, sourcePageCount: numPages, originalSize: { width, height }, contentScaleX: width, contentScaleY: height, fileName: fn, filePath: filePath, blankPageIndices: blankPageIndices };
-      const ss = determineSmartSettings(uj, fn, state.userKeywords);
-      return { ...state, job: ss, ui: { ...state.ui, currentSheet: 1, totalPageCount: numPages, isMixedOrientation: isMixedOrientation || false } };
+      return { ...state, job: uj, ui: { ...state.ui, currentSheet: 1, totalPageCount: numPages, isMixedOrientation: isMixedOrientation || false } };
     }
     case 'LOAD_BACK_FILE_SUCCESS': {
       const { numPages, width, height, filePath, originalFileName } = action.payload;

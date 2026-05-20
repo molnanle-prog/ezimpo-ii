@@ -41,7 +41,6 @@
       "!electron/main.js",
       "!electron/licenseFactory.js",
       "!electron/pdfInspector.js",
-      "!electron/rasterizer.js",
       "package.json"
     ],
     "extraMetadata": {
