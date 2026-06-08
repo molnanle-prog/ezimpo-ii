@@ -11,7 +11,7 @@ const mmToUnits = 72 / 25.4;
  * QPDF(병합) + EzImpoEngine.exe(렌더링) 하이브리드 방식을 채택함.
  */
 async function processPdfSequence(sequence, options, onProgress) {
-    const { TEMP_DIR, qpdfPath, enginePath, authToken } = options;
+    const { TEMP_DIR, qpdfPath, enginePath, licensePath } = options;
     
     if (!qpdfPath) throw new Error("QPDF 실행 파일 경로가 유효하지 않습니다 (Received null).");
     if (!enginePath) throw new Error("EzImpo 엔진 실행 파일 경로가 유효하지 않습니다 (Received null).");
@@ -59,11 +59,16 @@ async function processPdfSequence(sequence, options, onProgress) {
     // 2. 비-ASCII 경로 대응을 위한 안전한 임시 경로 확보 (QPDF 입력용)
     const ensureSafePath = options.ensureSafePath || (p => Promise.resolve(p));
     const safeSourcePaths = []; // QPDF 병합에 직접 사용될 ASCII 경로 목록
+    const generatedSafePaths = []; // [NEW] 생성된 임시 경로 추적
 
     for (const p of uniqueSourcePaths) {
         const currentPdfPath = pathToPdfMap[p];
         const safePdfPath = await ensureSafePath(currentPdfPath, TEMP_DIR);
         
+        if (safePdfPath !== currentPdfPath) {
+            generatedSafePaths.push(safePdfPath);
+        }
+
         // 원본 경로 키를 유지하면서 실제 QPDF가 읽을 수 있는 경로로 업데이트
         pathToPdfMap[p] = safePdfPath;
         safeSourcePaths.push(safePdfPath);
@@ -106,7 +111,7 @@ async function processPdfSequence(sequence, options, onProgress) {
     const jobTicket = {
         inputPath: megaInputPath,
         outputPath: outputPath,
-        authToken: authToken,
+        licensePath: licensePath,
         contentRotation: 0,
         impositionMode: "UTILITY",
         autoRotate: false,
@@ -233,6 +238,9 @@ async function processPdfSequence(sequence, options, onProgress) {
             if (fs.existsSync(megaInputPath)) fs.unlinkSync(megaInputPath);
             if (fs.existsSync(ticketPath)) fs.unlinkSync(ticketPath);
             tempImagePdfs.forEach(f => {
+                if (fs.existsSync(f)) fs.unlinkSync(f);
+            });
+            generatedSafePaths.forEach(f => {
                 if (fs.existsSync(f)) fs.unlinkSync(f);
             });
             console.log(`[Cleanup] All temp files for ${JOB_ID} have been removed.`);

@@ -11,7 +11,7 @@ import { getSheetPageNumbers } from '../utils/modules/pageNumbering';
 
 const MAX_CONCURRENT_RENDERS = 6; // 동시에 렌더링할 최대 페이지 수
 
-const pdfjs = (pdfjsLib as any).default || pdfjsLib;
+const pdfjs = pdfjsLib;
 
 // [스마트 렌더링 설정 - 극강의 효율화]
 const getMemoryConfig = () => {
@@ -206,7 +206,7 @@ export const usePdfManager = () => {
                 canvasCtx.fillStyle = 'white';
                 canvasCtx.fillRect(0, 0, canvas.width, canvas.height);
 
-                await page.render({ canvasContext: canvasCtx, viewport: viewport }).promise;
+                await page.render({ canvasContext: canvasCtx, viewport: viewport, intent: 'print' } as any).promise;
                 const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
                 const base64Data = dataUrl.split(',')[1];
                 const buffer = Uint8Array.from(atob(base64Data), c => c.charCodeAt(0)).buffer;
@@ -272,7 +272,7 @@ export const usePdfManager = () => {
             currentCanvas = canvas;
             canvas.width = Math.floor(viewport.width);
             canvas.height = Math.floor(viewport.height);
-            const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
+            const ctx = canvas.getContext('2d', { alpha: true, desynchronized: true });
             if (!ctx) throw new Error("Canvas Context 생성 실패");
 
             ctx.fillStyle = '#ffffff';
@@ -280,7 +280,7 @@ export const usePdfManager = () => {
             ctx.imageSmoothingEnabled = true;
             ctx.imageSmoothingQuality = 'high';
             
-            await page.render({ canvasContext: ctx, viewport } as any).promise;
+            await page.render({ canvasContext: ctx, viewport, intent: 'print' } as any).promise;
             
             if (!signal?.aborted) {
                 // [MOD] 품질을 0.80에서 0.88로 상향 (가시성 개선)
@@ -320,7 +320,7 @@ export const usePdfManager = () => {
                              if (rCtx) {
                                  rCtx.fillStyle = '#ffffff';
                                  rCtx.fillRect(0, 0, rCanvas.width, rCanvas.height);
-                                 await rescuedPage.render({ canvasContext: rCtx, viewport: rVp }).promise;
+                                 await rescuedPage.render({ canvasContext: rCtx, viewport: rVp, intent: 'print' } as any).promise;
                                  const rDataUrl = rCanvas.toDataURL('image/jpeg', 0.85);
                                  setPageImageUrls(prev => ({ ...prev, [cacheKey]: { url: rDataUrl, width: originalWidthMm || 210, height: originalHeightMm || 297 } }));
                                  return;

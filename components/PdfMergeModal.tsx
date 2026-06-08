@@ -15,7 +15,7 @@ import { PdfPageGrid } from './pdf/PdfPageGrid';
 import { PdfProcessingOverlay } from './pdf/PdfProcessingOverlay';
 import { ExportConfirmModal } from './pdf/ExportConfirmModal';
 
-const pdfjs = (pdfjsLib as any).default || pdfjsLib;
+const pdfjs = pdfjsLib;
 
 export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoad, initialTab }) => {
   const { dispatch } = useSettings();
@@ -179,9 +179,11 @@ export const PdfMergeModal: React.FC<PdfMergeModalProps> = ({ onClose, onFileLoa
               const viewport = page.getViewport({ scale: 0.3 });
               const canvas = document.createElement('canvas');
               canvas.width = viewport.width; canvas.height = viewport.height;
-              const ctx = canvas.getContext('2d');
+              const ctx = canvas.getContext('2d', { alpha: true });
               if (ctx) {
-                await page.render({ canvasContext: ctx, viewport }).promise;
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                await page.render({ canvasContext: ctx, viewport, intent: 'print' } as any).promise;
                 const thumbUrl = canvas.toDataURL('image/jpeg', 0.7);
                  if (viewport.width > 0 && viewport.height > 0) setDocAspectRatio(viewport.width / viewport.height);
                 setVisualPages((prev: VisualPageItem[]) => prev.map((p: VisualPageItem) => p.id === item.id ? { ...p, thumbUrl } : p));

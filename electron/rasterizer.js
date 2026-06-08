@@ -1,40 +1,42 @@
-
 const { ipcRenderer } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { PDFDocument, rgb, degrees } = require('pdf-lib');
-const pdfjsLib = require('pdfjs-dist/build/pdf.js');
 const { pathToFileURL } = require('url');
 
-const pdfjs = pdfjsLib.default || pdfjsLib;
+let pdfjs;
 
 // PDF.js 설정 (폰트 및 워커 경로 안정화)
-try {
-    const pdfjsDistDir = path.join(__dirname, '..', 'node_modules', 'pdfjs-dist');
-    
-    // 워커 경로 설정
-    const minWorkerPath = path.join(pdfjsDistDir, 'build', 'pdf.worker.min.js');
-    const workerPath = path.join(pdfjsDistDir, 'build', 'pdf.worker.js');
-    
-    if (fs.existsSync(minWorkerPath)) {
-        pdfjs.GlobalWorkerOptions.workerSrc = pathToFileURL(minWorkerPath).href;
-    } else {
-        pdfjs.GlobalWorkerOptions.workerSrc = pathToFileURL(workerPath).href;
+async function initPdfjs() {
+    if (pdfjs) return;
+    try {
+        const pdfjsLib = await import('pdfjs-dist/build/pdf.mjs');
+        pdfjs = pdfjsLib.default || pdfjsLib;
+
+        const pdfjsDistDir = path.join(__dirname, '..', 'node_modules', 'pdfjs-dist');
+        const minWorkerPath = path.join(pdfjsDistDir, 'build', 'pdf.worker.min.mjs');
+        const workerPath = path.join(pdfjsDistDir, 'build', 'pdf.worker.mjs');
+        
+        if (fs.existsSync(minWorkerPath)) {
+            pdfjs.GlobalWorkerOptions.workerSrc = pathToFileURL(minWorkerPath).href;
+        } else {
+            pdfjs.GlobalWorkerOptions.workerSrc = pathToFileURL(workerPath).href;
+        }
+        
+        pdfjs.GlobalWorkerOptions.cMapUrl = pathToFileURL(path.join(pdfjsDistDir, 'cmaps')).href + '/';
+        pdfjs.GlobalWorkerOptions.cMapPacked = true;
+        pdfjs.GlobalWorkerOptions.standardFontDataUrl = pathToFileURL(path.join(pdfjsDistDir, 'standard_fonts')).href + '/';
+        
+        console.log("[Rasterizer] PDF.js Resources initialized successfully.");
+    } catch (e) { 
+        console.error("[Rasterizer] Resource Init Failed:", e); 
     }
-    
-    // [CRITICAL] 폰트 렌더링 리소스 경로 설정
-    pdfjs.GlobalWorkerOptions.cMapUrl = pathToFileURL(path.join(pdfjsDistDir, 'cmaps')).href + '/';
-    pdfjs.GlobalWorkerOptions.cMapPacked = true;
-    pdfjs.GlobalWorkerOptions.standardFontDataUrl = pathToFileURL(path.join(pdfjsDistDir, 'standard_fonts')).href + '/';
-    
-    console.log("[Rasterizer] PDF.js Resources initialized successfully.");
-} catch (e) { 
-    console.error("[Rasterizer] Resource Init Failed:", e); 
 }
 
 // [SINGLE IMAGE ENGINE]
 // 타일링을 절대 사용하지 않고, 캔버스 크기를 조절하여 단일 이미지로 만듭니다.
 async function renderPageAsSingleImage(page, targetDpi, useWatermark = false) {
+    await initPdfjs();
     const scale = targetDpi / 72.0;
     const MAX_DIMENSION = 8192; 
     
@@ -104,6 +106,7 @@ async function renderPageAsSingleImage(page, targetDpi, useWatermark = false) {
 
 ipcRenderer.on('start-optimization-bulk', async (event, { jobId, pdfPath, dpi, quality, tempDir, pagesToProcess }) => {
     try {
+        await initPdfjs();
         console.log(`[Rasterizer] Starting Visual Capture Optimization: ${pdfPath}`);
         
         // [RE-DEFINE] 실행 파일 위치 기준으로 경로 재설정 (app 변수 오류 해결)

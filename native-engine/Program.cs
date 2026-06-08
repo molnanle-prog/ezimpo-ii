@@ -57,11 +57,11 @@ namespace EzImpoEngine
         public string inputPath { get; set; } = "";
         public string outputPath { get; set; } = "";
 
-        // [SECURITY] Obfuscated Token Property
-        private string _authToken = "";
-        public string authToken { 
-            get => _authToken; 
-            set => _authToken = value; 
+        // [SECURITY] License Path Property
+        private string _licensePath = "";
+        public string licensePath { 
+            get => _licensePath; 
+            set => _licensePath = value; 
         }
 
         public int contentRotation { get; set; } = 0;
@@ -140,9 +140,15 @@ namespace EzImpoEngine
 
     class Program
     {
-        static void Main(string[] args)
+        static async System.Threading.Tasks.Task Main(string[] args)
         {
             if (args.Length == 0) return;
+
+            if (args[0] == "--license-manager")
+            {
+                await LicenseManager.HandleCommand(args);
+                return;
+            }
 
             string ticketPath = args[0];
             if (!File.Exists(ticketPath)) return;
@@ -154,29 +160,25 @@ namespace EzImpoEngine
                 
                 if (job != null)
                 {
-                    // [SECURITY] 엔진 단독 실행 방어막
-                    // 약속된 토큰이 아니면 즉시 폭파 (문자열 조립으로 은닉)
-                    string secureToken = "EzImpo" + "_Secure_" + "Handshake_" + "Token" + "_v3_X9Z";
-                    if (job.authToken != secureToken)
-                    {
-                        Console.WriteLine("Error: Unauthorized Access. Invalid Handshake Token.");
-                        Environment.Exit(403); 
-                    }
+                    // [SECURITY] 오프라인 라이선스 검증 (실패 시 강제 워터마크 적용)
+                    bool isLicensed = !string.IsNullOrEmpty(job.licensePath) && LicenseManager.VerifyLicenseInternal(job.licensePath);
+                    
 
                     if (job.fonts != null && job.fonts.Count > 0)
                         GlobalFontSettings.FontResolver = new EzImpoFontResolver(job.fonts);
                     
-                    ProcessJob(job);
+                    ProcessJob(job, isLicensed);
                 }
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"Error: {ex.Message}");
+                var errObj = new { status = "error", message = ex.Message };
+                Console.WriteLine(JsonSerializer.Serialize(errObj));
                 Environment.Exit(1);
             }
         }
 
-        static void ProcessJob(JobTicket job)
+        static void ProcessJob(JobTicket job, bool isLicensed)
         {
             if (!File.Exists(job.inputPath)) throw new FileNotFoundException($"Input PDF not found: {job.inputPath}");
             
@@ -184,15 +186,16 @@ namespace EzImpoEngine
             // flatten-pdf를 거쳤다면 Rotate는 0일 것입니다.
             using (PdfDocument srcDocInfo = PdfReader.Open(job.inputPath, PdfDocumentOpenMode.Import))
             {
-                // 그리기를 위한 폼 객체
-                var srcForm = XPdfForm.FromFile(job.inputPath);
-                
+                // 그리기를 위한 폼 객체 (Dispose 처리를 통해 메모리 릭 방지)
+                using (var srcForm = XPdfForm.FromFile(job.inputPath))
                 using (PdfDocument destDoc = new PdfDocument())
                 {
                     int totalSrcPages = srcForm.PageCount;
+                    int sheetCounter = 0;
 
                     foreach (var sheetData in job.sheets)
                     {
+                        sheetCounter++;
                         PdfPage page = destDoc.AddPage();
                         page.Width = XUnit.FromMillimeter(sheetData.paperWidth);
                         page.Height = XUnit.FromMillimeter(sheetData.paperHeight);
@@ -319,39 +322,62 @@ namespace EzImpoEngine
                                     gfx.DrawRectangle(markPen, XUnit.FromMillimeter(mark.x1).Point, XUnit.FromMillimeter(mark.y1).Point, XUnit.FromMillimeter(mark.width ?? (mark.x2-mark.x1)).Point, XUnit.FromMillimeter(mark.height ?? (mark.y2-mark.y1)).Point);
                             }
 
-                            foreach (var text in sheetData.texts)
+                            if (sheetData.texts != null)
                             {
-                                try
+                                foreach (var text in sheetData.texts)
                                 {
-                                    var options = new XPdfFontOptions(PdfFontEncoding.Unicode);
-                                    var style = text.isBold ? XFontStyleEx.Bold : XFontStyleEx.Regular;
-                                    XFont font = null;
-                                    try { font = new XFont(text.fontFamily, text.fontSize, style, options); } 
-                                    catch { font = new XFont("Arial", text.fontSize, style, options); }
-                                    
-                                    XBrush brush = new XSolidBrush(XColor.FromCmyk(text.color.c / 100.0, text.color.m / 100.0, text.color.y / 100.0, text.color.k / 100.0));
-                                    if (text.opacity < 1.0 && text.content == "TRIAL VERSION") brush = new XSolidBrush(XColor.FromArgb(40, 255, 0, 0));
+                                    try
+                                    {
+                                        var options = new XPdfFontOptions(PdfFontEncoding.Unicode);
+                                        var style = text.isBold ? XFontStyleEx.Bold : XFontStyleEx.Regular;
+                                        XFont font = null;
+                                        try { font = new XFont(text.fontFamily, text.fontSize, style, options); } 
+                                        catch { font = new XFont("Arial", text.fontSize, style, options); }
+                                        
+                                        XBrush brush = new XSolidBrush(XColor.FromCmyk(text.color.c / 100.0, text.color.m / 100.0, text.color.y / 100.0, text.color.k / 100.0));
+                                        if (text.opacity < 1.0 && text.content == "TRIAL VERSION") brush = new XSolidBrush(XColor.FromArgb(40, 255, 0, 0));
 
-                                    double x = XUnit.FromMillimeter(text.x).Point;
-                                    double y = XUnit.FromMillimeter(text.y).Point;
-                                    var state = gfx.Save();
-                                    if (text.rotation != 0) gfx.RotateAtTransform(text.rotation, new XPoint(x, y));
+                                        double x = XUnit.FromMillimeter(text.x).Point;
+                                        double y = XUnit.FromMillimeter(text.y).Point;
+                                        var state = gfx.Save();
+                                        if (text.rotation != 0) gfx.RotateAtTransform(text.rotation, new XPoint(x, y));
 
-                                    XStringFormat format = new XStringFormat();
-                                    if (text.align == "C") format.Alignment = XStringAlignment.Center;
-                                    else if (text.align == "R") format.Alignment = XStringAlignment.Far;
-                                    else format.Alignment = XStringAlignment.Near;
-                                    format.LineAlignment = XLineAlignment.Center;
+                                        XStringFormat format = new XStringFormat();
+                                        if (text.align == "C") format.Alignment = XStringAlignment.Center;
+                                        else if (text.align == "R") format.Alignment = XStringAlignment.Far;
+                                        else format.Alignment = XStringAlignment.Near;
+                                        format.LineAlignment = XLineAlignment.Center;
 
-                                    gfx.DrawString(text.content, font, brush, x, y, format);
-                                    gfx.Restore(state);
+                                        gfx.DrawString(text.content, font, brush, x, y, format);
+                                        gfx.Restore(state);
+                                    }
+                                    catch { }
                                 }
-                                catch { }
                             }
+
+                            // [SECURITY] 강제 워터마크 적용 (엔진단에서 우회 불가)
+                            if (!isLicensed)
+                            {
+                                XFont trialFont = new XFont("Arial", 40, XFontStyleEx.Bold);
+                                XBrush trialBrush = new XSolidBrush(XColor.FromArgb(50, 255, 0, 0)); // Red with 20% opacity
+                                
+                                var tState = gfx.Save();
+                                gfx.TranslateTransform(page.Width / 2, page.Height / 2);
+                                gfx.RotateTransform(45);
+                                gfx.DrawString("TRIAL VERSION", trialFont, trialBrush, new XPoint(0, 0), XStringFormats.Center);
+                                gfx.Restore(tState);
+                            }
+                        } // using (XGraphics gfx)
+
+                        // [OPTIMIZATION] 주기적 가비지 컬렉션 (대용량 메모리 릭 방지)
+                        if (sheetCounter % 50 == 0)
+                        {
+                            GC.Collect();
+                            GC.WaitForPendingFinalizers();
                         }
                     }
                     destDoc.Save(job.outputPath);
-                }
+                } // using srcForm, destDoc
             }
         }
     }

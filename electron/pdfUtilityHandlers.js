@@ -11,12 +11,12 @@ const { processPdfSequence } = require('./pdfUtility/engine');
  * @param {Function} resolveBinaryPath 
  * @param {string} SECURE_TOKEN 
  */
-function registerPdfUtilityHandlers(mainWindow, TEMP_DIR, resolveBinaryPath, SECURE_TOKEN, ensureSafePath) {
+function registerPdfUtilityHandlers(mainWindow, TEMP_DIR, resolveBinaryPath, licensePath, ensureSafePath) {
     // 기존 핸들러 제거 후 재등록
     ipcMain.removeHandler('open-folder');
     ipcMain.handle('open-folder', async (event, { folderPath }) => {
         try {
-            if (!fs.existsSync(folderPath)) fs.mkdirSync(folderPath, { recursive: true });
+            try { await fs.promises.mkdir(folderPath, { recursive: true }); } catch (e) {}
             await shell.openPath(folderPath);
             return { success: true };
         } catch (e) { return { success: false, error: e.message }; }
@@ -26,7 +26,7 @@ function registerPdfUtilityHandlers(mainWindow, TEMP_DIR, resolveBinaryPath, SEC
     ipcMain.handle('save-pdf-and-open', async (event, { pdfData, fileName }) => {
         try {
             const desktopPath = path.join(os.homedir(), 'Desktop', 'EzImpo_Output');
-            if (!fs.existsSync(desktopPath)) fs.mkdirSync(desktopPath, { recursive: true });
+            try { await fs.promises.mkdir(desktopPath, { recursive: true }); } catch (e) {}
             const safeName = fileName.replace(/[\\\/]/g, '_');
             const outputPath = path.join(desktopPath, `${Date.now()}_${safeName}`);
             await fs.promises.writeFile(outputPath, Buffer.from(pdfData));
@@ -58,7 +58,7 @@ function registerPdfUtilityHandlers(mainWindow, TEMP_DIR, resolveBinaryPath, SEC
                 TEMP_DIR,
                 qpdfPath,
                 enginePath,
-                authToken: SECURE_TOKEN,
+                licensePath: licensePath,
                 ensureSafePath
             };
 
@@ -80,7 +80,7 @@ function registerPdfUtilityHandlers(mainWindow, TEMP_DIR, resolveBinaryPath, SEC
             // 파일 이동 또는 복사
             if (resultOutputPath !== finalPath) {
                 await fs.promises.copyFile(resultOutputPath, finalPath);
-                try { fs.unlinkSync(resultOutputPath); } catch(e) {}
+                try { await fs.promises.unlink(resultOutputPath); } catch(e) {}
             }
             
             // [SAFETY] 메인 임포즈로 전송(shouldLoad=true)하는 경우에는 절대로 폴더를 열지 않음

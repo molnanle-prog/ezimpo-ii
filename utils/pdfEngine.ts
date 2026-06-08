@@ -1,9 +1,7 @@
 import * as pdfjsLib from 'pdfjs-dist';
 // @ts-ignore
-import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.js?url';
-
-const pdfjs = (pdfjsLib as any).default || pdfjsLib;
-
+import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+const pdfjs = pdfjsLib;
 let pdfEngineInitialized = false;
 let pdfjsPathsCache: { workerSrc: string; cMapUrl: string; cMapPacked: boolean; standardFontDataUrl: string } | null = null;
 
@@ -33,18 +31,18 @@ export async function initPdfEngine() {
     } catch (e) {
       console.error("Critical: Failed to get local PDF.js paths for Electron. Previews will fail.", e);
       paths = {
-        workerSrc: 'https://unpkg.com/pdfjs-dist@3.11.174/legacy/build/pdf.worker.min.js',
-        cMapUrl: 'https://unpkg.com/pdfjs-dist@3.11.174/cmaps/',
+        workerSrc: 'https://unpkg.com/pdfjs-dist@4.2.67/build/pdf.worker.min.mjs',
+        cMapUrl: 'https://unpkg.com/pdfjs-dist@4.2.67/cmaps/',
         cMapPacked: true,
-        standardFontDataUrl: 'https://unpkg.com/pdfjs-dist@3.11.174/standard_fonts/'
+        standardFontDataUrl: 'https://unpkg.com/pdfjs-dist@4.2.67/standard_fonts/'
       };
     }
   } else {
     paths = {
       workerSrc: pdfWorker,
-      cMapUrl: 'https://unpkg.com/pdfjs-dist@3.11.174/cmaps/',
+      cMapUrl: 'https://unpkg.com/pdfjs-dist@4.2.67/cmaps/',
       cMapPacked: true,
-      standardFontDataUrl: 'https://unpkg.com/pdfjs-dist@3.11.174/standard_fonts/'
+      standardFontDataUrl: 'https://unpkg.com/pdfjs-dist@4.2.67/standard_fonts/'
     };
   }
 

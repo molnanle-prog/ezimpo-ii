@@ -222,14 +222,7 @@ export function ToolboxSidebar(props: ToolboxSidebarProps) {
             <span className="tracking-tight text-[14px]">파일 추가하기</span>
           </button>
 
-          <button
-            onClick={() => props.handleApplyToPreview()}
-            style={{ height: '50px', minHeight: '50px' }}
-            className="w-full flex items-center justify-center space-x-3 bg-zinc-800 hover:bg-zinc-700 text-zinc-400 font-black text-[14px] rounded-2xl border border-white/5 transition-all active:scale-[0.98] shrink-0"
-          >
-            <RefreshCw size={16} />
-            <span className="tracking-tight text-[14px]">수정사항 미리보기 적용</span>
-          </button>
+          {/* 수정사항 미리보기 적용 버튼 삭제 (자동화됨) */}
           
           <button
             onClick={() => props.handleFinalSave()}
@@ -237,7 +230,7 @@ export function ToolboxSidebar(props: ToolboxSidebarProps) {
             className="w-full flex items-center justify-center space-x-3 bg-gradient-to-r from-blue-600 to-blue-500 hover:from-blue-500 hover:to-blue-400 text-white font-black text-[14px] rounded-2xl shadow-[0_5px_15px_rgba(37,99,235,0.2)] transition-all active:scale-[0.98] group shrink-0"
           >
             <Zap size={18} className="group-hover:animate-pulse" />
-            <span className="tracking-tight text-[14px]">파일 저장 및 임포즈 전송</span>
+            <span className="tracking-tight text-[14px]">메인 작업으로 넘기기</span>
           </button>
         </div>
         

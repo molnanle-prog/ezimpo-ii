@@ -11,17 +11,7 @@ const { normalizePdf } = require('../pdfNormalizer_standalone');
 const { registerPdfUtilityHandlers } = require('./pdfUtilityHandlers');
 const { sanitizeFileName, ensureSafePath } = require('./pathUtils');
 
-/** 
- * [SECURITY] Obfuscated Handshake Token Generator
- * 문자열 검색을 통한 토큰 유출을 방지하기 위해 분할 생성합니다.
- */
-const _getHk = () => {
-    const p1 = "EzImpo_Secure";
-    const p2 = "Handshake";
-    const p3 = "Token_v3_X9Z";
-    return `${p1}_${p2}_${p3}`;
-};
-const SECURE_TOKEN = _getHk();
+// [SECURITY] Native Engine Handshake Token removed. Delegating to local license file.
 
 // Register Custom Protocol
 if (process.defaultApp) {
@@ -62,52 +52,58 @@ let rasterizerWindow;
 let isManualUpdateCheck = false;
 let lastLoadedFilePath = null; // [DEBUG] Tracking for sidebar debug tools
 
-const initDirs = () => {
-    if (!fs.existsSync(TEMP_DIR)) fs.mkdirSync(TEMP_DIR, { recursive: true });
-    if (!fs.existsSync(BIN_DIR)) fs.mkdirSync(BIN_DIR, { recursive: true });
-    syncBinaries(); // [v3.7.1] 바이너리 자가 치유 실행
-    if (!fs.existsSync(USER_FONTS_DIR)) {
-        try {
-            fs.mkdirSync(USER_FONTS_DIR, { recursive: true });
-            console.log("[Fonts] User fonts directory created at:", USER_FONTS_DIR);
-        } catch (e) { console.error("[Fonts] Failed to create user fonts dir:", e); }
+const initDirs = async () => {
+    try {
+        await fs.promises.mkdir(TEMP_DIR, { recursive: true });
+        await fs.promises.mkdir(BIN_DIR, { recursive: true });
+        await syncBinaries(); // [v3.7.1] 바이너리 자가 치유 실행
+        await fs.promises.mkdir(USER_FONTS_DIR, { recursive: true });
+        console.log("[Fonts] User fonts directory verified at:", USER_FONTS_DIR);
+    } catch (e) {
+        console.error("[InitDirs] Error:", e);
     }
 };
 
-const cleanupTempDir = () => {
+const cleanupTempDir = async () => {
     try {
-        if (fs.existsSync(TEMP_DIR)) {
-            const entries = fs.readdirSync(TEMP_DIR);
-            for (const entry of entries) {
-                try {
-                    const entryPath = path.join(TEMP_DIR, entry);
-                    if (fs.statSync(entryPath).isFile()) {
-                        fs.unlinkSync(entryPath);
-                    }
-                } catch (e) {
-                    // ignore locked files
+        try { await fs.promises.access(TEMP_DIR); } catch { return; }
+        const entries = await fs.promises.readdir(TEMP_DIR);
+        for (const entry of entries) {
+            try {
+                const entryPath = path.join(TEMP_DIR, entry);
+                const stat = await fs.promises.stat(entryPath);
+                if (stat.isFile()) {
+                    await fs.promises.unlink(entryPath);
                 }
+            } catch (e) {
+                // ignore locked files
             }
-            console.log("[Cleanup] Temp directory cleared.");
         }
+        console.log("[Cleanup] Temp directory cleared.");
     } catch (e) {
         console.warn("[Cleanup] Failed to clean temp dir:", e);
     }
 };
 
-const syncBinaries = () => {
+const syncBinaries = async () => {
     const required = ['EzImpoEngine.exe', 'qpdf.exe', 'fix-qdf.exe', 'qpdf30.dll', 'zlib-flate.exe'];
     for (const f of required) {
         try {
             const resPath = path.join(process.resourcesPath, 'bin', f);
             const userPath = path.join(BIN_DIR, f);
             
-            if (fs.existsSync(resPath)) {
-                // [HEALING] 만약 userData에 없거나 크기가 다르면 리소스에서 복사 (백신 오탐지 대응)
-                if (!fs.existsSync(userPath) || fs.statSync(resPath).size !== fs.statSync(userPath).size) {
-                    fs.copyFileSync(resPath, userPath);
-                    console.log(`[BinarySync] ${f} deployed to userData.`);
-                }
+            let resStat = null;
+            try { resStat = await fs.promises.stat(resPath); } catch (e) { continue; }
+            
+            let needsCopy = true;
+            try {
+                const userStat = await fs.promises.stat(userPath);
+                if (resStat.size === userStat.size) needsCopy = false;
+            } catch (e) { }
+
+            if (needsCopy) {
+                await fs.promises.copyFile(resPath, userPath);
+                console.log(`[BinarySync] ${f} deployed to userData.`);
             }
         } catch (e) {
             console.error(`[BinarySync] Failed to sync ${f}:`, e);
@@ -175,7 +171,7 @@ function createWindows() {
     });
 
     // [NEW] PDF 유틸리티 핸들러 등록 (v2.0 Native 연동)
-    registerPdfUtilityHandlers(mainWindow, TEMP_DIR, resolveBinaryPath, SECURE_TOKEN, ensureSafePath);
+    registerPdfUtilityHandlers(mainWindow, TEMP_DIR, resolveBinaryPath, licenseFactory.getLicensePath(), ensureSafePath);
 
     if (windowState.isMaximized) mainWindow.maximize();
 
@@ -411,7 +407,7 @@ if (!gotTheLock) {
         app.quit();
     }
 
-    app.whenReady().then(() => {
+    app.whenReady().then(async () => {
 
         // [SECURITY] Register custom protocol to safely load local resources with webSecurity enabled
         protocol.handle('ezimpo-file', (request) => {
@@ -430,8 +426,8 @@ if (!gotTheLock) {
             }
         });
 
-        initDirs();
-        cleanupTempDir(); // Clean up on startup
+        await initDirs();
+        await cleanupTempDir(); // Clean up on startup
         createWindows();
 
         // [FIX] 개발 환경에서 자가 서명 인증서로 인한 TLS 핸드셰이크 오류(unknown certificate) 해결
@@ -625,16 +621,19 @@ const mergePdfFiles = async (inputs, output, options = {}) => {
         await runQpdf(inputs, output, true);
     } else {
             const intermediates = [];
-            let batchIdx = 0;
-            const files = [...inputs];
-            while (files.length > 0) {
-                const batch = files.splice(0, BATCH_SIZE);
-                const tmpName = path.join(TEMP_DIR, `merge_batch_${Date.now()}_${batchIdx++}.pdf`);
-                await runQpdf(batch, tmpName, false);
-                intermediates.push(tmpName);
+            try {
+                let batchIdx = 0;
+                const files = [...inputs];
+                while (files.length > 0) {
+                    const batch = files.splice(0, BATCH_SIZE);
+                    const tmpName = path.join(TEMP_DIR, `merge_batch_${Date.now()}_${batchIdx++}.pdf`);
+                    await runQpdf(batch, tmpName, false);
+                    intermediates.push(tmpName);
+                }
+                await mergePdfFiles(intermediates, output, options);
+            } finally {
+                intermediates.forEach(f => { try { fs.unlinkSync(f); } catch (e) { } });
             }
-            await mergePdfFiles(intermediates, output, options);
-            intermediates.forEach(f => { try { fs.unlinkSync(f); } catch (e) { } });
     }
 };
 
@@ -801,7 +800,7 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
             const jobTicket = {
                 inputPath: finalInputPath,
                 outputPath: outputPath,
-                authToken: SECURE_TOKEN, // [SECURITY] 방어 토큰 (은닉됨)
+                licensePath: licenseFactory.getLicensePath(), // [SECURITY] 로컬 라이선스 파일 경로를 넘겨 네이티브 검증 수행
                 contentRotation: settings ? (settings.contentRotation || 0) : 0, 
                 rotatePage1: settings ? (settings.rotatePage1 === true) : false, 
                 autoRotate: false, // [THE PERFECT LIE] 엔진 자체 자동 회전 기능을 완전히 끕니다. (JS에서 처리)
@@ -1126,6 +1125,7 @@ ipcMain.handle('process-imposition-chunk', async (event, { chunkIndex, layouts, 
             await new Promise((resolve, reject) => {
                 execFile(targetExe, [ticketPath], { cwd: engineDir, timeout: timeoutMs, maxBuffer: 50 * 1024 * 1024 }, (error, stdout, stderr) => {
                     if (finalInputPath !== originalFilePath) { try { fs.unlinkSync(finalInputPath); } catch (e) { } }
+                    try { fs.unlinkSync(ticketPath); } catch (e) { }
                     
                     if (error) {
                         let errMsg = stderr || stdout || error.message;
@@ -1831,7 +1831,7 @@ ipcMain.handle('get-pdfjs-paths', async () => {
         const pdfjsPath = path.join(__dirname, '../node_modules/pdfjs-dist');
         return {
             success: true,
-            workerSrc: pathToFileURL(path.join(pdfjsPath, 'build/pdf.worker.min.js')).href,
+            workerSrc: pathToFileURL(path.join(pdfjsPath, 'build/pdf.worker.min.mjs')).href,
             cMapUrl: pathToFileURL(path.join(pdfjsPath, 'cmaps/')).href,
             standardFontDataUrl: pathToFileURL(path.join(pdfjsPath, 'standard_fonts/')).href
         };

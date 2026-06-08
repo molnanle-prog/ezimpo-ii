@@ -27,10 +27,7 @@ const RUNTIME_LIBS = [
 ];
 
 const NATIVE_FILES = [
-  { id: 'qpdfExe', name: 'qpdf.exe', desc: 'Main Engine' },
-  { id: 'fixQpdfExe', name: 'fix-qdf.exe', desc: 'Fix Utility' },
-  { id: 'qpdfDll', name: 'qpdf30.dll', desc: 'Core Library' },
-  { id: 'zlibFlate', name: 'zlib-flate.exe', desc: 'Compression' }
+  { id: 'pdfcpuExe', name: 'pdfcpu.exe', desc: 'PDF Engine' }
 ];
 
 const EZ_FILES = [
@@ -185,10 +182,7 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
 
   const identifyNative = (fileName: string): string | null => {
     const low = fileName.toLowerCase();
-    if (low === 'qpdf.exe' || low === 'qpdf') return 'qpdfExe';
-    if (low === 'fix-qdf.exe' || low === 'fix-qdf') return 'fixQpdfExe';
-    if (low.includes('qpdf') && low.endsWith('.dll')) return 'qpdfDll';
-    if (low === 'zlib-flate.exe' || low === 'zlib-flate') return 'zlibFlate';
+    if (low === 'pdfcpu.exe' || low === 'pdfcpu') return 'pdfcpuExe';
     return null;
   };
 
@@ -346,7 +340,6 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
       for (const nf of NATIVE_FILES) {
         const match = files.find(f => {
           const n = f.name.toLowerCase();
-          if (nf.id === 'qpdfDll') return n.includes('qpdf') && n.endsWith('.dll');
           return n === nf.name.toLowerCase();
         });
 
@@ -440,7 +433,6 @@ export const UserManual: React.FC<UserManualProps> = ({ onClose, initialTab = 'b
       for (const nf of allNativeFiles) {
         try {
           let tryNames = [nf.name];
-          if (nf.id === 'qpdfDll') tryNames = ['qpdf30.dll', 'qpdf29.dll'];
           for (const name of tryNames) {
             const res = await electronAPI.loadDevAsset({ type: 'bin', fileName: name });
             if (res.success && res.buffer) {

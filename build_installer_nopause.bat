@@ -41,23 +41,6 @@ call build_engine_nopause.bat
 if %errorlevel% neq 0 goto ERR_ENGINE
 
 :: ----------------------------------------------------------
-:: 2.5 Build LicenseGuard (PyArmor)
-:: ----------------------------------------------------------
-echo.
-echo [Step 2.5] Building LicenseGuard (PyArmor)...
-echo --------------------------------------------------------
-if not exist "LicenseGuard.py" (
-    echo [WARNING] LicenseGuard.py not found. Skipping.
-) else (
-    call "C:\Users\CEO\AppData\Local\Packages\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\LocalCache\local-packages\Python313\Scripts\pyinstaller.exe" --onedir --noupx --noconsole --name="LicenseGuard" LicenseGuard.py
-    if !errorlevel! neq 0 (
-        echo [ERROR] PyInstaller build failed. Try 'pip install pyinstaller'
-        goto ERR_PYARMOR
-    )
-    echo LicenseGuard built successfully with PyInstaller.
-)
-
-:: ----------------------------------------------------------
 :: 3. Build UI (Vite) via NPM
 :: ----------------------------------------------------------
 echo.
@@ -168,13 +151,5 @@ exit /b 1
 color 0C
 echo.
 echo [ERROR] Packaging failed.
-
-exit /b 1
-
-:ERR_PYARMOR
-color 0C
-echo.
-echo [ERROR] LicenseGuard PyArmor build failed.
-echo Please ensure Python and PyArmor are installed (pip install pyarmor).
 
 exit /b 1

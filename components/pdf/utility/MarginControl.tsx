@@ -104,12 +104,10 @@ export const MarginControl: React.FC<MarginControlProps> = ({
 
           <button 
             onClick={() => setIsMarginSync(!isMarginSync)}
-            className={`min-w-[64px] py-1.5 rounded-lg border-2 text-[11px] font-black transition-all ${isMarginSync ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400 shadow-[0_0_15px_rgba(16,185,129,0.2)]' : 'bg-zinc-950 border-zinc-800 text-zinc-600 hover:border-zinc-700'}`}
+            className={`min-w-[40px] w-[40px] h-[32px] flex items-center justify-center rounded-lg border-2 text-[11px] font-black transition-all ${isMarginSync ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400 shadow-[0_0_15px_rgba(16,185,129,0.2)]' : 'bg-zinc-950 border-zinc-800 text-zinc-600 hover:border-zinc-700'}`}
+            title="상하좌우 여백 동기화"
           >
-            <div className="flex flex-col leading-tight items-center justify-center">
-              <span className="whitespace-nowrap">전체</span>
-              <span className="whitespace-nowrap">설정</span>
-            </div>
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
           </button>
 
           <div className="w-[78px] h-[32px] bg-zinc-950/80 border border-zinc-700/50 rounded-lg flex items-center px-2 focus-within:border-emerald-500/50 transition-all shadow-inner">

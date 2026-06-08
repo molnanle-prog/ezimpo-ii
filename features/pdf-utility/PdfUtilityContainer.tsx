@@ -18,7 +18,7 @@ import { ToolboxFileManagementModal } from './components/ToolboxFileManagementMo
 import { ToolboxAlertModal } from './components/ToolboxAlertModal'; // [NEW]
 
 export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfToolboxProps) {
-  const pdfjsLib = (window as any).pdfjsLib;
+  const pdfjs = pdfjsLib;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [engineReady, setEngineReady] = useState(false);
   
@@ -344,6 +344,24 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
     setHasUnsavedChanges(true);
     setLastSavedPath(null);
   }, [files, visualPages, targetWidth, targetHeight, margins, isFixedSize, isMirrorMargin, centerBleed]);
+
+  // [NEW] 실시간 자동 미리보기 (Auto-Preview) - 사용자가 설정을 멈추면 자동으로 적용
+  useEffect(() => {
+    if (isFirstMount.current) return;
+    if (isInternalChange.current) return;
+    
+    // 만약 사용자가 수치를 직접 변경했다면(dirty), 600ms 동안 대기하다가 렌더링
+    if (isSizeModified || isMarginModified || isMergeModified || splitMode !== 'none') {
+      const timer = setTimeout(() => {
+        // 백그라운드에서 실시간 미리보기 엔진 가동
+        if (!processor.isProcessing) {
+          handleApplyToPreview();
+        }
+      }, 600);
+      return () => clearTimeout(timer);
+    }
+  }, [targetWidth, targetHeight, margins, isFixedSize, isMirrorMargin, centerBleed, splitMode, mode]);
+
 
   // [SMART SYNC] Selection -> Unified Range Text
   useEffect(() => {
@@ -709,11 +727,13 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
              const viewport = page.getViewport({ scale: 1.0 }); 
              const renderViewport = page.getViewport({ scale: 0.2 }); 
              const canvas = document.createElement('canvas');
-             const context = canvas.getContext('2d');
+             const context = canvas.getContext('2d', { alpha: true });
              if (!context) return null;
              canvas.height = renderViewport.height;
              canvas.width = renderViewport.width;
-             await page.render({ canvasContext: context, viewport: renderViewport }).promise;
+             context.fillStyle = '#ffffff';
+             context.fillRect(0, 0, canvas.width, canvas.height);
+             await page.render({ canvasContext: context, viewport: renderViewport, intent: 'print' } as any).promise;
              
              const physW = (viewport.width * 25.4) / 72;
              const physH = (viewport.height * 25.4) / 72;
@@ -777,12 +797,14 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
             const page = await pdf.getPage(resultIdx + 1);
             const viewport = page.getViewport({ scale: 0.2 }); 
             const canvas = document.createElement('canvas');
-            const context = canvas.getContext('2d');
+            const context = canvas.getContext('2d', { alpha: true });
             if (!context) return null;
 
             canvas.height = viewport.height;
             canvas.width = viewport.width;
-            await page.render({ canvasContext: context, viewport }).promise;
+            context.fillStyle = '#ffffff';
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            await page.render({ canvasContext: context, viewport, intent: 'print' } as any).promise;
             
             return {
               ...origPage,
@@ -873,6 +895,18 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
       setIsMarginModified(false);
       setIsMergeModified(false);
       setTimeout(() => { isInternalChange.current = false; }, 100);
+
+      // [NEW] Seamless Export: 저장 완료 즉시 메인 창으로 넘기고 닫기
+      const electronAPI = (window as any).electronAPI;
+      if (electronAPI) {
+        const res = await electronAPI.readFileBuffer(result.path);
+        if (res.success) {
+          const finalFile = new File([res.buffer], result.path.split(/[\\\/]/).pop()!, { type: 'application/pdf' });
+          Object.defineProperty(finalFile, 'path', { value: result.path });
+          onFileLoad(finalFile, false);
+          onClose();
+        }
+      }
     }
   };
 
@@ -930,11 +964,13 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
           const page = await pdf.getPage(i + 1);
           const viewport = page.getViewport({ scale: 0.4 });
           const canvas = document.createElement('canvas');
-          const context = canvas.getContext('2d');
+          const context = canvas.getContext('2d', { alpha: true });
           if (!context) continue;
           canvas.height = viewport.height;
           canvas.width = viewport.width;
-          await page.render({ canvasContext: context, viewport }).promise;
+          context.fillStyle = '#ffffff';
+          context.fillRect(0, 0, canvas.width, canvas.height);
+          await page.render({ canvasContext: context, viewport, intent: 'print' } as any).promise;
           const thumbUrl = canvas.toDataURL('image/webp', 0.6);
           const aspectRatio = viewport.width / viewport.height;
           setVisualPages(prev => prev.map(p => 
