@@ -37,3 +37,9 @@
 ## 📦 3단계: 최종 설치 파일 만들기
 
 `build_installer.bat` 파일을 실행하여 배포용 설치 파일을 만듭니다.
+
+---
+
+## 알려진 PDF 렌더링 이슈
+
+Acrobat/Illustrator 편집 PDF의 미리보기·출력 불일치에 대한 분석은 [docs/PDF_PIPELINE_KNOWN_ISSUES.md](docs/PDF_PIPELINE_KNOWN_ISSUES.md) 참고.
