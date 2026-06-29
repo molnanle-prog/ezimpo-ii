@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { SizeControl } from './utility/SizeControl';
 import { MarginControl } from './utility/MarginControl';
+import { selectAllInputProps } from './utility/inputFocusUtils';
 import { MergeMode } from './types';
 
 interface PdfUtilitySidebarProps {
@@ -219,7 +220,7 @@ export const PdfUtilitySidebar: React.FC<PdfUtilitySidebarProps> = (props) => {
                   type="text" 
                   value={batchMode === 'extract' ? extractRange : deleteRange}
                   onChange={(e) => batchMode === 'extract' ? setExtractRange(e.target.value) : setDeleteRange(e.target.value)}
-                  onFocus={(e) => e.target.select()}
+                  {...selectAllInputProps}
                   className="w-full h-[38px] bg-zinc-950 border border-zinc-800 rounded-lg px-3 text-[13px] font-mono text-zinc-200 focus:outline-none focus:border-blue-500/50 transition-all" 
                   placeholder="예: 1-5, 8, 11" 
                 />
@@ -241,11 +242,11 @@ export const PdfUtilitySidebar: React.FC<PdfUtilitySidebarProps> = (props) => {
                 <div className="flex items-center space-x-2">
                   <div className="flex-1 space-y-1">
                     <span className="text-[10px] text-zinc-600 font-bold uppercase tracking-tighter ml-1">위치</span>
-                    <input type="text" value={targetPages} onChange={(e) => setTargetPages(e.target.value)} onFocus={(e) => e.target.select()} className="w-full h-[38px] bg-zinc-950 border border-zinc-800 rounded-lg px-3 text-[13px] font-extrabold text-blue-400 focus:outline-none focus:border-blue-500/50" placeholder="예: 1, 3-5" />
+                    <input type="text" value={targetPages} onChange={(e) => setTargetPages(e.target.value)} {...selectAllInputProps} className="w-full h-[38px] bg-zinc-950 border border-zinc-800 rounded-lg px-3 text-[13px] font-extrabold text-blue-400 focus:outline-none focus:border-blue-500/50" placeholder="예: 1, 3-5" />
                   </div>
                   <div className="flex-1 space-y-1">
                     <span className="text-[10px] text-zinc-600 font-bold uppercase tracking-tighter ml-1">매수</span>
-                    <input type="number" value={insertCount || ''} onChange={(e) => setInsertCount(parseInt(e.target.value) || 0)} onFocus={(e) => e.target.select()} className="w-full h-[38px] bg-zinc-950 border border-zinc-800 rounded-lg px-3 text-[13px] font-extrabold text-blue-400 focus:outline-none focus:border-blue-500/50" />
+                    <input type="number" value={insertCount || ''} onChange={(e) => setInsertCount(parseInt(e.target.value) || 0)} {...selectAllInputProps} className="w-full h-[38px] bg-zinc-950 border border-zinc-800 rounded-lg px-3 text-[13px] font-extrabold text-blue-400 focus:outline-none focus:border-blue-500/50" />
                   </div>
                 </div>
               </div>

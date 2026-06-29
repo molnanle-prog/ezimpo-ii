@@ -3,6 +3,16 @@ import { Files, Zap, Upload } from 'lucide-react';
 import { ToolboxPageItem } from './ToolboxPageItem';
 import { ToolboxVisualPageItem } from '../types/utility.types';
 
+export interface PageGridPreviewSettings {
+  splitMode: 'horizontal' | 'vertical' | 'saddle' | 'none';
+  centerBleed: number;
+  showSplitOverlay: boolean;
+  editTargetIndices: Set<number>;
+  showEditTargetOverlay: boolean;
+  activeTab: 'combine' | 'split' | 'edit' | 'size' | 'margin' | null;
+  showInsertSourceOverlay?: boolean;
+}
+
 interface ToolboxPageGridProps {
   pages: ToolboxVisualPageItem[];
   selectedIndices: Set<number>;
@@ -14,12 +24,12 @@ interface ToolboxPageGridProps {
   aspectRatio: number;
   onUploadClick: () => void;
   gridColumns: number;
+  variant?: 'full' | 'strip';
+  previewSettings?: PageGridPreviewSettings;
 }
-
 export function ToolboxPageGrid({
-  pages, selectedIndices, onToggleSelect, onRotate, onDelete, onReorder, onContextMenu, aspectRatio, onUploadClick, gridColumns
-}: ToolboxPageGridProps) {
-  if (pages.length === 0) {
+  pages, selectedIndices, onToggleSelect, onRotate, onDelete, onReorder, onContextMenu, aspectRatio, onUploadClick, gridColumns, variant = 'full', previewSettings
+}: ToolboxPageGridProps) {  if (pages.length === 0) {
     return (
       <div className="flex-1 flex items-center justify-center p-8 bg-zinc-900/30 overflow-hidden">
         <div 
@@ -47,6 +57,34 @@ export function ToolboxPageGrid({
     );
   }
 
+  if (variant === 'strip') {
+    return (
+      <div className="shrink-0 h-36 border-t border-white/5 bg-zinc-950/40 overflow-x-auto overflow-y-hidden">
+        <div className="flex gap-3 p-3 h-full items-stretch min-w-min">
+          {pages.map((page, index) => (
+            <div key={page.id} className="w-24 shrink-0">
+              <ToolboxPageItem
+                page={page}
+                index={index}
+                isSelected={selectedIndices.has(index)}
+                onToggleSelect={onToggleSelect}
+                onRotate={onRotate}
+                onDelete={onDelete}
+                onReorder={onReorder}
+                onContextMenu={onContextMenu}
+                aspectRatio={page.aspectRatio || aspectRatio}
+                showSplitOverlay={previewSettings?.showSplitOverlay && previewSettings.splitMode !== 'none'}
+                splitMode={previewSettings?.splitMode ?? 'none'}
+                centerBleed={previewSettings?.centerBleed ?? 0}
+                isEditTarget={previewSettings?.showEditTargetOverlay && (previewSettings.editTargetIndices?.has(index) ?? false)}
+                isInsertSource={previewSettings?.showInsertSourceOverlay ?? false}
+              />            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex-1 overflow-y-auto p-6 custom-scrollbar bg-black/20">
       <div 
@@ -67,8 +105,12 @@ export function ToolboxPageGrid({
             onReorder={onReorder}
             onContextMenu={onContextMenu}
             aspectRatio={page.aspectRatio || aspectRatio}
-          />
-        ))}
+            showSplitOverlay={previewSettings?.showSplitOverlay && previewSettings.splitMode !== 'none'}
+            splitMode={previewSettings?.splitMode ?? 'none'}
+            centerBleed={previewSettings?.centerBleed ?? 0}
+            isEditTarget={previewSettings?.showEditTargetOverlay && (previewSettings.editTargetIndices?.has(index) ?? false)}
+            isInsertSource={previewSettings?.showInsertSourceOverlay ?? false}
+          />        ))}
 
         {/* [NEW] Add File Card at the end of the grid */}
         <div 

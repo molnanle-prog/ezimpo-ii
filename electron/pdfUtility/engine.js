@@ -201,9 +201,9 @@ async function processPdfSequence(sequence, options, onProgress) {
         const scaledW = visualSW * scale;
         const scaledH = visualSH * scale;
         
-        // 원점 계산 (중앙 정렬)
+        // 원점 계산 (중앙 정렬) — PdfSharp XGraphics는 좌상단 원점, Y↓
         const dx = curMLeft + (contentAreaW - scaledW) / 2;
-        const dy = mBottom + (contentAreaH - scaledH) / 2;
+        const dy = mTop + (contentAreaH - scaledH) / 2;
 
         jobTicket.sheets.push({
             paperWidth: finalW,

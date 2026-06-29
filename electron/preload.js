@@ -35,6 +35,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   readFileBuffer: (filePath) => ipcRenderer.invoke('read-file-buffer', filePath),
   saveTempPdf: (buffer) => ipcRenderer.invoke('save-temp-pdf', buffer),
   normalizePdfStandalone: (data) => ipcRenderer.invoke('normalize-pdf-standalone', data),
+  renderPagePreviewPng: (data) => ipcRenderer.invoke('render-page-preview-png', data),
   saveDebugPdf: (data) => ipcRenderer.invoke('save-debug-pdf', data),
   getLastLoadedPath: () => ipcRenderer.invoke('get-last-loaded-path'),
   mergePdfChunks: (chunkPaths, originalFileName, options) => ipcRenderer.invoke('merge-pdf-chunks', chunkPaths, originalFileName, options),

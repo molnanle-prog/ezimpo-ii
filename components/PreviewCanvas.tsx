@@ -356,6 +356,7 @@ const wheelTimeoutRef = useRef<number | null>(null);
                             const slideClipId = `2p-${idx}-${sIdx}`;
                             s += `<clipPath id="${slideClipId}"><rect x="${clipBox?.x || box.x}" y="${clipBox?.y || box.y}" width="${clipBox?.width || box.width}" height="${clipBox?.height || box.height}" /></clipPath>`;
                             s += `<g clip-path="url(#${slideClipId})">`;
+                            s += `<rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" fill="#ffffff" />`;
                             const slideRot = (finalRotation !== 0 && twoPageLayout) ? `transform="rotate(${finalRotation}, ${box.x + box.width / 2}, ${box.y + box.height / 2})"` : '';
                             if (imgUrl) s += `<image class="preview-img" preserveAspectRatio="none" href="${imgUrl}" x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" ${slideRot} style="image-rendering: -webkit-optimize-contrast; image-rendering: high-quality;" />`;
 
@@ -378,6 +379,7 @@ const wheelTimeoutRef = useRef<number | null>(null);
                         const imgUrl = pageInfo?.url;
                         if (imgUrl) {
                             const { x, y, width: imgW, height: imgH } = contentBox;
+                            s += `<rect x="${x.toFixed(3)}" y="${y.toFixed(3)}" width="${imgW.toFixed(3)}" height="${imgH.toFixed(3)}" fill="#ffffff" />`;
                             s += `<image class="preview-img" href="${imgUrl}" x="${x.toFixed(3)}" y="${y.toFixed(3)}" width="${imgW.toFixed(3)}" height="${imgH.toFixed(3)}" preserveAspectRatio="none" style="image-rendering: -webkit-optimize-contrast; image-rendering: high-quality; shape-rendering: geometricPrecision;" />`;
                         } else {
                             s += `<rect x="${contentBox.x}" y="${contentBox.y}" width="${contentBox.width}" height="${contentBox.height}" fill="#18181b" opacity="0.6" />`;

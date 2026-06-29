@@ -1,5 +1,6 @@
 import React from 'react';
 import { Trash2, ExternalLink, PlusSquare, Eraser, FilePlus, Zap, CheckCircle2 } from 'lucide-react';
+import { selectAllInputProps, selectAllTextareaProps } from '../../../components/pdf/utility/inputFocusUtils';
 
 interface EditSettingsProps {
   targetPages: string;
@@ -74,7 +75,7 @@ export function EditSettings({
                 className="w-full bg-transparent text-[13px] font-bold text-white focus:outline-none"
                 value={insertCount}
                 onChange={(e) => setInsertCount(Math.max(1, Number(e.target.value)))}
-                onFocus={(e) => e.target.select()}
+                {...selectAllInputProps}
               />
             </div>
             <div 
@@ -112,7 +113,7 @@ export function EditSettings({
             placeholder="예: 1, 3, 5-10"
             value={targetPages}
             onChange={(e) => setTargetPages(e.target.value)}
-            onFocus={(e) => e.target.select()}
+            {...selectAllTextareaProps}
             rows={3}
           />
         </div>

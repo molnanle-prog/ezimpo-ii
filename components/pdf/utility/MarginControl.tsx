@@ -1,5 +1,6 @@
 import React from 'react';
 import { Shuffle, RotateCcw } from 'lucide-react';
+import { selectAllNumberInputProps } from './inputFocusUtils';
 
 interface MarginControlProps {
   margins: { top: number; bottom: number; left: number; right: number };
@@ -70,13 +71,14 @@ export const MarginControl: React.FC<MarginControlProps> = ({
           <div className="w-[78px] h-[32px] bg-zinc-950/80 border border-zinc-700/50 rounded-lg flex items-center px-2 focus-within:border-emerald-500/50 transition-all shadow-inner">
             <input 
               type="number" 
+              step={1}
               value={margins.top || ''} 
               onChange={(e) => {
                 const val = parseFloat(e.target.value) || 0;
                 if (isMarginSync) setMargins({ top: val, bottom: val, left: val, right: val });
                 else setMargins(prev => ({ ...prev, top: val }));
               }} 
-              onFocus={(e) => e.target.select()}
+              {...selectAllNumberInputProps}
               className="w-full bg-transparent text-[13px] font-extrabold text-emerald-400 focus:outline-none text-right pr-0.5" 
               placeholder="0" 
             />
@@ -89,13 +91,14 @@ export const MarginControl: React.FC<MarginControlProps> = ({
           <div className="w-[78px] h-[32px] bg-zinc-950/80 border border-zinc-700/50 rounded-lg flex items-center px-2 focus-within:border-emerald-500/50 transition-all shadow-inner">
             <input 
               type="number" 
+              step={1}
               value={margins.left || ''} 
               onChange={(e) => {
                 const val = parseFloat(e.target.value) || 0;
                 if (isMarginSync) setMargins({ top: val, bottom: val, left: val, right: val });
                 else setMargins(prev => ({ ...prev, left: val }));
               }} 
-              onFocus={(e) => e.target.select()}
+              {...selectAllNumberInputProps}
               className="w-full bg-transparent text-[13px] font-extrabold text-emerald-400 focus:outline-none text-right pr-0.5" 
               placeholder="0" 
             />
@@ -113,13 +116,14 @@ export const MarginControl: React.FC<MarginControlProps> = ({
           <div className="w-[78px] h-[32px] bg-zinc-950/80 border border-zinc-700/50 rounded-lg flex items-center px-2 focus-within:border-emerald-500/50 transition-all shadow-inner">
             <input 
               type="number" 
+              step={1}
               value={margins.right || ''} 
               onChange={(e) => {
                 const val = parseFloat(e.target.value) || 0;
                 if (isMarginSync) setMargins({ top: val, bottom: val, left: val, right: val });
                 else setMargins(prev => ({ ...prev, right: val }));
               }} 
-              onFocus={(e) => e.target.select()}
+              {...selectAllNumberInputProps}
               className="w-full bg-transparent text-[13px] font-extrabold text-emerald-400 focus:outline-none text-right pr-0.5" 
               placeholder="0" 
             />
@@ -132,13 +136,14 @@ export const MarginControl: React.FC<MarginControlProps> = ({
           <div className="w-[78px] h-[32px] bg-zinc-950/80 border border-zinc-700/50 rounded-lg flex items-center px-2 focus-within:border-emerald-500/50 transition-all shadow-inner">
             <input 
               type="number" 
+              step={1}
               value={margins.bottom || ''} 
               onChange={(e) => {
                 const val = parseFloat(e.target.value) || 0;
                 if (isMarginSync) setMargins({ top: val, bottom: val, left: val, right: val });
                 else setMargins(prev => ({ ...prev, bottom: val }));
               }} 
-              onFocus={(e) => e.target.select()}
+              {...selectAllNumberInputProps}
               className="w-full bg-transparent text-[13px] font-extrabold text-emerald-400 focus:outline-none text-right pr-0.5" 
               placeholder="0" 
             />

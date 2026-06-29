@@ -32,5 +32,5 @@ export interface ToolboxVisualPageItem {
 export interface PdfToolboxProps {
   onClose: () => void;
   onFileLoad: (file: File, isReplacement: boolean, width?: number, height?: number, blankPageIndices?: number[]) => void;
-  initialTab?: 'combine' | 'split' | 'edit' | 'size';
+  initialTab?: 'combine' | 'split' | 'edit' | 'size' | 'margin';
 }

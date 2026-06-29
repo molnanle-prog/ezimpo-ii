@@ -7,9 +7,11 @@ const { exec, execFile } = require('child_process');
 const { pathToFileURL } = require('url');
 const { PDFDocument, rgb, degrees, PDFName } = require('pdf-lib');
 const chokidar = require('chokidar');
-const { normalizePdf } = require('../pdfNormalizer_standalone');
+const { normalizePdf, canonicalizePdf, isAlreadyCanonical, hasCanonicalMarker } = require('../pdfNormalizer_standalone');
 const { registerPdfUtilityHandlers } = require('./pdfUtilityHandlers');
 const { sanitizeFileName, ensureSafePath } = require('./pathUtils');
+const { renderPdfPageToPng } = require('./pdfiumRenderer');
+const sharp = require('sharp');
 
 // [SECURITY] Native Engine Handshake Token removed. Delegating to local license file.
 
@@ -725,7 +727,14 @@ ipcMain.handle('normalize-pdf-standalone', async (event, { filePath }) => {
         const buffer = await fs.promises.readFile(safeInputPath);
         
         console.log(`[NormalizeStandalone] Processing: ${path.basename(actualPath)}`);
-        const { data, warnings } = await normalizePdf(buffer);
+
+        if (await isAlreadyCanonical(buffer)) {
+            console.log(`[NormalizeStandalone] Already canonical — skipping rewrite`);
+            lastLoadedFilePath = actualPath;
+            return { success: true, outputPath: actualPath, warnings: [], alreadyCanonical: true };
+        }
+
+        const { data, warnings, alreadyCanonical } = await canonicalizePdf(buffer);
         
         // [FIX] 한글 등 비-ASCII 캐릭터가 임시 경로에 섞여 엔진 오류를 유발하는 것을 방지하기 위해 파일명을 추상화합니다.
         const safeOutputName = `snorm_${Date.now()}_${Math.random().toString(36).substring(7)}.pdf`;
@@ -739,7 +748,7 @@ ipcMain.handle('normalize-pdf-standalone', async (event, { filePath }) => {
         
         console.log(`[NormalizeStandalone] Normalization success: ${outputPath}`);
         lastLoadedFilePath = outputPath; // [SYNC] Update global path to the clean version
-        return { success: true, outputPath, warnings };
+        return { success: true, outputPath, warnings, alreadyCanonical: !!alreadyCanonical };
     } catch (e) {
         console.error("[NormalizeStandalone] Failed:", e);
         return { success: false, error: e.message };
@@ -1399,6 +1408,272 @@ async function renderSinglePageToPdf(inputPath, pageIndex, outputPath) {
     });
 }
 
+// [Helper] QPDF 1페이지 추출 (미리보기용)
+async function extractSinglePagePdf(inputPath, pageIndex) {
+    const qpdfPath = resolveBinaryPath('qpdf.exe');
+    const tempExtractPath = path.join(TEMP_DIR, `prev_extract_${Date.now()}_p${pageIndex}.pdf`);
+    await new Promise((res, rej) => {
+        execFile(qpdfPath, ['--empty', '--pages', inputPath, String(pageIndex), '--', tempExtractPath], { maxBuffer: 100 * 1024 * 1024 }, (err) => {
+            if (err && err.code !== 1) return rej(err);
+            res();
+        });
+    });
+    return tempExtractPath;
+}
+
+async function getPageVisualSizePt(pdfPath) {
+    const { PDFDocument } = require('pdf-lib');
+    const buf = fs.readFileSync(pdfPath);
+    const doc = await PDFDocument.load(buf, { ignoreEncryption: true });
+    const page = doc.getPage(0);
+    const mb = page.getMediaBox();
+    const cb = page.getCropBox() || mb;
+    const rot = page.getRotation().angle;
+    const w = cb.width;
+    const h = cb.height;
+    if (rot === 90 || rot === 270) return { width: h, height: w };
+    return { width: w, height: h };
+}
+
+/** Chromium printToPDF — PDFium 합성(투명·SMask·그림자) */
+async function printExtractedPageToPdf(singlePagePdfPath) {
+    const outPath = path.join(TEMP_DIR, `prev_print_${Date.now()}.pdf`);
+    const hiddenWin = new BrowserWindow({
+        show: false,
+        width: 800,
+        height: 600,
+        backgroundColor: '#ffffff',
+        webPreferences: { plugins: true, offscreen: true, backgroundThrottling: false }
+    });
+    try {
+        hiddenWin.webContents.on('did-finish-load', () => {
+            hiddenWin.webContents.insertCSS('html,body{background:#fff!important;margin:0!important;padding:0!important;}');
+        });
+        await hiddenWin.loadURL(`file:///${singlePagePdfPath.replace(/\\/g, '/')}#toolbar=0&navpanes=0&scrollbar=0`);
+        await new Promise((r) => setTimeout(r, 2500));
+        // PDF 자체 페이지 크기 사용 — pageSize 강제 지정 시 letterbox/회색 여백 유발 가능
+        const pdfBuffer = await hiddenWin.webContents.printToPDF({
+            pageRanges: '1',
+            printBackground: true,
+            margins: { marginType: 'none' }
+        });
+        fs.writeFileSync(outPath, pdfBuffer);
+        return { success: true, path: outPath };
+    } catch (e) {
+        return { success: false, error: e.message };
+    } finally {
+        if (!hiddenWin.isDestroyed()) hiddenWin.destroy();
+    }
+}
+
+/** 미리보기 PNG 유효성 — 빈/단색(흰 화면) 거부 */
+async function validatePreviewPngResult(result) {
+    if (!result?.success || !result.buffer) return false;
+    const buf = Buffer.isBuffer(result.buffer) ? result.buffer : Buffer.from(result.buffer);
+    const len = buf.length;
+    const w = result.pixelWidth || 0;
+    const h = result.pixelHeight || 0;
+    if (w < 64 || h < 64) return false;
+    const minBytes = Math.max(40000, Math.floor(w * h * 0.015));
+    if (len < minBytes) return false;
+    try {
+        const stats = await sharp(buf).stats();
+        const mean = stats.channels.reduce((s, c) => s + c.mean, 0) / stats.channels.length;
+        const stdev = stats.channels.reduce((s, c) => s + c.stdev, 0) / stats.channels.length;
+        if (mean > 252 && stdev < 4) return false;
+    } catch (_) {}
+    return true;
+}
+
+/** CDP 스크린샷 — capturePage 실패 시 폴백 */
+async function captureViaCDP(webContents, clipW, clipH) {
+    const dbg = webContents.debugger;
+    if (!dbg.isAttached()) dbg.attach('1.3');
+    try {
+        await dbg.sendCommand('Page.enable');
+        const metrics = await dbg.sendCommand('Page.getLayoutMetrics');
+        const cssW = metrics.cssContentSize?.width || metrics.contentSize?.width || clipW;
+        const cssH = metrics.cssContentSize?.height || metrics.contentSize?.height || clipH;
+        const shot = await dbg.sendCommand('Page.captureScreenshot', {
+            format: 'png',
+            fromSurface: true,
+            captureBeyondViewport: false,
+            clip: { x: 0, y: 0, width: cssW, height: cssH, scale: 1 }
+        });
+        const buffer = Buffer.from(shot.data, 'base64');
+        return { buffer, pixelWidth: Math.round(cssW), pixelHeight: Math.round(cssH) };
+    } finally {
+        if (dbg.isAttached()) dbg.detach();
+    }
+}
+
+/** PDFium — 페이지 비율 창 + Fit (SMask·그림자는 pdf.js 불가 → PDFium 필수) */
+async function renderPageToPngPdfiumExact(pdfPath, zoomFactor = 1.5) {
+    const { width: pageW, height: pageH } = await getPageVisualSizePt(pdfPath);
+    const scale = Math.max(0.75, Math.min(zoomFactor || 1.5, 2.5));
+    let winW = Math.max(64, Math.min(Math.round(pageW * scale), 4096));
+    let winH = Math.max(64, Math.min(Math.round(winW * (pageH / pageW)), 4096));
+    if (winH > 4096) {
+        winH = 4096;
+        winW = Math.max(64, Math.round(winH * (pageW / pageH)));
+    }
+
+    const hiddenWin = new BrowserWindow({
+        show: false,
+        width: winW,
+        height: winH,
+        backgroundColor: '#ffffff',
+        webPreferences: { plugins: true, offscreen: false, backgroundThrottling: false }
+    });
+
+    const hideUiCss = `
+        html, body { margin:0!important; padding:0!important; overflow:hidden!important; background:#ffffff!important; width:100%!important; height:100%!important; }
+        embed, iframe { display:block!important; width:100%!important; height:100%!important; border:none!important; overflow:hidden!important; background:#ffffff!important; }
+        ::-webkit-scrollbar { display:none!important; width:0!important; height:0!important; }
+    `;
+
+    try {
+        hiddenWin.webContents.on('did-finish-load', () => {
+            hiddenWin.webContents.insertCSS(hideUiCss);
+        });
+        const fileUrl = `file:///${pdfPath.replace(/\\/g, '/')}#toolbar=0&navpanes=0&scrollbar=0&view=Fit`;
+        await hiddenWin.loadURL(fileUrl);
+        await hiddenWin.webContents.insertCSS(hideUiCss);
+        await hiddenWin.webContents.setZoomFactor(1);
+
+        const embedReady = await hiddenWin.webContents.executeJavaScript(`(() => new Promise((resolve) => {
+            let n = 0;
+            const t = setInterval(() => {
+                const el = document.querySelector('embed') || document.querySelector('iframe');
+                if (el && el.offsetWidth > 8 && el.offsetHeight > 8) { clearInterval(t); resolve(true); return; }
+                if (++n > 80) { clearInterval(t); resolve(false); }
+            }, 100);
+        }))()`);
+        if (!embedReady) return { success: false, error: 'PDF embed not ready' };
+        await new Promise((r) => setTimeout(r, 2000));
+
+        // 1) capturePage
+        try {
+            const image = await hiddenWin.webContents.capturePage();
+            const size = image.getSize();
+            const result = { success: true, buffer: image.toPNG(), pixelWidth: size.width, pixelHeight: size.height, engine: 'pdfium-exact' };
+            if (await validatePreviewPngResult(result)) return result;
+        } catch (capErr) {
+            console.warn('[Preview] capturePage failed:', capErr.message);
+        }
+
+        // 2) CDP 스크린샷
+        try {
+            const cdp = await captureViaCDP(hiddenWin.webContents, winW, winH);
+            const result = { success: true, buffer: cdp.buffer, pixelWidth: cdp.pixelWidth, pixelHeight: cdp.pixelHeight, engine: 'pdfium-cdp' };
+            if (await validatePreviewPngResult(result)) return result;
+        } catch (cdpErr) {
+            console.warn('[Preview] CDP capture failed:', cdpErr.message);
+        }
+
+        return { success: false, error: 'PDFium capture empty or invalid' };
+    } catch (e) {
+        return { success: false, error: e.message };
+    } finally {
+        if (!hiddenWin.isDestroyed()) hiddenWin.destroy();
+    }
+}
+
+// pdf.js rasterizer — 폴백 (SMask·그림자가 회색 박스로 나올 수 있음)
+async function renderPageToPngPdfjs(tempExtractPath, zoomFactor = 1.5) {
+    if (!rasterizerWindow || rasterizerWindow.isDestroyed()) {
+        throw new Error('Rasterizer window not ready');
+    }
+
+    const jobId = `prev_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    return new Promise((resolve) => {
+        const timeoutId = setTimeout(() => {
+            ipcMain.removeListener(`preview-render-complete-${jobId}`, handler);
+            resolve({ success: false, error: 'Preview render timeout' });
+        }, 120000);
+
+        const handler = (event, res) => {
+            clearTimeout(timeoutId);
+            ipcMain.removeListener(`preview-render-complete-${jobId}`, handler);
+            resolve({ ...res, engine: 'pdfjs' });
+        };
+        ipcMain.once(`preview-render-complete-${jobId}`, handler);
+
+        rasterizerWindow.webContents.send('render-preview-page', {
+            jobId,
+            pdfPath: tempExtractPath,
+            pageIndex: 1,
+            scale: zoomFactor
+        });
+    });
+}
+
+// [Helper] 미리보기 PNG — PDFium WASM(정확 크기+SMask) → Chromium PDFium → pdf.js
+async function renderPageToPng(inputPath, pageIndex, zoomFactor = 1.5, forcePdfjs = false) {
+    const tempExtractPath = await extractSinglePagePdf(inputPath, pageIndex);
+    let printedPath = null;
+    try {
+        if (!forcePdfjs) {
+            // 1) PDFium WASM — CropBox×scale 정확 픽셀, letterbox·pdf.js SMask 없음
+            try {
+                const wasmRes = await renderPdfPageToPng(tempExtractPath, zoomFactor);
+                if (await validatePreviewPngResult(wasmRes)) return wasmRes;
+                console.warn('[Preview] PDFium WASM invalid or blank');
+            } catch (wasmErr) {
+                console.warn('[Preview] PDFium WASM failed:', wasmErr.message);
+            }
+
+            // 2) Chromium PDFium 캡처 (폴백)
+            let pdfiumRes = await renderPageToPngPdfiumExact(tempExtractPath, zoomFactor);
+            if (await validatePreviewPngResult(pdfiumRes)) {
+                pdfiumRes.engine = 'pdfium-exact';
+                return pdfiumRes;
+            }
+            console.warn('[Preview] PDFium browser capture failed:', pdfiumRes.error);
+
+            // 3) printToPDF 합성 후 PDFium
+            const printRes = await printExtractedPageToPdf(tempExtractPath);
+            if (printRes.success) {
+                printedPath = printRes.path;
+                try {
+                    const wasmPrinted = await renderPdfPageToPng(printedPath, zoomFactor);
+                    if (await validatePreviewPngResult(wasmPrinted)) {
+                        wasmPrinted.engine = 'print+pdfium-wasm';
+                        return wasmPrinted;
+                    }
+                } catch (_) {}
+                pdfiumRes = await renderPageToPngPdfiumExact(printedPath, zoomFactor);
+                if (await validatePreviewPngResult(pdfiumRes)) {
+                    pdfiumRes.engine = 'print+pdfium';
+                    return pdfiumRes;
+                }
+            }
+        }
+
+        // 4) pdf.js — SMask·그림자 회색 박스 가능 (최후 폴백)
+        const jsRes = await renderPageToPngPdfjs(tempExtractPath, zoomFactor);
+        if (await validatePreviewPngResult(jsRes)) {
+            jsRes.engine = 'pdfjs-fallback';
+            return jsRes;
+        }
+        return jsRes.success ? jsRes : { success: false, error: jsRes.error || 'Preview render failed' };
+    } finally {
+        try { fs.unlinkSync(tempExtractPath); } catch (_) {}
+        if (printedPath) try { fs.unlinkSync(printedPath); } catch (_) {}
+    }
+}
+
+ipcMain.handle('render-page-preview-png', async (event, { filePath, pageIndex, zoomFactor, preferPdfium }) => {
+    try {
+        const safePath = await ensureSafePath(filePath);
+        const result = await renderPageToPng(safePath, pageIndex, zoomFactor || 1.5, preferPdfium === false);
+        if (safePath !== filePath) { try { fs.unlinkSync(safePath); } catch (_) {} }
+        return result;
+    } catch (e) {
+        return { success: false, error: e.message };
+    }
+});
+
 ipcMain.handle('rescue-pdf-page', async (event, filePath, pageIndex) => {
     const qpdfPath = resolveBinaryPath('qpdf.exe');
     const TEMP_EXTRACT = path.join(TEMP_DIR, `rescue_extract_${Date.now()}.pdf`);
@@ -1653,6 +1928,8 @@ ipcMain.handle('check-pdf', async (event, filePath) => {
             let hasRotation = false;
             let hasWarnings = false;
             let isLargePage = false;
+            let hasComplexTransparency = false;
+            let hasNonDefaultCrop = false;
             // [FIX] 종료 코드 1(경고)은 수리가 필요한 상태로 보지 않습니다.
             const isRealError = error && error.code !== 1;
             let needsRepair = isRealError || (stderr && stderr.toLowerCase().includes('error') && !stderr.toLowerCase().includes('warning'));
@@ -1676,24 +1953,47 @@ ipcMain.handle('check-pdf', async (event, filePath) => {
                 pageCount = pageMatch ? pageMatch.length : 0;
             }
 
-            // [DOUBLE-CHECK] pdf-lib을 이용한 2차 정밀 회전 검사 (qpdf 누락 대비)
-            if (!hasRotation && pageCount > 0) {
+            // [DOUBLE-CHECK] pdf-lib 2차 검사 (회전, 대형 페이지, crop)
+            if (pageCount > 0) {
                 try {
-                    const { PDFDocument } = require('pdf-lib');
+                    const { PDFDocument: PDFLibDoc } = require('pdf-lib');
                     const fileData = fs.readFileSync(safePath);
-                    const pdfDoc = await PDFDocument.load(fileData, { ignoreEncryption: true });
+                    const pdfDoc = await PDFLibDoc.load(fileData, { ignoreEncryption: true });
                     const pdfPages = pdfDoc.getPages();
                     for (const pg of pdfPages) {
-                        if (pg.getRotation().angle !== 0) {
-                            hasRotation = true;
-                            break;
+                        if (!hasRotation && pg.getRotation().angle !== 0) hasRotation = true;
+                        const mb = pg.getMediaBox();
+                        const cb = pg.getCropBox() || mb;
+                        if (mb.width > 2000 || mb.height > 2000) isLargePage = true;
+                        if (
+                            Math.abs(cb.width - mb.width) > 1 ||
+                            Math.abs(cb.height - mb.height) > 1 ||
+                            Math.abs(cb.x - mb.x) > 1 ||
+                            Math.abs(cb.y - mb.y) > 1
+                        ) {
+                            hasNonDefaultCrop = true;
                         }
                     }
+                    const keywords = pdfDoc.getKeywords();
+                    if (hasCanonicalMarker(keywords)) {
+                        hasRotation = false;
+                    }
                 } catch (e) {
-                    // 읽기 실패 시 안전을 위해 수리 필요로 간주
-                    needsRepair = true;
+                    if (!hasRotation) needsRepair = true;
                 }
             }
+
+            // 투명도·블렌드·SMask 휴리스틱 (QPDF stdout + 파일 바이너리)
+            try {
+                const rawScan = fs.readFileSync(safePath);
+                const latin = rawScan.toString('latin1');
+                if (/\/SMask|\/Mask\b|\/Group\b|\/BM\b|\/Blend|\/Transparency|\/CA\s|\/ca\s/.test(latin)) {
+                    hasComplexTransparency = true;
+                }
+                if (stdout && /\/SMask|\/Group|\/BM/i.test(stdout)) {
+                    hasComplexTransparency = true;
+                }
+            } catch (_) {}
 
             // 분석 결과가 없거나 에러가 있다면 안전을 위해 수리 필요 판정
             if (pageCount === 0 && !error) needsRepair = true;
@@ -1707,6 +2007,8 @@ ipcMain.handle('check-pdf', async (event, filePath) => {
                 hasRotation, 
                 hasWarnings,
                 isLargePage,
+                hasComplexTransparency,
+                hasNonDefaultCrop,
                 pages: [] 
             });
         });

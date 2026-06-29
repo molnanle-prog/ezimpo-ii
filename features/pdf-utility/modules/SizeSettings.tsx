@@ -1,6 +1,7 @@
 import React from 'react';
 import { Maximize } from 'lucide-react';
 import { SizeControl } from '../../../components/pdf/utility/SizeControl';
+import { ConfirmApplyButton } from '../components/ConfirmApplyButton';
 
 interface SizeSettingsProps {
   targetWidth: number;
@@ -10,6 +11,9 @@ interface SizeSettingsProps {
   isAutoScale: boolean;
   setIsAutoScale: (val: boolean) => void;
   isMixedOrientation: boolean;
+  isSizeModified: boolean;
+  isProcessing: boolean;
+  onConfirmApply: () => void;
 }
 
 export function SizeSettings(props: SizeSettingsProps) {
@@ -19,7 +23,7 @@ export function SizeSettings(props: SizeSettingsProps) {
         <Maximize size={14} className="text-zinc-500" />
         <span className="text-[11px] font-black text-zinc-400 uppercase tracking-wider">사이즈 조정 (Resize)</span>
       </div>
-      <SizeControl 
+      <SizeControl
         targetWidth={props.targetWidth}
         setTargetWidth={props.setTargetWidth}
         targetHeight={props.targetHeight}
@@ -28,6 +32,12 @@ export function SizeSettings(props: SizeSettingsProps) {
         setIsAutoScale={props.setIsAutoScale}
         isMixedOrientation={props.isMixedOrientation}
       />
+      <ConfirmApplyButton
+        visible={props.isSizeModified}
+        onConfirm={props.onConfirmApply}
+        isProcessing={props.isProcessing}
+        label="사이즈"
+      />
     </div>
   );
-};
+}

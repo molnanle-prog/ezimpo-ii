@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Trash2, RotateCw, CheckCircle2 } from 'lucide-react';
+import { Trash2, RotateCw, CheckCircle2, FilePlus } from 'lucide-react';
 import { ToolboxVisualPageItem } from '../types/utility.types';
+import { SplitPreviewOverlay } from './SplitPreviewOverlay';
 
 interface ToolboxPageItemProps {
   page: ToolboxVisualPageItem;
@@ -12,10 +13,20 @@ interface ToolboxPageItemProps {
   aspectRatio: number;
   onReorder: (fromId: string, toId: string, position: 'left' | 'right') => void;
   onContextMenu: (index: number, e: React.MouseEvent) => void;
+  showSplitOverlay?: boolean;
+  splitMode?: 'horizontal' | 'vertical' | 'saddle' | 'none';
+  centerBleed?: number;
+  isEditTarget?: boolean;
+  isInsertSource?: boolean;
 }
 
 export function ToolboxPageItem(props: ToolboxPageItemProps) {
-  const { page, index, isSelected, onToggleSelect, onRotate, onDelete, aspectRatio } = props;
+  const {
+    page, index, isSelected, onToggleSelect, onRotate, onDelete, aspectRatio,
+    showSplitOverlay, splitMode = 'none', centerBleed = 0, isEditTarget, isInsertSource
+  } = props;
+
+  const isBlank = page.type === 'blank';
 
   const [dropPosition, setDropPosition] = useState<'left' | 'right' | null>(null);
 
@@ -80,15 +91,26 @@ export function ToolboxPageItem(props: ToolboxPageItemProps) {
 
       <div 
         className={`relative overflow-hidden rounded-lg border-2 shadow-lg transition-all duration-300 ${
-          isSelected ? 'border-blue-500 shadow-blue-500/20' : 'border-zinc-800 group-hover:border-zinc-600'
+          isEditTarget
+            ? 'border-blue-400 ring-2 ring-blue-500/40 ring-offset-1 ring-offset-zinc-950'
+            : isSelected
+              ? 'border-blue-500 shadow-blue-500/20'
+              : isBlank
+                ? 'border-dashed border-blue-400/60'
+                : 'border-zinc-800 group-hover:border-zinc-600'
         }`}
         style={{ 
           width: '100%', 
           aspectRatio: `${currentAspectRatio}`,
-          backgroundColor: '#ffffff'
+          backgroundColor: isBlank ? 'rgba(59, 130, 246, 0.06)' : '#ffffff'
         }}
       >
-        {page.thumbUrl ? (
+        {isBlank ? (
+          <div className="w-full h-full flex flex-col items-center justify-center gap-1 pointer-events-none">
+            <FilePlus size={20} className="text-blue-400/50" />
+            <span className="text-[9px] font-black text-blue-400/70 uppercase">빈 페이지</span>
+          </div>
+        ) : page.thumbUrl ? (
           <img 
             src={page.thumbUrl} 
             alt={`Page ${(page.displayPageIndex ?? page.originalPageIndex ?? index) + 1}`}
@@ -100,6 +122,32 @@ export function ToolboxPageItem(props: ToolboxPageItemProps) {
         ) : (
           <div className="w-full h-full flex items-center justify-center bg-zinc-900 text-zinc-700 text-[10px] font-black uppercase">
             Loading...
+          </div>
+        )}
+
+        {showSplitOverlay && splitMode !== 'none' && !isBlank && (
+          <SplitPreviewOverlay
+            splitMode={splitMode}
+            centerBleedMm={centerBleed}
+            pageWidthMm={page.width || 210}
+            pageHeightMm={page.height || 297}
+            visible
+          />
+        )}
+
+        {isEditTarget && !isBlank && (
+          <div className="absolute inset-0 pointer-events-none border-2 border-dashed border-blue-400/90 rounded-md m-1">
+            <span className="absolute bottom-1 left-1/2 -translate-x-1/2 text-[8px] font-black text-blue-400 bg-black/60 px-1.5 py-0.5 rounded uppercase whitespace-nowrap">
+              작업 대상
+            </span>
+          </div>
+        )}
+
+        {isInsertSource && !isBlank && (
+          <div className="absolute inset-0 pointer-events-none border-2 border-dashed border-emerald-400/90 rounded-md m-1">
+            <span className="absolute top-1 left-1/2 -translate-x-1/2 text-[8px] font-black text-emerald-400 bg-black/60 px-1.5 py-0.5 rounded uppercase whitespace-nowrap">
+              삽입 소스
+            </span>
           </div>
         )}
 

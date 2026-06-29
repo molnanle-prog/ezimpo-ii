@@ -4,6 +4,17 @@ import * as pdfjsLib from 'pdfjs-dist';
 import { ToolboxHeader } from './components/ToolboxHeader';
 import { ToolboxSidebar } from './components/ToolboxSidebar';
 import { ToolboxPageGrid } from './components/ToolboxPageGrid';
+import { ToolboxFocusPreview } from './components/ToolboxFocusPreview';
+import {
+  getToolboxPreviewMode,
+  getFocusPairStart,
+  getFocusPairIndices,
+  getPageDimensions,
+  renderPageThumb,
+  THUMB_SCALE,
+  computeFocusRenderScale,
+  type FocusPreviewSlot
+} from './utils/previewHelpers';
 import { useToolboxFiles } from './hooks/useToolboxFiles';
 import { useToolboxEdit } from './hooks/useToolboxEdit';
 import { useToolboxProcessor } from './hooks/useToolboxProcessor';
@@ -11,6 +22,7 @@ import { PdfToolboxProps, ToolboxMergeMode, ToolboxVisualPageItem, ToolboxFileIt
 import { PDFDocument } from 'pdf-lib';
 import { initPdfEngine } from '../../utils/pdfEngine';
 import { formatRangeDisplay, parseRange } from './utils/range.utils';
+import { hasTransformPreviewChanges, EMPTY_BASELINE, type AppliedTransformBaseline } from './utils/transformPreviewGeometry';
 import { Loader2, Download, Plus, RefreshCw, ChevronRight, RotateCcw, Trash2 } from 'lucide-react';
 import { ToolboxContextMenu } from './components/ToolboxContextMenu';
 import { ToolboxPropertiesModal } from './components/ToolboxPropertiesModal';
@@ -62,7 +74,7 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
   const processor = useToolboxProcessor(onClose, onFileLoad);
 
   // --- UI States ---
-  const [activeTab, setActiveTab] = useState<'combine' | 'split' | 'edit' | 'size' | null>(initialTab || 'combine');
+  const [activeTab, setActiveTab] = useState<'combine' | 'split' | 'edit' | 'size' | 'margin' | null>(initialTab || 'combine');
   const [openAccordion, setOpenAccordion] = useState<string | null>(null);
   
   // [NEW] Context Menu & Properties Modal States
@@ -86,12 +98,20 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
   const [isSizeModified, setIsSizeModified] = useState(false);
   const [isMarginModified, setIsMarginModified] = useState(false);
   const [isMergeModified, setIsMergeModified] = useState(false); // [NEW] 병합 설정 변경 추적
+  const [isSplitModified, setIsSplitModified] = useState(false);
+  const [appliedBaseline, setAppliedBaseline] = useState<AppliedTransformBaseline>(EMPTY_BASELINE);
   const [firstActionName, setFirstActionName] = useState('');
   const [targetPages, setTargetPages] = useState('');
   const [deleteAfterExtract, setDeleteAfterExtract] = useState(false);
   const [extractedPages, setExtractedPages] = useState<ToolboxVisualPageItem[]>([]);
   const [insertCount, setInsertCount] = useState(1);
   const [gridColumns, setGridColumns] = useState(8);
+  const [focusPairStart, setFocusPairStart] = useState(0);
+  const [focusSlots, setFocusSlots] = useState<{ front: FocusPreviewSlot | null; back: FocusPreviewSlot | null }>({
+    front: null,
+    back: null
+  });
+  const lastPreviewBufferRef = useRef<ArrayBuffer | null>(null);
   const [hasManualChanges, setHasManualChanges] = useState(false);
   const [customFileName, setCustomFileName] = useState('');
   const isInternalChange = useRef(false);
@@ -107,6 +127,31 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
     return visualPages.some(p => ((p.width || 0) > (p.height || 0)) !== firstIsLandscape);
   }, [visualPages]);
 
+  const usesFocusPreview = useMemo(
+    () => getToolboxPreviewMode(activeTab, mode !== null) === 'focus',
+    [activeTab, mode]
+  );
+
+  const buildFocusSlotsFromRenders = useCallback((indices: number[], renders: Awaited<ReturnType<typeof renderPageThumb>>[]) => {
+    const front = indices[0] !== undefined && renders[0] ? {
+      pageIndex: indices[0],
+      label: `P.${indices[0] + 1}`,
+      url: renders[0].thumbUrl,
+      width: renders[0].width,
+      height: renders[0].height,
+      aspectRatio: renders[0].aspectRatio
+    } : null;
+    const back = indices[1] !== undefined && renders[1] ? {
+      pageIndex: indices[1],
+      label: `P.${indices[1] + 1}`,
+      url: renders[1].thumbUrl,
+      width: renders[1].width,
+      height: renders[1].height,
+      aspectRatio: renders[1].aspectRatio
+    } : null;
+    setFocusSlots({ front, back });
+  }, []);
+
   // --- Helper: Insert 모드에서 원본(좌측) 페이지들만 추출 ---
   const getExportablePages = useCallback((pages: ToolboxVisualPageItem[] = visualPages) => {
     if (mode === 'insert') {
@@ -115,6 +160,194 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
     }
     return pages;
   }, [mode, files, visualPages]);
+
+  const exportablePageCount = useMemo(
+    () => getExportablePages().filter(p => !p.isDeleted).length,
+    [getExportablePages]
+  );
+
+  const getExportableActivePages = useCallback(
+    () => getExportablePages().filter(p => !p.isDeleted),
+    [getExportablePages]
+  );
+
+  const syncFocusSlotsFromThumbs = useCallback(() => {
+    const pages = getExportableActivePages();
+    if (pages.length === 0) {
+      setFocusSlots({ front: null, back: null });
+      return;
+    }
+    const start = getFocusPairStart(pages.length, { explicitStart: focusPairStart });
+    const indices = getFocusPairIndices(pages.length, start);
+    const toSlot = (visualIdx: number): FocusPreviewSlot | null => {
+      const p = pages[visualIdx];
+      if (!p?.thumbUrl) return null;
+      return {
+        pageIndex: visualIdx,
+        label: `P.${visualIdx + 1}`,
+        url: p.thumbUrl,
+        width: p.width || 0,
+        height: p.height || 0,
+        aspectRatio: p.aspectRatio || 0.707
+      };
+    };
+    setFocusSlots({
+      front: indices[0] !== undefined ? toSlot(indices[0]) : null,
+      back: indices[1] !== undefined ? toSlot(indices[1]) : null
+    });
+  }, [getExportableActivePages, focusPairStart]);
+
+  const resolveFocusPreviewBuffer = useCallback(async (): Promise<ArrayBuffer | null> => {
+    if (lastPreviewBufferRef.current) {
+      return lastPreviewBufferRef.current;
+    }
+    const previewFile = files.find(f => f.id?.startsWith('PREVIEW_'));
+    if (previewFile?.file) {
+      return (await previewFile.file.arrayBuffer()).slice(0);
+    }
+    const sourceFile = files.find(f => f.id && !f.id.startsWith('PREVIEW_'));
+    if (sourceFile?.file) {
+      return (await sourceFile.file.arrayBuffer()).slice(0);
+    }
+    return null;
+  }, [files]);
+
+  const renderFocusPageHighRes = useCallback(async (page: ToolboxVisualPageItem) => {
+    const fileId = page.sourceFileId || page.fileId;
+    const fileItem = files.find(f => f.id === fileId);
+    if (!fileItem?.file) {
+      throw new Error('Focus preview source file not found');
+    }
+    const isPdf = fileItem.file.name.toLowerCase().endsWith('.pdf');
+    if (!isPdf) {
+      if (!page.thumbUrl) throw new Error('Image page thumb missing');
+      return {
+        thumbUrl: page.thumbUrl,
+        aspectRatio: page.aspectRatio || 0.707,
+        width: page.width || 0,
+        height: page.height || 0
+      };
+    }
+    const buffer = await fileItem.file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data: buffer.slice(0) }).promise;
+    try {
+      return await renderPageThumb(
+        pdf,
+        page.originalPageIndex ?? 0,
+        computeFocusRenderScale(page.width || 210, page.height || 297),
+        'image/png',
+        0.92
+      );
+    } finally {
+      await pdf.destroy();
+    }
+  }, [files]);
+
+  const refreshFocusPairOnly = useCallback(async (buffer: ArrayBuffer | null, pairStart: number) => {
+    const pages = getExportableActivePages();
+    if (pages.length === 0) return;
+
+    const visualIndices = getFocusPairIndices(pages.length, pairStart);
+    const unifiedPreview = pages.every(p => p.fileId?.startsWith('PREVIEW_'));
+    const singleOriginalFile = files.filter(f => f.id && !f.id.startsWith('PREVIEW_')).length === 1;
+
+    let renders: Awaited<ReturnType<typeof renderPageThumb>>[];
+    if (buffer && (unifiedPreview || singleOriginalFile)) {
+      const pdf = await pdfjsLib.getDocument({ data: buffer.slice(0) }).promise;
+      try {
+        renders = await Promise.all(
+          visualIndices.map(visualIdx => {
+            const page = pages[visualIdx];
+            const pdfIdx = unifiedPreview ? visualIdx : (page?.originalPageIndex ?? visualIdx);
+            const scale = computeFocusRenderScale(page?.width || 210, page?.height || 297);
+            return renderPageThumb(pdf, pdfIdx, scale, 'image/png', 0.92);
+          })
+        );
+      } finally {
+        await pdf.destroy();
+      }
+    } else {
+      renders = await Promise.all(visualIndices.map(visualIdx => renderFocusPageHighRes(pages[visualIdx])));
+    }
+    buildFocusSlotsFromRenders(visualIndices, renders);
+  }, [buildFocusSlotsFromRenders, getExportableActivePages, files, renderFocusPageHighRes]);
+
+  const exportableThumbKey = useMemo(
+    () => getExportableActivePages().map((p, i) => `${i}:${p.thumbUrl ? 1 : 0}`).join('|'),
+    [getExportableActivePages, visualPages]
+  );
+
+  const isModalBlockingOverlay = !!(
+    alertConfig ||
+    propertiesPage ||
+    isFileManagerOpen ||
+    contextMenu ||
+    processor.isProcessing
+  );
+
+  const showTransformOverlay = useMemo(
+    () =>
+      usesFocusPreview &&
+      !isModalBlockingOverlay &&
+      hasTransformPreviewChanges(isSizeModified, isMarginModified, margins, {
+        isFixedSize,
+        baseline: appliedBaseline
+      }),
+    [usesFocusPreview, isModalBlockingOverlay, isSizeModified, isMarginModified, margins, isFixedSize, appliedBaseline]
+  );
+
+  const focusTransformPreview = useMemo(
+    () => ({
+      targetWidth,
+      targetHeight,
+      isAutoScale,
+      isFixedSize,
+      isMirrorMargin,
+      margins,
+      baseline: appliedBaseline,
+      showOverlay: showTransformOverlay
+    }),
+    [targetWidth, targetHeight, isAutoScale, isFixedSize, isMirrorMargin, margins, appliedBaseline, showTransformOverlay]
+  );
+
+  const syncBaselineFromPages = useCallback((pages: ToolboxVisualPageItem[]) => {
+    const p = pages.find(x => !x.isDeleted && x.type !== 'blank');
+    if (!p?.width || !p?.height) return;
+    setAppliedBaseline({
+      targetWidth: p.width,
+      targetHeight: p.height,
+      margins: { top: 0, bottom: 0, left: 0, right: 0 },
+      isFixedSize: false,
+      isMirrorMargin: false,
+      isAutoScale: true
+    });
+  }, []);
+
+  const editTargetIndices = useMemo(
+    () => (activeTab === 'edit' && targetPages.trim() ? parseRange(targetPages, visualPages.length) : new Set<number>()),
+    [activeTab, targetPages, visualPages.length]
+  );
+
+  const pageGridPreviewSettings = useMemo(
+    () => ({
+      splitMode,
+      centerBleed,
+      showSplitOverlay: activeTab === 'split' && splitMode !== 'none' && isSplitModified,
+      editTargetIndices,
+      showEditTargetOverlay: activeTab === 'edit' && editTargetIndices.size > 0,
+      activeTab,
+      showInsertSourceOverlay: false
+    }),
+    [splitMode, centerBleed, activeTab, editTargetIndices, isSplitModified]
+  );
+
+  const insertSourcePreviewSettings = useMemo(
+    () => ({
+      ...pageGridPreviewSettings,
+      showInsertSourceOverlay: mode === 'insert' && activeTab === 'combine'
+    }),
+    [pageGridPreviewSettings, mode, activeTab]
+  );
 
   const handleAccordionChange = (id: string | null) => {
     setOpenAccordion(id);
@@ -345,22 +578,57 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
     setLastSavedPath(null);
   }, [files, visualPages, targetWidth, targetHeight, margins, isFixedSize, isMirrorMargin, centerBleed]);
 
-  // [NEW] 실시간 자동 미리보기 (Auto-Preview) - 사용자가 설정을 멈추면 자동으로 적용
+  // [MOD] 페이지 구조 변경(병합·추출 등)만 자동 미리보기 — 사이즈/여백/분할은 확정 버튼으로만 적용
   useEffect(() => {
     if (isFirstMount.current) return;
     if (isInternalChange.current) return;
-    
-    // 만약 사용자가 수치를 직접 변경했다면(dirty), 600ms 동안 대기하다가 렌더링
-    if (isSizeModified || isMarginModified || isMergeModified || splitMode !== 'none') {
+
+    if (isMergeModified) {
       const timer = setTimeout(() => {
-        // 백그라운드에서 실시간 미리보기 엔진 가동
         if (!processor.isProcessing) {
-          handleApplyToPreview();
+          handleApplyToPreview(undefined, { applySize: false, applyMargin: false });
         }
       }, 600);
       return () => clearTimeout(timer);
     }
-  }, [targetWidth, targetHeight, margins, isFixedSize, isMirrorMargin, centerBleed, splitMode, mode]);
+  }, [isMergeModified]);
+
+  useEffect(() => {
+    if (!usesFocusPreview || exportablePageCount === 0) {
+      if (!usesFocusPreview) return;
+      setFocusSlots({ front: null, back: null });
+      return;
+    }
+
+    syncFocusSlotsFromThumbs();
+
+    let cancelled = false;
+    (async () => {
+      if (!engineReady) return;
+      try {
+        const pages = getExportableActivePages();
+        const start = getFocusPairStart(pages.length, { explicitStart: focusPairStart });
+        const buffer = await resolveFocusPreviewBuffer();
+        if (cancelled) return;
+        await refreshFocusPairOnly(buffer, start);
+      } catch (err) {
+        console.warn('[Toolbox] Focus preview load failed:', err);
+      }
+    })();
+
+    return () => { cancelled = true; };
+  }, [
+    focusPairStart,
+    usesFocusPreview,
+    exportablePageCount,
+    exportableThumbKey,
+    engineReady,
+    files,
+    refreshFocusPairOnly,
+    resolveFocusPreviewBuffer,
+    syncFocusSlotsFromThumbs,
+    getExportableActivePages
+  ]);
 
 
   // [SMART SYNC] Selection -> Unified Range Text
@@ -420,12 +688,39 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
     }
   };
 
-  const onMarginChange = (setter: any) => {
+  const onMarginChange = (setter: () => void) => {
     setMode(null);
     setSplitMode('none');
+    setIsSplitModified(false);
     setIsMergeModified(false);
     setIsMarginModified(true);
     setter();
+  };
+
+  const handleAutoScaleChange = (val: boolean) => {
+    setIsAutoScale(val);
+    setIsSizeModified(true);
+  };
+
+  const handleFixedSizeChange = (val: boolean) => {
+    onMarginChange(() => {
+      setIsFixedSize(val);
+      if (val) setIsAutoScale(true);
+    });
+  };
+
+  const handleMirrorMarginChange = (val: boolean) => {
+    onMarginChange(() => setIsMirrorMargin(val));
+  };
+
+  const handleSplitModeChange = (mode: 'horizontal' | 'vertical' | 'saddle' | 'none') => {
+    setSplitMode(mode);
+    if (mode !== 'none') setIsSplitModified(true);
+  };
+
+  const handleCenterBleedChange = (val: number) => {
+    setCenterBleed(val);
+    if (splitMode !== 'none') setIsSplitModified(true);
   };
 
   // --- Keyboard Shortcuts ---
@@ -491,6 +786,7 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
     }
     
     setSplitMode('none');
+    setIsSplitModified(false);
     setTargetWidth(0);
     setTargetHeight(0);
     setMargins({ top: 0, bottom: 0, left: 0, right: 0 });
@@ -566,14 +862,6 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
     setHasManualChanges(true);
   };
 
-  const handleSplitExecution = async () => {
-    setMode(null);
-    setTargetWidth(0);
-    setTargetHeight(0);
-    setMargins({ top: 0, bottom: 0, left: 0, right: 0 });
-    setIsMergeModified(true); // [NEW] 안내창 표시
-  };
-
   const handleBatchExecution = async (batchMode: 'extract' | 'delete') => {
     const indicesToProcess = parseRange(targetPages, visualPages.length);
     if (indicesToProcess.size === 0) {
@@ -600,7 +888,7 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
     }
     setVisualPages(nextPages);
     setSelectedIndices(new Set());
-    setIsMergeModified(true); // [NEW] 안내창 표시
+    setIsMergeModified(true);
   };
 
   const handleToggleDeleteAfterExtract = (val: boolean) => {
@@ -676,7 +964,10 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
     setSelectedIndices(new Set());
   };
 
-  const handleApplyToPreview = async (overridePages?: ToolboxVisualPageItem[]) => {
+  const handleApplyToPreview = async (
+    overridePages?: ToolboxVisualPageItem[],
+    options?: { applySize?: boolean; applyMargin?: boolean }
+  ) => {
     // [NEW] 병합 모드인데 파일이 1개뿐인 경우 미리보기 생략 (불필요한 엔진 호출 방지)
     if (mode !== null && originalFilesCount < 2) {
       console.log("Preview skipped: merge mode active but files < 2");
@@ -685,9 +976,8 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
 
     pushHistory();
     setHasManualChanges(true);
-    setIsSizeModified(false);
-    setIsMarginModified(false);
-    setIsMergeModified(false); // [NEW] 적용됨
+    const applySize = options?.applySize === true;
+    const applyMargin = options?.applyMargin === true;
     const currentPages = getExportablePages(overridePages || visualPages); 
     const currentAction = getActionName(currentPages);
     if (!firstActionName) setFirstActionName(currentAction); 
@@ -696,48 +986,112 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
       ? visualPages.filter(p => p.targetFileId !== files[0]?.id && (p.sourceFileId || p.fileId) !== files[0]?.id)
       : [];
 
-    // [FIX] 사용자가 명시적으로 사이즈를 수정하지 않았다면 0을 전달하여 엔진이 원본 사이즈를 유지하게 함
-    const finalTW = isSizeModified ? targetWidth : 0;
-    const finalTH = isSizeModified ? targetHeight : 0;
+    const finalTW = applySize ? targetWidth : 0;
+    const finalTH = applySize ? targetHeight : 0;
+    const finalMargins = applyMargin
+      ? margins
+      : { top: 0, bottom: 0, left: 0, right: 0 };
 
-    const result = await processor.executeMerge(files, currentPages, true, finalTW, finalTH, isAutoScale, margins, isFixedSize, isMirrorMargin, centerBleed);
+    const result = await processor.executeMerge(
+      files, currentPages, true, finalTW, finalTH, isAutoScale, finalMargins, isFixedSize, isMirrorMargin, centerBleed
+    );
     if (result && typeof result === 'object' && result.file) {
       const resultFile = result.file;
       
       try {
         const buffer = await resultFile.arrayBuffer();
+        lastPreviewBufferRef.current = buffer.slice(0);
         const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+        const previewMode = getToolboxPreviewMode(activeTab, mode !== null);
         
         const activePages = currentPages.filter(p => !p.isDeleted);
         const countChanged = pdf.numPages !== activePages.length;
+        const pairStart = getFocusPairStart(pdf.numPages, {
+          explicitStart: focusPairStart,
+          selectedIndices
+        });
+        setFocusPairStart(pairStart);
 
-        if (countChanged) {
-           const fileId = `PREVIEW_${Date.now()}`;
-           const newFiles = [...files, { 
-             file: resultFile, 
-             id: fileId, 
-             path: result.path,
-             pageCount: pdf.numPages, 
-             rotation: 0 
-           }];
-           setFiles(newFiles);
+        const fileId = `PREVIEW_${Date.now()}`;
+        const newFiles = [...files, { 
+          file: resultFile, 
+          id: fileId, 
+          path: result.path,
+          pageCount: pdf.numPages, 
+          rotation: 0 
+        }];
+        setFiles(newFiles);
 
+        if (previewMode === 'focus') {
+          const allDims = await Promise.all(
+            Array.from({ length: pdf.numPages }, (_, i) => getPageDimensions(pdf, i))
+          );
+          const focusIndices = getFocusPairIndices(pdf.numPages, pairStart);
+          const focusRenders = await Promise.all(
+            focusIndices.map(i => {
+              const dim = allDims[i];
+              const scale = computeFocusRenderScale(dim.width, dim.height);
+              return renderPageThumb(pdf, i, scale, 'image/png', 0.92);
+            })
+          );
+          buildFocusSlotsFromRenders(focusIndices, focusRenders);
+          processor.setProgress(100);
+
+          if (countChanged) {
+            const newPages = allDims.map((dim, i) => ({
+              id: `${fileId}-${i}`,
+              type: 'page' as const,
+              fileId,
+              sourceFileId: activePages[i]?.sourceFileId || activePages[i]?.fileId,
+              originalPageIndex: i,
+              displayPageIndex: activePages[i]?.displayPageIndex ?? activePages[i]?.originalPageIndex,
+              rotation: 0,
+              isDeleted: false,
+              thumbUrl: focusIndices.includes(i)
+                ? focusRenders[focusIndices.indexOf(i)]?.thumbUrl
+                : activePages[i]?.thumbUrl,
+              aspectRatio: dim.aspectRatio,
+              width: dim.width,
+              height: dim.height,
+              fileName: resultFile.name,
+              isSourceLandscape: activePages[i]?.isSourceLandscape
+            }));
+            setVisualPages([...newPages, ...poolPages]);
+            if (newPages.length > 0) {
+              setTargetWidth(newPages[0].width || 0);
+              setTargetHeight(newPages[0].height || 0);
+            }
+          } else {
+            let resIdx = 0;
+            const updatedPages = currentPages.map(p => {
+              if (p.isDeleted) return p;
+              const dim = allDims[resIdx];
+              const thumb = focusIndices.includes(resIdx)
+                ? focusRenders[focusIndices.indexOf(resIdx)]?.thumbUrl
+                : p.thumbUrl;
+              const next = {
+                ...p,
+                fileId,
+                originalPageIndex: resIdx,
+                aspectRatio: dim.aspectRatio,
+                width: dim.width,
+                height: dim.height,
+                isSourceLandscape: p.isSourceLandscape,
+                fileName: `${Math.round(dim.width)}x${Math.round(dim.height)} mm`,
+                ...(thumb ? { thumbUrl: thumb } : {})
+              };
+              resIdx++;
+              return next;
+            });
+            setVisualPages([...updatedPages, ...poolPages]);
+            if (updatedPages.length > 0) {
+              setTargetWidth(updatedPages.find(p => !p.isDeleted)?.width || 0);
+              setTargetHeight(updatedPages.find(p => !p.isDeleted)?.height || 0);
+            }
+          }
+        } else if (countChanged) {
            const renderPromises = Array.from({ length: pdf.numPages }).map(async (_, i) => {
-             const page = await pdf.getPage(i + 1);
-             const viewport = page.getViewport({ scale: 1.0 }); 
-             const renderViewport = page.getViewport({ scale: 0.2 }); 
-             const canvas = document.createElement('canvas');
-             const context = canvas.getContext('2d', { alpha: true });
-             if (!context) return null;
-             canvas.height = renderViewport.height;
-             canvas.width = renderViewport.width;
-             context.fillStyle = '#ffffff';
-             context.fillRect(0, 0, canvas.width, canvas.height);
-             await page.render({ canvasContext: context, viewport: renderViewport, intent: 'print' } as any).promise;
-             
-             const physW = (viewport.width * 25.4) / 72;
-             const physH = (viewport.height * 25.4) / 72;
-
+             const rendered = await renderPageThumb(pdf, i, THUMB_SCALE);
              return {
                id: `${fileId}-${i}`,
                type: 'page' as const,
@@ -747,17 +1101,15 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
                displayPageIndex: activePages[i]?.displayPageIndex ?? activePages[i]?.originalPageIndex,
                rotation: 0,
                isDeleted: false,
-               thumbUrl: canvas.toDataURL('image/webp', 0.3),
-               aspectRatio: viewport.width / viewport.height,
-               width: physW,
-               height: physH,
+               thumbUrl: rendered.thumbUrl,
+               aspectRatio: rendered.aspectRatio,
+               width: rendered.width,
+               height: rendered.height,
                fileName: resultFile.name,
-               // [CRITICAL FIX] 원본 페이지의 방향 정보를 반드시 유지
                isSourceLandscape: activePages[i]?.isSourceLandscape
              };
            });
 
-           // CHUNKED PARALLEL RENDER
            const CHUNK_SIZE = 12;
            const newPagesResults: any[] = [];
            for (let i = 0; i < renderPromises.length; i += CHUNK_SIZE) {
@@ -769,57 +1121,28 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
            const newPages = newPagesResults.filter((p): p is ToolboxVisualPageItem => p !== null);
            setVisualPages([...newPages, ...poolPages]);
            processor.setProgress(100);
-           
-           // [FIX] 미리보기 적용 후 설정값 초기화 (이중 적용 방지)
-           setMargins({ top: 0, bottom: 0, left: 0, right: 0 });
-           setIsSizeModified(false);   
-           setIsMarginModified(false); 
-           setIsMergeModified(false); 
            if (newPages.length > 0) {
              setTargetWidth(newPages[0].width || 0);
              setTargetHeight(newPages[0].height || 0);
            }
         } else {
-          // 페이지 개수가 같은 경우 (사이즈/여백 변경)
-          const fileId = `PREVIEW_${Date.now()}`;
-          const newFiles = [...files, { 
-            file: resultFile, 
-            id: fileId, 
-            path: result.path,
-            pageCount: pdf.numPages, 
-            rotation: 0 
-          }];
-          setFiles(newFiles);
-
           const activeOriginalPages = currentPages.filter(p => !p.isDeleted);
           
           const renderPromises = activeOriginalPages.map(async (origPage, resultIdx) => {
-            const page = await pdf.getPage(resultIdx + 1);
-            const viewport = page.getViewport({ scale: 0.2 }); 
-            const canvas = document.createElement('canvas');
-            const context = canvas.getContext('2d', { alpha: true });
-            if (!context) return null;
-
-            canvas.height = viewport.height;
-            canvas.width = viewport.width;
-            context.fillStyle = '#ffffff';
-            context.fillRect(0, 0, canvas.width, canvas.height);
-            await page.render({ canvasContext: context, viewport, intent: 'print' } as any).promise;
-            
+            const rendered = await renderPageThumb(pdf, resultIdx, THUMB_SCALE);
             return {
               ...origPage,
               fileId: fileId,
               originalPageIndex: resultIdx, 
-              thumbUrl: canvas.toDataURL('image/webp', 0.3),
-              aspectRatio: viewport.width / viewport.height,
-              width: (viewport.width * 25.4) / (72 * 0.2), 
-              height: (viewport.height * 25.4) / (72 * 0.2),
-              isSourceLandscape: origPage.isSourceLandscape, // [CRITICAL] 원본 방향 정보 유지
-              fileName: `${Math.round((viewport.width * 25.4) / (72 * 0.2))}x${Math.round((viewport.height * 25.4) / (72 * 0.2))} mm`
+              thumbUrl: rendered.thumbUrl,
+              aspectRatio: rendered.aspectRatio,
+              width: rendered.width,
+              height: rendered.height,
+              isSourceLandscape: origPage.isSourceLandscape,
+              fileName: `${Math.round(rendered.width)}x${Math.round(rendered.height)} mm`
             };
           });
 
-          // CHUNKED PARALLEL RENDER
           const CHUNK_SIZE = 12;
           const renderedPagesResults: any[] = [];
           for (let i = 0; i < renderPromises.length; i += CHUNK_SIZE) {
@@ -836,17 +1159,34 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
 
           setVisualPages([...updatedPages, ...poolPages]);
           
-          // [FIX] 미리보기 적용 후 설정값 초기화 (이중 적용 방지)
-          setMargins({ top: 0, bottom: 0, left: 0, right: 0 });
-          setIsSizeModified(false);   
-          setIsMarginModified(false); 
-          setIsMergeModified(false); 
-          
           if (updatedPages.length > 0) {
             setTargetWidth(updatedPages[0].width || 0);
             setTargetHeight(updatedPages[0].height || 0);
           }
         }
+
+        if (applyMargin) {
+          setMargins({ top: 0, bottom: 0, left: 0, right: 0 });
+          setIsMarginModified(false);
+        }
+        if (applySize) {
+          setIsSizeModified(false);
+        }
+        setIsMergeModified(false);
+
+        if (applySize || applyMargin) {
+          const dim = await getPageDimensions(pdf, 0);
+          setAppliedBaseline({
+            targetWidth: dim.width,
+            targetHeight: dim.height,
+            margins: { top: 0, bottom: 0, left: 0, right: 0 },
+            isFixedSize,
+            isMirrorMargin,
+            isAutoScale
+          });
+        }
+
+        await pdf.destroy();
 
         // [MOD] 미리보기 렌더링 완료 후 진행바 닫기
         setTimeout(() => {
@@ -859,6 +1199,29 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
         processor.setStatusMessage('');
       }
     }
+  };
+
+  const handleConfirmSizeApply = async () => {
+    if (!isSizeModified || processor.isProcessing) return;
+    await handleApplyToPreview(undefined, { applySize: true, applyMargin: false });
+  };
+
+  const handleConfirmMarginApply = async () => {
+    if (processor.isProcessing) return;
+    if (!isMarginModified && !Object.values(margins).some(v => v !== 0)) return;
+    await handleApplyToPreview(undefined, { applySize: false, applyMargin: true });
+  };
+
+  const handleConfirmSplitApply = async () => {
+    if (splitMode === 'none' || processor.isProcessing) return;
+    pushHistory();
+    setHasManualChanges(true);
+    const nextPages = visualPages.map(p =>
+      p.isDeleted ? p : { ...p, split: splitMode, centerBleed }
+    );
+    setVisualPages(nextPages);
+    setIsSplitModified(false);
+    await handleApplyToPreview(nextPages, { applySize: false, applyMargin: false });
   };
 
   const handleFinalSave = async () => {
@@ -1138,6 +1501,9 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
             rotation: 0 
           };
           addFile(newFile, newPages);
+          if (files.length === 0) {
+            syncBaselineFromPages(newPages);
+          }
           generateThumbnails(file, fileId, newPages.length);
         } catch (err) { console.error(err); }
       }
@@ -1208,19 +1574,22 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
             mode={mode} setMode={setMode} handleApplyMergeMode={handleApplyMergeMode}
             originalFilesCount={originalFilesCount}
             showAlert={showAlert} 
-            splitMode={splitMode} setSplitMode={setSplitMode} centerBleed={centerBleed} setCenterBleed={setCenterBleed} handleSplitExecution={handleSplitExecution}
+            splitMode={splitMode} setSplitMode={handleSplitModeChange} centerBleed={centerBleed} setCenterBleed={handleCenterBleedChange}
+            isSplitModified={isSplitModified} onConfirmSplitApply={handleConfirmSplitApply}
             targetPages={targetPages} setTargetPages={onTargetPagesChange}
             handleBatchExecution={handleBatchExecution} insertCount={insertCount} setInsertCount={setInsertCount} handleInsertBlank={handleInsertBlank}
             handleClearDeleted={handleClearDeleted} hasDeletedPages={visualPages.some(p => p.isDeleted)}
             deleteAfterExtract={deleteAfterExtract}
             handleToggleDeleteAfterExtract={handleToggleDeleteAfterExtract}
             targetWidth={targetWidth} setTargetWidth={handleWidthChange} targetHeight={targetHeight} setTargetHeight={handleHeightChange}
-            isAutoScale={isAutoScale} setIsAutoScale={setIsAutoScale} 
+            isAutoScale={isAutoScale} setIsAutoScale={handleAutoScaleChange}
             margins={margins} setMargins={(val) => onMarginChange(() => setMargins(val))}
-            isMarginSync={isMarginSync} setIsMarginSync={setIsMarginSync} isMirrorMargin={isMirrorMargin} setIsMirrorMargin={setIsMirrorMargin}
-            isFixedSize={isFixedSize} setIsFixedSize={setIsFixedSize} 
-            isSizeModified={isSizeModified} isMarginModified={isMarginModified} 
-            handleApplyToPreview={handleApplyToPreview} handleFinalSave={handleFinalSave}
+            isMarginSync={isMarginSync} setIsMarginSync={setIsMarginSync}
+            isMirrorMargin={isMirrorMargin} setIsMirrorMargin={handleMirrorMarginChange}
+            isFixedSize={isFixedSize} setIsFixedSize={handleFixedSizeChange}
+            isSizeModified={isSizeModified} isMarginModified={isMarginModified}
+            onConfirmSizeApply={handleConfirmSizeApply} onConfirmMarginApply={handleConfirmMarginApply}
+            handleFinalSave={handleFinalSave}
             customFileName={customFileName} setCustomFileName={setCustomFileName} 
             isProcessing={processor.isProcessing} statusMessage={processor.statusMessage} progress={processor.progress}
             onAddFile={() => fileInputRef.current?.click()} 
@@ -1260,6 +1629,36 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
                   )}
                 </div>
               </div>
+              {usesFocusPreview ? (
+                <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+                  <ToolboxFocusPreview
+                    front={focusSlots.front}
+                    back={focusSlots.back}
+                    pairStart={focusPairStart}
+                    pageCount={exportablePageCount}
+                    onPrevPair={() => setFocusPairStart(s => Math.max(0, s - 2))}
+                    onNextPair={() => setFocusPairStart(s => Math.min(Math.max(0, exportablePageCount - 2), s + 2))}
+                    transformPreview={focusTransformPreview}
+                  />
+                  <ToolboxPageGrid
+                    variant="strip"
+                    pages={(mode === 'insert' && activeTab === 'combine') ? visualPages.filter(p => p.targetFileId === files[0]?.id || (!p.targetFileId && (p.sourceFileId || p.fileId) === files[0]?.id)) : visualPages}
+                    selectedIndices={selectedIndices}
+                    onToggleSelect={(idx, multi) => {
+                      toggleSelect(idx, multi);
+                      setFocusPairStart(getFocusPairStart(exportablePageCount, { selectedIndices: new Set([idx]) }));
+                    }}
+                    onRotate={rotatePage}
+                    onDelete={deletePage}
+                    onReorder={handlePageReorder}
+                    onContextMenu={handleContextMenu}
+                    aspectRatio={isMixedOrientation ? 0 : (targetWidth && targetHeight ? targetWidth / targetHeight : 0.707)}
+                    onUploadClick={() => fileInputRef.current?.click()}
+                    gridColumns={gridColumns}
+                    previewSettings={pageGridPreviewSettings}
+                  />
+                </div>
+              ) : (
               <ToolboxPageGrid 
                 pages={(mode === 'insert' && activeTab === 'combine') ? visualPages.filter(p => p.targetFileId === files[0]?.id || (!p.targetFileId && (p.sourceFileId || p.fileId) === files[0]?.id)) : visualPages}
                 selectedIndices={(mode === 'insert' && activeTab === 'combine') 
@@ -1280,7 +1679,9 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
                 aspectRatio={isMixedOrientation ? 0 : (targetWidth && targetHeight ? targetWidth / targetHeight : 0.707)}
                 onUploadClick={() => fileInputRef.current?.click()}
                 gridColumns={mode === 'insert' || extractedPages.length > 0 ? 4 : gridColumns}
+                previewSettings={pageGridPreviewSettings}
               />
+              )}
             </div>
 
             {/* Right Workspace: Extracted Result or Insert Source (Dual View) */}
@@ -1340,6 +1741,7 @@ export function PdfUtilityContainer({ onClose, onFileLoad, initialTab }: PdfTool
                   aspectRatio={isMixedOrientation ? 0 : (targetWidth && targetHeight ? targetWidth / targetHeight : 0.707)}
                   onUploadClick={() => fileInputRef.current?.click()}
                   gridColumns={4}
+                  previewSettings={insertSourcePreviewSettings}
                 />
               </div>
             )}

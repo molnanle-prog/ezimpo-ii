@@ -59,6 +59,8 @@ export const usePdfManager = () => {
     const accessHistory = useRef<number[]>([]);
     const isRenderingRef = useRef<Set<number>>(new Set());
     const renderAbortControllerRef = useRef<AbortController | null>(null);
+    const canonicalPdfPathRef = useRef<string | null>(null);
+    const usePdfiumPreviewRef = useRef(false);
 
     const [isProcessing, setIsProcessing] = useState(false);
     const [statusMessage, setStatusMessage] = useState('');
@@ -260,7 +262,56 @@ export const usePdfManager = () => {
 
             // [FIX] 기기 픽셀 비중(DPI)과 설정된 스케일을 조합하여 선명도 확보
             const dpr = window.devicePixelRatio || 1;
-            const finalScale = renderScale * (dpr > 1.5 ? 1.2 : 1.0); 
+            const finalScale = renderScale * (dpr > 1.5 ? 1.2 : 1.0);
+
+            const electronAPI = (window as any).electronAPI;
+            const previewPdfPath = canonicalPdfPathRef.current || tempPath || job.filePath;
+            const needsPdfium = !isBack && usePdfiumPreviewRef.current && electronAPI?.renderPagePreviewPng && previewPdfPath;
+
+            // SMask·그림자 PDF — pdf.js는 회색 박스 → PDFium IPC 우선 (Acrobat급)
+            if (needsPdfium) {
+                try {
+                    const zoomFactor = Math.min(finalScale * dpr, 2.5);
+                    const res = await electronAPI.renderPagePreviewPng({
+                        filePath: previewPdfPath,
+                        pageIndex: pNum,
+                        zoomFactor
+                    });
+                    if (res.success && res.buffer && !signal?.aborted) {
+                        const bytes = res.buffer instanceof Uint8Array ? res.buffer : new Uint8Array(res.buffer);
+                        if (bytes.length >= 40000 && res.pixelWidth > 64 && res.pixelHeight > 64) {
+                            const blob = new Blob([bytes], { type: 'image/png' });
+                            const dataUrl = await new Promise<string>((resolve, reject) => {
+                                const reader = new FileReader();
+                                reader.onload = () => resolve(reader.result as string);
+                                reader.onerror = reject;
+                                reader.readAsDataURL(blob);
+                            });
+                            if (dataUrl.length > 20) {
+                                let wMm = originalWidthMm;
+                                let hMm = originalHeightMm;
+                                if (res.pageWidthPt && res.pageHeightPt) {
+                                    wMm = (res.pageWidthPt / 72) * 25.4;
+                                    hMm = (res.pageHeightPt / 72) * 25.4;
+                                } else if (res.pixelWidth && res.pixelHeight) {
+                                    hMm = wMm * (res.pixelHeight / res.pixelWidth);
+                                }
+                                manageCacheMemory(cacheKey);
+                                setPageImageUrls(prev => ({
+                                    ...prev,
+                                    [cacheKey]: { url: dataUrl, width: wMm, height: hMm }
+                                }));
+                                console.log(`[Preview] Page ${pNum} via ${res.engine || 'pdfium'}`);
+                                page.cleanup();
+                                return;
+                            }
+                        }
+                    }
+                    console.warn(`[Preview] PDFium IPC failed for page ${pNum}, fallback pdf.js (shadows may degrade):`, res?.error);
+                } catch (pdfiumErr) {
+                    console.warn(`[Preview] PDFium IPC error for page ${pNum}:`, pdfiumErr);
+                }
+            }
 
             let viewport = page.getViewport({ scale: finalScale });
             if (viewport.width > MAX_PREVIEW_DIMENSION || viewport.height > MAX_PREVIEW_DIMENSION) {
@@ -283,8 +334,7 @@ export const usePdfManager = () => {
             await page.render({ canvasContext: ctx, viewport, intent: 'print' } as any).promise;
             
             if (!signal?.aborted) {
-                // [MOD] 품질을 0.80에서 0.88로 상향 (가시성 개선)
-                const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+                const dataUrl = canvas.toDataURL('image/png');
                 if (dataUrl && dataUrl.length > 20) {
                     manageCacheMemory(cacheKey);
                     setPageImageUrls(prev => ({ 
@@ -297,6 +347,7 @@ export const usePdfManager = () => {
             }
             canvas.width = 0; canvas.height = 0;
             page.cleanup();
+            return;
         } catch (e: any) {
             console.warn(`Render failed for page ${pNum}:`, e);
             const electronAPI = (window as any).electronAPI;
@@ -321,7 +372,7 @@ export const usePdfManager = () => {
                                  rCtx.fillStyle = '#ffffff';
                                  rCtx.fillRect(0, 0, rCanvas.width, rCanvas.height);
                                  await rescuedPage.render({ canvasContext: rCtx, viewport: rVp, intent: 'print' } as any).promise;
-                                 const rDataUrl = rCanvas.toDataURL('image/jpeg', 0.85);
+                                 const rDataUrl = rCanvas.toDataURL('image/png');
                                  setPageImageUrls(prev => ({ ...prev, [cacheKey]: { url: rDataUrl, width: originalWidthMm || 210, height: originalHeightMm || 297 } }));
                                  return;
                              }
@@ -389,14 +440,41 @@ export const usePdfManager = () => {
                         setTempPath(forcedNormalizedPath);
                         if (initialBuffer) finalBlob = new Blob([initialBuffer], { type: 'application/pdf' });
                     } else throw new Error(`정규화 파일 읽기 실패: ${readResult.error}`);
+                    checkResult = await electronAPI.checkPdf(forcedNormalizedPath);
+                    usePdfiumPreviewRef.current = !!(checkResult?.hasComplexTransparency);
+                    canonicalPdfPathRef.current = forcedNormalizedPath;
                 } else if (trueOriginalFile) {
-                    const readResult = await electronAPI.readFileBuffer(filePath);
-                    if (readResult.success) {
-                        initialBuffer = readResult.buffer;
-                        setTempPath(filePath);
-                        if (initialBuffer) finalBlob = new Blob([initialBuffer], { type: 'application/pdf' });
-                        workingPdfPath = filePath;
-                    } else throw new Error(`파일 읽기 실패: ${readResult.error}`);
+                    checkResult = await electronAPI.checkPdf(filePath);
+                    let decryptRes = await electronAPI.decryptPdf(filePath, '');
+                    if (!decryptRes.success && decryptRes.error === 'PASSWORD_REQUIRED') {
+                        const userPass = await askPassword("이 파일은 비밀번호로 보호되어 있습니다.\n파일을 열기 위한 비밀번호를 입력해주세요.");
+                        if (userPass) decryptRes = await electronAPI.decryptPdf(filePath, userPass);
+                    }
+                    if (decryptRes.success && decryptRes.decrypted) pathForSanitization = decryptRes.path;
+
+                    setStatusMessage('작업용 PDF 표준화 중 (회전·자르기 반영)...');
+                    const canonRes = await electronAPI.normalizePdfStandalone({ filePath: pathForSanitization });
+                    if (canonRes.success && canonRes.outputPath) {
+                        pathForSanitization = canonRes.outputPath;
+                        workingPdfPath = canonRes.outputPath;
+                        setTempPath(canonRes.outputPath);
+                        wasNormalized = true;
+                        const readResult = await electronAPI.readFileBuffer(canonRes.outputPath);
+                        if (readResult.success) {
+                            initialBuffer = readResult.buffer;
+                            finalBlob = new Blob([initialBuffer!], { type: 'application/pdf' });
+                        }
+                    } else {
+                        const readResult = await electronAPI.readFileBuffer(pathForSanitization);
+                        if (readResult.success) {
+                            initialBuffer = readResult.buffer;
+                            setTempPath(pathForSanitization);
+                            if (initialBuffer) finalBlob = new Blob([initialBuffer], { type: 'application/pdf' });
+                            workingPdfPath = pathForSanitization;
+                        } else throw new Error(`파일 읽기 실패: ${readResult.error}`);
+                    }
+                    usePdfiumPreviewRef.current = !!(checkResult?.hasComplexTransparency);
+                    canonicalPdfPathRef.current = workingPdfPath;
                 } else {
                     checkResult = await electronAPI.checkPdf(filePath);
                     if (checkResult.needsRepair) {
@@ -435,6 +513,7 @@ export const usePdfManager = () => {
                         const reCheck = await electronAPI.checkPdf(pathForSanitization);
                         checkResult.hasRotation = reCheck.hasRotation;
                         checkResult.isLargePage = reCheck.isLargePage;
+                        checkResult.hasComplexTransparency = reCheck.hasComplexTransparency;
                         checkResult.pages = reCheck.pages;
                     }
 
@@ -451,6 +530,7 @@ export const usePdfManager = () => {
                             const reCheckPostFix = await electronAPI.checkPdf(pathForSanitization);
                             checkResult.hasRotation = reCheckPostFix.hasRotation;
                             checkResult.isLargePage = reCheckPostFix.isLargePage;
+                            checkResult.hasComplexTransparency = reCheckPostFix.hasComplexTransparency;
                             checkResult.pages = reCheckPostFix.pages;
                         } else {
                             const readResult = await electronAPI.readFileBuffer(pathForSanitization);
@@ -468,36 +548,30 @@ export const usePdfManager = () => {
                     hasRotationMetadata = checkResult.hasRotation;
                     needsBaking = checkResult.isLargePage;
                     
-                    // [RELAXED GATE] v3.7.1 안정 버젼 복구: 자동 물리 정규화(Pre-baking)를 비활성화하여 이중 회전 방지
-                    /*
-                    if (hasRotationMetadata) {
-                        setStatusMessage('고화질 무손실 물리 정규화 중...');
-                        console.log(`[Bridge-Diag] Triggering normalization for: ${pathForSanitization}`);
-                        const normRes = await electronAPI.normalizePdfStandalone({ filePath: pathForSanitization });
-                        if (normRes.success && normRes.outputPath) {
-                            console.log(`[Bridge-Diag] Normalization Success. Saved at: ${normRes.outputPath}`);
-                            pathForSanitization = normRes.outputPath;
-                            setTempPath(normRes.outputPath);
+                    // [Canonical Gate] 회전·Crop 물리 bake — 미리보기·export 공통 작업 PDF (멱등)
+                    if (!forcedNormalizedPath && !isImage) {
+                        setStatusMessage('작업용 PDF 표준화 중 (회전·자르기 반영)...');
+                        console.log(`[CanonicalGate] Processing: ${pathForSanitization}`);
+                        const canonRes = await electronAPI.normalizePdfStandalone({ filePath: pathForSanitization });
+                        if (canonRes.success && canonRes.outputPath) {
+                            pathForSanitization = canonRes.outputPath;
+                            workingPdfPath = canonRes.outputPath;
+                            setTempPath(canonRes.outputPath);
                             wasNormalized = true;
-                            
-                            const readAgain = await electronAPI.readFileBuffer(normRes.outputPath);
+                            hasRotationMetadata = false;
+                            const readAgain = await electronAPI.readFileBuffer(canonRes.outputPath);
                             if (readAgain.success && readAgain.buffer) {
-                                console.log(`[Bridge-Diag] Normalized buffer re-read success. Size: ${readAgain.buffer.byteLength}`);
                                 initialBuffer = readAgain.buffer;
                                 finalBlob = new Blob([initialBuffer!], { type: 'application/pdf' });
-                                workingPdfPath = normRes.outputPath;
-                                
-                                hasRotationMetadata = false; 
-                                console.log("[Bridge-Diag] Metadata neutralized. workingPdfPath set to normalized file.");
-                            } else {
-                                console.error(`[Bridge-Diag] Failed to re-read normalized file: ${readAgain.error}`);
                             }
+                            console.log(`[CanonicalGate] Success${canonRes.alreadyCanonical ? ' (already canonical)' : ''}: ${canonRes.outputPath}`);
                         } else {
-                            console.error(`[Bridge-Diag] Normalization logic failed: ${normRes.error}`);
+                            console.error(`[CanonicalGate] Failed: ${canonRes.error}`);
                         }
                     }
-                    */
-                    console.log("[Bridge-Diag] Skipping experimental pre-normalization to maintain stable v3.7.1 rotation parity.");
+
+                    usePdfiumPreviewRef.current = !!(checkResult?.hasComplexTransparency);
+                    canonicalPdfPathRef.current = workingPdfPath;
 
                     // Spread 처리 (기존대로 묻기)
                     if (needsBaking && !wasNormalized) {
@@ -629,21 +703,14 @@ export const usePdfManager = () => {
                 }
             }
 
-            // [DOUBLE-GUARD ACTION] 
-            // 백엔드가 놓친 회전을 프론트엔드가 잡았다면, 즉시 정규화 루프로 회송합니다.
+            // [Canonical Gate] Preview Guard 제거 — Gate에서 회전·Crop 이미 bake됨
             if (previewRotationDetected && !wasNormalized) {
-                console.log(`[Bridge-Diag] Forcing second-pass normalization based on Preview Guard...`);
-                setStatusMessage('고화질 무손실 물리 정규화 강제 실행 중...');
-                const forceRes = await electronAPI.normalizePdfStandalone({ filePath: workingPdfPath });
-                if (forceRes.success && forceRes.outputPath) {
-                    // [RECURSIVE CALL] 정규화된 경로로 다시 한 번 로딩 프로세스 실행
-                    console.log(`[Bridge-Diag] Self-correction triggered. Re-loading with: ${forceRes.outputPath}`);
-                    handleFileLoad(uploadedFile, isReplacement, undefined, forceRes.outputPath, newWidth, newHeight, blankPageIndices); 
-                    return;
-                }
+                console.warn(`[Bridge-Diag] Residual rotation metadata on page after canonical gate — check PDF structure.`);
             }
 
-            console.log(`[Bridge-Diag] Final Dispatch Details - Path: ${workingPdfPath}, Size: ${firstW}x${firstH} (External: ${newWidth}x${newHeight})`);
+            canonicalPdfPathRef.current = workingPdfPath;
+
+            console.log(`[Bridge-Diag] Final Dispatch Details - Path: ${workingPdfPath}, Size: ${firstW}x${firstH} (External: ${newWidth}x${newHeight}), PDFium: ${usePdfiumPreviewRef.current}`);
 
             dispatch({ 
                 type: isReplacement ? 'REPLACE_FILE_SUCCESS' : 'LOAD_FILE_SUCCESS', 
@@ -679,15 +746,12 @@ export const usePdfManager = () => {
         
         try {
             const filePath = (uploadedFile as any).path;
-            const checkResult = await electronAPI.checkPdf(filePath);
             let finalPath = filePath;
 
-            if (checkResult.success && checkResult.hasRotation) {
-                setStatusMessage('뒷면 물리 회전 정규화 중...');
-                const normRes = await electronAPI.normalizePdfStandalone({ filePath });
-                if (normRes.success && normRes.outputPath) {
-                    finalPath = normRes.outputPath;
-                }
+            setStatusMessage('뒷면 PDF 표준화 중...');
+            const normRes = await electronAPI.normalizePdfStandalone({ filePath });
+            if (normRes.success && normRes.outputPath) {
+                finalPath = normRes.outputPath;
             }
 
             const result = await electronAPI.readFileBuffer(finalPath);

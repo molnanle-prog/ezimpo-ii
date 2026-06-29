@@ -186,3 +186,53 @@ ipcRenderer.on('start-optimization-bulk', async (event, { jobId, pdfPath, dpi, q
         ipcRenderer.send(`optimization-complete-${jobId}`, { success: false, error: e.message });
     }
 });
+
+// [NEW] 미리보기 전용 — pdf.js canvas → PNG (스크롤바·비율 깨짐 없음)
+ipcRenderer.on('render-preview-page', async (event, { jobId, pdfPath, pageIndex, scale }) => {
+    try {
+        await initPdfjs();
+        const pdfjsDistDir = path.join(__dirname, '..', 'node_modules', 'pdfjs-dist');
+        const cMapUrl = pathToFileURL(path.join(pdfjsDistDir, 'cmaps')).href + '/';
+        const standardFontDataUrl = pathToFileURL(path.join(pdfjsDistDir, 'standard_fonts')).href + '/';
+
+        const srcPdf = await pdfjs.getDocument({
+            url: pathToFileURL(pdfPath).href,
+            disableRange: true,
+            disableStream: true,
+            cMapUrl,
+            cMapPacked: true,
+            standardFontDataUrl
+        }).promise;
+
+        const page = await srcPdf.getPage(pageIndex);
+        const renderScale = Math.max(0.5, Math.min(scale || 2.0, 3.0));
+        const viewport = page.getViewport({ scale: renderScale, rotation: 0 });
+
+        document.body.innerHTML = '<canvas id="output-canvas" style="display:block;"></canvas>';
+        const canvas = document.getElementById('output-canvas');
+        canvas.width = Math.floor(viewport.width);
+        canvas.height = Math.floor(viewport.height);
+        const ctx = canvas.getContext('2d', { alpha: true });
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        await document.fonts.ready;
+        await page.render({ canvasContext: ctx, viewport, intent: 'print' }).promise;
+
+        const dataUrl = canvas.toDataURL('image/png');
+        const buffer = Buffer.from(dataUrl.split(',')[1], 'base64');
+
+        page.cleanup();
+        await srcPdf.destroy();
+
+        ipcRenderer.send(`preview-render-complete-${jobId}`, {
+            success: true,
+            buffer,
+            pixelWidth: canvas.width,
+            pixelHeight: canvas.height
+        });
+    } catch (e) {
+        console.error('[Rasterizer] Preview render failed:', e);
+        ipcRenderer.send(`preview-render-complete-${jobId}`, { success: false, error: e.message });
+    }
+});

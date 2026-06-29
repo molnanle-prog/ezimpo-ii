@@ -25,7 +25,8 @@ interface ToolboxSidebarProps {
   setSplitMode: (mode: 'horizontal' | 'vertical' | 'saddle' | 'none') => void;
   centerBleed: number;
   setCenterBleed: (val: number) => void;
-  handleSplitExecution: () => void;
+  isSplitModified: boolean;
+  onConfirmSplitApply: () => void;
   // Edit Props
   targetPages: string;
   setTargetPages: (val: string) => void;
@@ -45,6 +46,7 @@ interface ToolboxSidebarProps {
   isAutoScale: boolean;
   setIsAutoScale: (val: boolean) => void;
   isSizeModified?: boolean;
+  onConfirmSizeApply: () => void;
   // Margin Props
   margins: { top: number; bottom: number; left: number; right: number };
   setMargins: React.Dispatch<React.SetStateAction<{ top: number; bottom: number; left: number; right: number }>>;
@@ -55,8 +57,8 @@ interface ToolboxSidebarProps {
   isFixedSize: boolean;
   setIsFixedSize: (val: boolean) => void;
   isMarginModified?: boolean;
+  onConfirmMarginApply: () => void;
   // Global Actions
-  handleApplyToPreview: () => Promise<void>;
   handleFinalSave: () => Promise<void>;
   onAddFile: () => void;
   selectedIndices?: Set<number>;
@@ -138,7 +140,15 @@ export function ToolboxSidebar(props: ToolboxSidebarProps) {
         )}
         
         {renderAccordionItem('split', '페이지 분할 설정', <Scissors size={16} />, 
-          <SplitSettings splitMode={props.splitMode} setSplitMode={props.setSplitMode} centerBleed={props.centerBleed} setCenterBleed={props.setCenterBleed} handleSplitExecution={props.handleSplitExecution} />,
+          <SplitSettings
+            splitMode={props.splitMode}
+            setSplitMode={props.setSplitMode}
+            centerBleed={props.centerBleed}
+            setCenterBleed={props.setCenterBleed}
+            isSplitModified={props.isSplitModified}
+            isProcessing={props.isProcessing}
+            onConfirmApply={props.onConfirmSplitApply}
+          />,
           props.splitMode !== 'none'
         )}
 
@@ -159,6 +169,9 @@ export function ToolboxSidebar(props: ToolboxSidebarProps) {
             targetHeight={props.targetHeight} setTargetHeight={props.setTargetHeight}
             isAutoScale={props.isAutoScale} setIsAutoScale={props.setIsAutoScale}
             isMixedOrientation={props.isMixedOrientation}
+            isSizeModified={!!props.isSizeModified}
+            isProcessing={props.isProcessing}
+            onConfirmApply={props.onConfirmSizeApply}
           />,
           !!props.isSizeModified
         )}
@@ -170,6 +183,9 @@ export function ToolboxSidebar(props: ToolboxSidebarProps) {
             isMirrorMargin={props.isMirrorMargin} setIsMirrorMargin={props.setIsMirrorMargin}
             isFixedSize={props.isFixedSize} setIsFixedSize={props.setIsFixedSize}
             targetWidth={props.targetWidth} targetHeight={props.targetHeight} isAutoScale={props.isAutoScale}
+            isMarginModified={!!props.isMarginModified}
+            isProcessing={props.isProcessing}
+            onConfirmApply={props.onConfirmMarginApply}
           />,
           !!props.isMarginModified
         )}

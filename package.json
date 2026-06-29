@@ -101,6 +101,7 @@
     ]
   },
   "dependencies": {
+    "@hyzyla/pdfium": "^2.1.13",
     "bytenode": "^1.5.7",
     "chokidar": "^3.6.0",
     "crypto-js": "^4.2.0",
@@ -109,7 +110,8 @@
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^4.2.67",
     "react": "^18.2.0",
-    "react-dom": "^18.2.0"
+    "react-dom": "^18.2.0",
+    "sharp": "^0.35.2"
   },
   "devDependencies": {
     "@types/crypto-js": "^4.2.2",

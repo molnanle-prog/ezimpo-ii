@@ -1,5 +1,6 @@
 import React from 'react';
 import { Link2, Link2Off } from 'lucide-react';
+import { selectAllNumberInputProps } from './inputFocusUtils';
 
 interface SizeControlProps {
   targetWidth: number;
@@ -77,7 +78,7 @@ export const SizeControl: React.FC<SizeControlProps> = ({
               step={1}
               value={targetWidth ? r1(targetWidth) : ''}
               onChange={(e) => handleWidthChange(parseFloat(e.target.value) || 0)}
-              onFocus={(e) => e.target.select()}
+              {...selectAllNumberInputProps}
               className="flex-1 min-w-0 bg-transparent font-black text-blue-400 focus:outline-none placeholder:text-zinc-800"
               style={{ fontSize: '14px' }}
               placeholder="210"
@@ -108,7 +109,7 @@ export const SizeControl: React.FC<SizeControlProps> = ({
               step={1}
               value={targetHeight ? r1(targetHeight) : ''}
               onChange={(e) => handleHeightChange(parseFloat(e.target.value) || 0)}
-              onFocus={(e) => e.target.select()}
+              {...selectAllNumberInputProps}
               className="flex-1 min-w-0 bg-transparent font-black text-blue-400 focus:outline-none placeholder:text-zinc-800"
               style={{ fontSize: '14px' }}
               placeholder="297"
